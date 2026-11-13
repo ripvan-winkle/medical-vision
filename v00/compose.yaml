@@ -1,0 +1,24 @@
+name: medicalvision-v00-probe
+services:
+  db:
+    image: ${V00_PG_IMAGE:?Set verified official image digest}
+    environment:
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256 --auth-local=scram-sha-256"
+      POSTGRES_DB: vision_probe
+      POSTGRES_USER: vision_probe
+      POSTGRES_PASSWORD_FILE: /run/secrets/probe_password
+    secrets:
+      - probe_password
+    volumes:
+      - probe_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vision_probe -d vision_probe"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: "no"
+secrets:
+  probe_password:
+    file: ${V00_PG_PASSWORD_FILE:?Set absolute path to approved isolated secret}
+volumes:
+  probe_data:
