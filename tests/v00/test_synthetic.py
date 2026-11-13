@@ -1,5 +1,7 @@
 """Local synthetic checkpoint test, never opens candidate weights or patient images."""
-import tempfile, time, resource
+import tempfile, time, resource, sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts/v00"))
 from pathlib import Path
 import torch
 from model_probe import Model, LABELS, PHANTOM, preprocess, validate_checkpoint

@@ -11,7 +11,7 @@ WEIGHTS_SHA = '5784895c0c5f4bb15e73929e6b45d75ba0a48ceca5c106624c7babdcff1acfe4'
 PHANTOM_SHA = '55428546044ab6642c71127e5d5a5cbbbc6735109e0b5d16cd3b5ee34566a79b'
 MANIFEST_SHA = '977fd45c190a68b62e5d8cdb3c8772096df2cca87910f8e83916327cba551ebd'
 LABELS = ['Atelectasis', 'Cardiomegaly', 'Effusion', 'Pneumothorax', 'Mass']
-PHANTOM = Path(__file__).resolve().parents[1] / 'docs/prototype/assets/phantom-2.png'
+PHANTOM = Path(__file__).resolve().parents[2] / 'docs/prototype/assets/phantom-2.png'
 
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()

@@ -1,3 +1,16 @@
 .v00/
 __pycache__/
 *.pyc
+
+.v01/
+web/node_modules/
+web/dist/
+serve/.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.tsbuildinfo
+
+.env
+.env.*
+!.env.example
