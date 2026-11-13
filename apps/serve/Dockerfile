@@ -4,5 +4,6 @@ WORKDIR /app
 COPY requirements.lock ./
 RUN python -m pip install --no-cache-dir -r requirements.lock
 COPY app ./app
+COPY migrations ./migrations
 # Local-only container: file-backed Compose secret requires access; hardening pending deployment design.
 CMD ["python", "-m", "uvicorn", "app.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "18181"]

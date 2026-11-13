@@ -3,9 +3,9 @@ __pycache__/
 *.pyc
 
 .v01/
-web/node_modules/
-web/dist/
-serve/.venv/
+apps/web/node_modules/
+apps/web/dist/
+apps/serve/.venv/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/

@@ -1,0 +1,15 @@
+{
+  "codeSame": true,
+  "inputSame": true,
+  "events": [
+    {
+      "event": "focus",
+      "trusted": false
+    },
+    {
+      "event": "visibilitychange",
+      "state": "visible",
+      "trusted": false
+    }
+  ]
+}

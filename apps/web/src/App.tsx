@@ -1,0 +1,160 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Route, Routes } from "react-router";
+import { request, type User } from "./identity";
+import { Login, Setup, Shell } from "./pages";
+
+export function App() {
+  const [user, setUser] = useState<User | null>(null);
+  const [status, setStatus] = useState<"checking" | "ready" | "unavailable">(
+    "checking",
+  );
+  const [masked, setMasked] = useState(false);
+  const generation = useRef(0);
+  const controller = useRef<AbortController | null>(null);
+  const confirmed = useRef(false);
+  const currentUser = useRef<User | null>(null);
+  const hardPending = useRef(false);
+  const revalidate = useCallback(
+    async (mode: "hard" | "background" = "hard") => {
+      if (mode === "background" && hardPending.current) return;
+      const soft = mode === "background" && confirmed.current;
+      const prior = currentUser.current;
+      const current = ++generation.current;
+      controller.current?.abort();
+      const next = new AbortController();
+      controller.current = next;
+      if (soft) {
+        if (prior) setMasked(true);
+      } else {
+        hardPending.current = true;
+        currentUser.current = null;
+        confirmed.current = false;
+        setUser(null);
+        setMasked(false);
+        setStatus("checking");
+      }
+      try {
+        const result = await request<User>("/api/auth/me", {
+          signal: next.signal,
+        });
+        if (generation.current !== current) return;
+        if (
+          !Number.isFinite(Date.parse(result.expires_at)) ||
+          Date.parse(result.expires_at) <= Date.now()
+        )
+          throw new Error("401");
+        currentUser.current = result;
+        confirmed.current = true;
+        setUser(result);
+        setMasked(false);
+        setStatus("ready");
+      } catch (error) {
+        if (generation.current !== current || next.signal.aborted) return;
+        currentUser.current = null;
+        setUser(null);
+        setMasked(false);
+        const anonymous = error instanceof Error && error.message === "401";
+        confirmed.current = anonymous;
+        setStatus(anonymous ? "ready" : "unavailable");
+      } finally {
+        if (generation.current === current) hardPending.current = false;
+      }
+    },
+    [],
+  );
+  const identityFailed = useCallback((reason: "401" | "503") => {
+    ++generation.current;
+    controller.current?.abort();
+    currentUser.current = null;
+    confirmed.current = reason === "401";
+    hardPending.current = false;
+    setUser(null);
+    setMasked(false);
+    setStatus(reason === "401" ? "ready" : "unavailable");
+  }, []);
+  const changed = useCallback(() => {
+    try {
+      localStorage.setItem(
+        "vision-session-invalidated",
+        String(Date.now()) + Math.random(),
+      );
+    } catch {
+      /* Focus and expiry still fail closed. */
+    }
+    void revalidate("hard");
+  }, [revalidate]);
+  useEffect(() => {
+    void revalidate("hard");
+    const focus = () => {
+      if (document.visibilityState === "visible") void revalidate("background");
+    };
+    const storage = (event: StorageEvent) => {
+      if (event.key === "vision-session-invalidated") void revalidate("hard");
+    };
+    window.addEventListener("focus", focus);
+    document.addEventListener("visibilitychange", focus);
+    window.addEventListener("storage", storage);
+    return () => {
+      ++generation.current;
+      controller.current?.abort();
+      window.removeEventListener("focus", focus);
+      document.removeEventListener("visibilitychange", focus);
+      window.removeEventListener("storage", storage);
+    };
+  }, [revalidate]);
+  useEffect(() => {
+    if (!user) return;
+    const wait = Math.max(0, Date.parse(user.expires_at) - Date.now());
+    if (!Number.isFinite(wait)) {
+      void revalidate("hard");
+      return;
+    }
+    const timer = window.setTimeout(
+      () => void revalidate("hard"),
+      Math.min(wait, 2147483647),
+    );
+    return () => window.clearTimeout(timer);
+  }, [user, revalidate]);
+  if (status === "checking")
+    return <main className="loading">正在验证会话…</main>;
+  if (status === "unavailable")
+    return (
+      <main className="loading">
+        <p role="alert">身份服务暂不可用。</p>
+        <button onClick={() => void revalidate("hard")}>重试</button>
+      </main>
+    );
+  return (
+    <>
+      {masked && (
+        <div className="session-mask" role="status">
+          正在验证会话…
+        </div>
+      )}
+      <div
+        inert={masked}
+        className={masked ? "session-content-masked" : undefined}
+      >
+        <Routes>
+          <Route path="/setup" element={<Setup />} />
+          <Route path="/login" element={<Login onLogin={changed} />} />
+          <Route
+            path="*"
+            element={
+              user ? (
+                <Shell
+                  key={`${user.id}:${user.role}`}
+                  user={user}
+                  update={changed}
+                  onIdentityFailure={identityFailed}
+                />
+              ) : (
+                <Login onLogin={changed} />
+              )
+            }
+          />
+        </Routes>
+      </div>
+    </>
+  );
+}

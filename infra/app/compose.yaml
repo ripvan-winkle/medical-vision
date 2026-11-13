@@ -2,11 +2,13 @@ name: medicalvision-v01-app
 services:
   api:
     build:
-      context: ../../serve
+      context: ../../apps/serve
       args:
         PYTHON_IMAGE: python@sha256:eb5be8e5b4d0a159c237946bbdd06356dda5d19c30fc4f7843e8046d3a590333
     environment:
       VISION_DATABASE_PASSWORD_FILE: /run/secrets/db_password
+      VISION_TRUSTED_ORIGIN: http://127.0.0.1:15173
+      VISION_LOCAL_HTTP: "1"
     secrets: [db_password]
     ports: ["127.0.0.1:18181:18181"]
     depends_on: [db]
