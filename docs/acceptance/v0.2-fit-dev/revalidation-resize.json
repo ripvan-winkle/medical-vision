@@ -1,0 +1,27 @@
+{
+  "sameIdentity": {
+    "checks": 1,
+    "checked": true,
+    "transform": "matrix(1.25, 0, 0, 1.25, 30, 20)"
+  },
+  "afterResize": {
+    "checked": true,
+    "transform": "matrix(1, 0, 0, 1, 0, 0)",
+    "image": {
+      "left": 150,
+      "top": 453.65625,
+      "right": 240,
+      "bottom": 813.65625,
+      "width": 90,
+      "height": 360
+    },
+    "window": {
+      "left": 16,
+      "top": 453.65625,
+      "right": 374,
+      "bottom": 813.65625,
+      "width": 358,
+      "height": 360
+    }
+  }
+}

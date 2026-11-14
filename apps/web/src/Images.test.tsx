@@ -1,0 +1,198 @@
+// @vitest-environment jsdom
+import { afterEach, expect, it, vi } from "vitest";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { Link, MemoryRouter, Route, Routes } from "react-router";
+import { Confirm, RecordDetail } from "./Images";
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+const detail = (label: string) =>
+  new Response(
+    JSON.stringify({
+      source_label: label,
+      source_kind: "sample",
+      view_evidence: "PA",
+      width: 2,
+      height: 2,
+      input_sha256: "x",
+      saved_sha256: "y",
+    }),
+  );
+it("switching input immediately discards previous source and confirmation", async () => {
+  let resolveB!: (value: Response) => void;
+  const fetchMock = vi.fn((path: string) =>
+    path.endsWith("/a")
+      ? Promise.resolve(detail("source A"))
+      : new Promise<Response>((r) => {
+          resolveB = r;
+        }),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  render(
+    <MemoryRouter initialEntries={["/confirm/a"]}>
+      <Link to="/confirm/b">switch</Link>
+      <Routes>
+        <Route
+          path="/confirm/:id"
+          element={<Confirm onIdentityFailure={() => {}} />}
+        />
+      </Routes>
+    </MemoryRouter>,
+  );
+  expect(await screen.findByText("来源：source A")).toBeTruthy();
+  fireEvent.click(screen.getByRole("checkbox"));
+  fireEvent.click(screen.getByText("switch"));
+  expect(screen.queryByText("来源：source A")).toBeNull();
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  resolveB(detail("source B"));
+  expect(await screen.findByText("来源：source B")).toBeTruthy();
+  expect((screen.getByRole("checkbox") as HTMLInputElement).checked).toBe(
+    false,
+  );
+  expect(
+    fetchMock.mock.calls.filter(([path]) => path.endsWith("/confirm")),
+  ).toHaveLength(0);
+});
+it("switching record clears old detail and ignores delayed response", async () => {
+  let resolveB!: (value: Response) => void;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((path: string) =>
+      path.endsWith("/a")
+        ? Promise.resolve(detail("record A"))
+        : new Promise<Response>((r) => {
+            resolveB = r;
+          }),
+    ),
+  );
+  render(
+    <MemoryRouter initialEntries={["/records/a"]}>
+      <Link to="/records/b">switch</Link>
+      <Routes>
+        <Route
+          path="/records/:id"
+          element={<RecordDetail onIdentityFailure={() => {}} />}
+        />
+      </Routes>
+    </MemoryRouter>,
+  );
+  expect(await screen.findByText("来源：record A")).toBeTruthy();
+  fireEvent.click(screen.getByText("switch"));
+  expect(screen.queryByText("来源：record A")).toBeNull();
+  resolveB(detail("record B"));
+  await waitFor(() => expect(screen.getByText("来源：record B")).toBeTruthy());
+});
+it("confirmation requires a successfully loaded preview and can retry a failed preview", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() => Promise.resolve(detail("sample"))),
+  );
+  render(
+    <MemoryRouter initialEntries={["/confirm/a"]}>
+      <Routes>
+        <Route
+          path="/confirm/:id"
+          element={<Confirm onIdentityFailure={() => {}} />}
+        />
+      </Routes>
+    </MemoryRouter>,
+  );
+  expect(await screen.findByText("来源：sample")).toBeTruthy();
+  const check = screen.getByRole("checkbox");
+  fireEvent.click(check);
+  expect(
+    (
+      screen.getByRole("button", {
+        name: "确认并创建待分析记录",
+      }) as HTMLButtonElement
+    ).disabled,
+  ).toBe(true);
+  fireEvent.error(screen.getByAltText("已选择的影像预览"));
+  expect(screen.getByText("图片加载失败，请重试或重新选择。")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "重试图片" }));
+  fireEvent.load(screen.getByAltText("已选择的影像预览"));
+  expect(
+    (
+      screen.getByRole("button", {
+        name: "确认并创建待分析记录",
+      }) as HTMLButtonElement
+    ).disabled,
+  ).toBe(false);
+});
+it("ignores late details for the previous input after navigation", async () => {
+  let resolveA!: (value: Response) => void;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((path: string) =>
+      path.endsWith("/a")
+        ? new Promise<Response>((r) => {
+            resolveA = r;
+          })
+        : Promise.resolve(detail("new B")),
+    ),
+  );
+  render(
+    <MemoryRouter initialEntries={["/confirm/a"]}>
+      <Link to="/confirm/b">switch</Link>
+      <Routes>
+        <Route
+          path="/confirm/:id"
+          element={<Confirm onIdentityFailure={() => {}} />}
+        />
+      </Routes>
+    </MemoryRouter>,
+  );
+  fireEvent.click(screen.getByText("switch"));
+  expect(await screen.findByText("来源：new B")).toBeTruthy();
+  resolveA(detail("late A"));
+  await waitFor(() => expect(screen.queryByText("来源：late A")).toBeNull());
+  expect(screen.getByText("来源：new B")).toBeTruthy();
+});
+it("resets viewer zoom when its visible area changes size", async () => {
+  let notify!: (w: number, h: number) => void;
+  class Observer {
+    constructor(callback: ResizeObserverCallback) {
+      notify = (w, h) =>
+        callback(
+          [{ contentRect: { width: w, height: h } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver,
+        );
+    }
+    observe() {}
+    disconnect() {}
+  }
+  vi.stubGlobal("ResizeObserver", Observer);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() => Promise.resolve(detail("sample"))),
+  );
+  render(
+    <MemoryRouter initialEntries={["/confirm/a"]}>
+      <Routes>
+        <Route
+          path="/confirm/:id"
+          element={<Confirm onIdentityFailure={() => {}} />}
+        />
+      </Routes>
+    </MemoryRouter>,
+  );
+  await screen.findByText("来源：sample");
+  const { act } = await import("@testing-library/react");
+  act(() => notify(768, 520));
+  fireEvent.click(screen.getByRole("button", { name: "放大" }));
+  expect(screen.getByAltText("已选择的影像预览").style.transform).toContain(
+    "scale(1.25)",
+  );
+  act(() => notify(358, 360));
+  expect(screen.getByAltText("已选择的影像预览").style.transform).toContain(
+    "scale(1)",
+  );
+});

@@ -1,0 +1,19 @@
+{
+  "image": {
+    "left": 559,
+    "top": 237.15625,
+    "right": 689,
+    "bottom": 757.15625,
+    "width": 130,
+    "height": 520
+  },
+  "window": {
+    "left": 240,
+    "top": 237.15625,
+    "right": 1008,
+    "bottom": 757.15625,
+    "width": 768,
+    "height": 520
+  },
+  "transform": "matrix(1, 0, 0, 1, 0, 0)"
+}

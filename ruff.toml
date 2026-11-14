@@ -1,0 +1,2 @@
+cache-dir = "storage/cache/ruff"
+src = ["apps/api/src"]

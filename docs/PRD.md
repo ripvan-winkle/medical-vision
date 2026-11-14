@@ -1,8 +1,8 @@
 # Medical Vision 产品需求文档
 
-**当前状态（2026-11-13）**：Owner 已签收 v0.1，本地交付基线为 `0bb5842`。保留复验中未稳定确认的 Enter 激活等事项。v0.2 处于规划评审，尚未开工。 [任务记录](TASKS.md) · [v0.1 复盘](versions/v0.1-retrospective.md) · [v0.2 规划](versions/v0.2-plan.md)
+**当前状态（2026-11-14）**：Owner 已签收 v0.1 与 v0.2 本地研究交付，v0.2 已关闭。 [任务记录](TASKS.md) · [v0.2 复盘](versions/v0.2-retrospective.md)
 
-版本：文字基线 v0.7，2026-11-13。状态：**v0.1 已签收，v0.2 规划待评审**。
+文字需求基线为 v0.7（2026-11-13）。
 
 ## 1. 唯一需求标准与目标
 
@@ -21,7 +21,7 @@
 - 刷新页面必须保留未保存草稿并按同账号、记录及基准版本安全恢复；草稿不是正式成果。关闭浏览器/跨设备范围另定。
 - 数据库已选定为单一 PostgreSQL；开发、集成验收与发布使用同一数据库产品及受控结构版本，不先用 SQLite 验收再切库，不同时维护 MySQL 路线。具体 PostgreSQL 版本待兼容性核验后锁定。
 - 使用全新项目专属 conda 环境与 Docker，不复用旧项目环境。分工为 conda 承载本地 Python/模型研发验证，Docker 承载 PostgreSQL 及可复现集成运行；依赖、模型和数据契约一致。数据库角色、数据库及数据卷独立，不挂载或复制旧项目业务库。开发验证使用 user；该名称不自动成为公开账号或密码，admin 功能另用获准测试身份。
-- 当前实施范围见 [v0.1 分包](mvp-delivery-plan.md#v01-分包)。v0.1 已完成独立登录、可撤销会话、受邀开通和管理员用户列表。v0.2 评审范围见[版本规划](versions/v0.2-plan.md)。
+- v0.1 已完成独立登录、可撤销会话、受邀开通和管理员用户列表。v0.2 已交付本地样例、单图上传、确认、私有保存与本人回看。 [v0.2 版本规划](versions/v0.2-plan.md)
 
 ### 受邀体验与账号语义
 
@@ -154,7 +154,7 @@ G0：范围和依赖有证据，关键未决闭合并获准开发。G1：一张�
 
 ## 7. 当前材料与维护
 
-本文为唯一产品需求标准。技术建议和待验证条件见 [准备说明](current-preparation.md)，协作边界见 [文档与协作](document-and-role-governance.md)，交付顺序和实际验证分别见 [交付计划](mvp-delivery-plan.md) 与 [任务记录](TASKS.md)。
+本文为唯一产品需求标准。技术建议和待验证条件见 [准备说明](architecture/current-preparation.md)，协作边界见 [文档与协作](standards/document-and-role-governance.md)，交付顺序和实际验证分别见 [交付计划](versions/mvp-delivery-plan.md) 与 [任务记录](TASKS.md)。
 
 当前关键页视觉基线是用户认可的 `prototype/key-pages.html` 四页；`prototype/index.html` 其余画板仅为待对齐参考，尚非同等确认的设计。入口与核验边界见 prototype/README.md。未产出新版PDF，未进行业务运行验收。第5节继续保留未完成项。
 

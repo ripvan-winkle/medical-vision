@@ -1,0 +1,41 @@
+name: medicalvision-v01-app
+services:
+  api:
+    build:
+      context: ../../apps/api
+      args:
+        PYTHON_IMAGE: python@sha256:eb5be8e5b4d0a159c237946bbdd06356dda5d19c30fc4f7843e8046d3a590333
+    environment:
+      VISION_DATABASE_PASSWORD_FILE: /run/secrets/db_password
+      VISION_TRUSTED_ORIGIN: http://127.0.0.1:15173
+      VISION_LOCAL_HTTP: "1"
+      VISION_IMAGE_ROOT: /private-images
+      VISION_SAMPLE_MANIFEST: ${VISION_SAMPLE_MANIFEST:-}
+    secrets: [db_password]
+    volumes:
+      - image_data:/private-images
+      - ${VISION_SAMPLE_DIR:-../../data/samples/approved}:/approved-samples:ro
+    ports: ["127.0.0.1:18181:18181"]
+    depends_on:
+      db:
+        condition: service_healthy
+  db:
+    image: postgres@sha256:87201f8f52bd05781bb86075ebb45674e96b1d08104d56402458c31289d0718d
+    environment:
+      POSTGRES_DB: vision_app
+      POSTGRES_USER: vision_app
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256 --auth-local=scram-sha-256"
+    secrets: [db_password]
+    volumes: ["app_data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vision_app -d vision_app"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+secrets:
+  db_password:
+    file: ${VISION_APP_PASSWORD_FILE:?provide an approved unique password file}
+volumes:
+  image_data:
+  app_data:

@@ -1,0 +1,112 @@
+{
+  "confirm390": {
+    "size": [
+      200,
+      800
+    ],
+    "frame": [
+      32,
+      288,
+      326,
+      360
+    ],
+    "image": [
+      150,
+      288,
+      90,
+      360
+    ],
+    "full": true
+  },
+  "confirmDisabled": true,
+  "confirm1440": {
+    "size": [
+      200,
+      800
+    ],
+    "frame": [
+      284,
+      235,
+      728,
+      520
+    ],
+    "image": [
+      583,
+      235,
+      130,
+      520
+    ],
+    "full": true
+  },
+  "confirmReset": {
+    "size": [
+      200,
+      800
+    ],
+    "frame": [
+      284,
+      235,
+      728,
+      520
+    ],
+    "image": [
+      583,
+      235,
+      130,
+      520
+    ],
+    "full": true
+  },
+  "detail1440": {
+    "size": [
+      200,
+      800
+    ],
+    "frame": [
+      284,
+      235,
+      728,
+      520
+    ],
+    "image": [
+      583,
+      235,
+      130,
+      520
+    ],
+    "full": true
+  },
+  "detail390": {
+    "size": [
+      200,
+      800
+    ],
+    "frame": [
+      32,
+      288,
+      326,
+      360
+    ],
+    "image": [
+      150,
+      288,
+      90,
+      360
+    ],
+    "full": true
+  },
+  "recordsTable": {
+    "page": [
+      390,
+      390
+    ],
+    "table": [
+      480,
+      316
+    ]
+  },
+  "logout": true,
+  "otherRoleBlocked": true,
+  "invite": true,
+  "drawer": true
+}

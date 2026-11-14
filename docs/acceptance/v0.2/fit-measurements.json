@@ -1,0 +1,50 @@
+{
+  "desktop": {
+    "viewport": 1440,
+    "natural": [
+      1024,
+      1024
+    ],
+    "image": {
+      "x": 240,
+      "y": 252.15625,
+      "width": 768,
+      "height": 768,
+      "bottom": 1020.15625
+    },
+    "window": {
+      "x": 240,
+      "y": 252.15625,
+      "width": 768,
+      "height": 520,
+      "bottom": 772.15625
+    },
+    "transform": "translate(0px, 0px) scale(1)",
+    "overflow": "hidden",
+    "fullyContained": false
+  },
+  "mobile": {
+    "viewport": 390,
+    "natural": [
+      1024,
+      1024
+    ],
+    "image": {
+      "x": 16,
+      "y": 370.65625,
+      "width": 358,
+      "height": 358,
+      "bottom": 728.65625
+    },
+    "window": {
+      "x": 16,
+      "y": 369.65625,
+      "width": 358,
+      "height": 360,
+      "bottom": 729.65625
+    },
+    "transform": "translate(0px, 0px) scale(1)",
+    "overflow": "hidden",
+    "fullyContained": true
+  }
+}

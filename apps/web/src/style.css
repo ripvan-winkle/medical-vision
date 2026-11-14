@@ -1,17 +1,253 @@
-*{box-sizing:border-box}body{margin:0;color:#17243b;background:#f3f6fb;font:15px system-ui,-apple-system,sans-serif}.shell{display:grid;grid-template-columns:208px 1fr;grid-template-rows:56px 1fr;min-height:100vh}header{grid-column:1/-1;background:white;border-bottom:1px solid #e4ebf5;display:flex;align-items:center;gap:28px;padding:0 24px}aside{background:white;padding:16px}aside a{display:block;padding:12px;color:#005ce6;text-decoration:none;background:#eef5ff;border-radius:8px}main{padding:32px}h1{font-size:24px}h2{font-size:17px}.card{background:white;border:1px solid #e4ebf5;border-radius:10px;padding:24px;max-width:720px}small{color:#60738b}@media(max-width:700px){.shell{grid-template-columns:1fr;grid-template-rows:auto auto 1fr}header{grid-column:auto;flex-wrap:wrap;padding:14px 16px}aside{padding:8px 16px}main{padding:20px 16px}}
-button{background:#005ce6;color:white;border:0;border-radius:6px;padding:10px 16px;cursor:pointer}button:disabled{opacity:.6}button.secondary{background:#edf4ff;color:#005ce6}input,select{display:block;width:100%;padding:10px;border:1px solid #cbd8e9;border-radius:6px;margin:7px 0 16px;font:inherit}label{display:block}a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #005ce6;outline-offset:2px}.spacer{flex:1}.login{min-height:100vh;display:grid;grid-template-columns:1fr 1fr}.intro{padding:40px;display:flex;flex-direction:column;justify-content:space-between;background:linear-gradient(145deg,#eff6ff,#d8eaff);color:#153660}.intro h1{font-size:36px}.login-area{display:grid;place-items:center;padding:24px;background:#fff}.standalone{min-height:100vh;background:#f3f6fb}.login-card{width:min(100%,420px);padding:32px;border:1px solid #e4ebf5;border-radius:12px;background:white}.login-card button{width:100%}.card{margin:16px 0}table{width:100%;border-collapse:collapse}th,td{padding:10px;text-align:left;border-bottom:1px solid #e4ebf5}code{overflow-wrap:anywhere}.loading{padding:32px}@media(max-width:700px){.login{grid-template-columns:1fr}.intro{min-height:190px;padding:24px}.intro h1{font-size:24px}.login-card{padding:24px}header{gap:12px}aside a{margin-bottom:6px}}
-/* Account identifiers can be longer than the narrow layout's table columns. */
-.shell > main {
-  min-width: 0;
+/* Vision page composition. Shared shell, theme and controls enter through UIProvider. */
+.vision-session {
+  position: relative;
+}
+.session-content-masked {
+  visibility: hidden;
+}
+.session-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  background: var(--color-bg);
+  display: grid;
+  place-items: center;
+  color: var(--color-text);
+}
+.loading {
+  padding: var(--space-6);
+}
+.shell-feedback {
+  margin: var(--space-4) var(--space-8) 0;
+}
+.shell-feedback:first-child {
+  flex: none;
 }
 
-.shell > header,
-.shell td {
+.sample-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+.sample-card > div {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+.sample-thumbnail {
+  display: block;
+  width: 100%;
+  height: 140px;
+  object-fit: contain;
+  background: var(--color-slate-900);
+}
+.file-name {
   overflow-wrap: anywhere;
 }
-.session-content-masked{visibility:hidden}.session-mask{position:fixed;inset:0;z-index:100;background:#f3f6fb;display:grid;place-items:center;color:#17243b}
-/* Active location, hover, and keyboard focus are separate signals. */
-aside a{color:#344863;background:transparent}aside a:hover{background:#f2f6fc;color:#005ce6}aside a[aria-current="page"]{color:#005ce6;background:#eaf3ff;font-weight:600}aside a:focus-visible{outline:3px solid #005ce6;outline-offset:2px}
-.login{grid-template-columns:minmax(0,1fr) minmax(340px,440px);gap:32px;padding:48px;background:linear-gradient(110deg,#e1ebff 0%,#f5f8fd 60%,#fff 100%)}
-.intro{padding:0;background:transparent;color:#17243b}.intro h1{font-size:30px;margin:28px 0 18px}.intro p{max-width:580px;color:#667e9f;line-height:1.8}.intro>small{color:#667e9f}.login-brand{display:flex;align-items:center;gap:12px}.login-brand small{display:block;font-size:12px;color:#8a9bb2}.brand-icon{display:grid;place-items:center;width:40px;height:40px;border-radius:8px;background:#2d6ff2;color:white}.login-tag{font-size:12px;color:#005ce6;background:#eef5ff;border-radius:20px;padding:4px 9px}.login-area:not(.standalone){background:transparent;padding:0}.login-card{width:min(100%,350px);padding:32px;border-radius:16px;box-shadow:0 16px 38px #18335b0b}.login-card h2{font-size:24px;margin:0 0 12px}.login-card>p{color:#7086a5;line-height:1.6}.login-card label{font-size:13px;color:#607797;font-weight:600;margin-top:20px}.login-card button{margin-top:6px}.login-card a{font-size:13px}
-@media(max-width:700px){.login{grid-template-columns:1fr;gap:16px;padding:24px 16px}.intro{min-height:180px;padding:0}.intro h1{font-size:24px;margin:20px 0 8px}.intro p{font-size:13px;margin:0}.intro>small{display:none}.login-area:not(.standalone){padding:0}.login-card{width:100%;max-width:420px;padding:24px}}
+
+/* The frame and interaction geometry belong to the image viewer. */
+.confirm-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+.viewer-box {
+  background: var(--color-slate-900);
+  color: var(--color-bg);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+.viewer-actions {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  padding: var(--space-3);
+  flex-wrap: wrap;
+}
+.image-window {
+  height: 520px;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  place-items: center;
+  touch-action: none;
+}
+.image-window img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  user-select: none;
+}
+.viewer-box small {
+  display: block;
+  padding: var(--space-3);
+  color: var(--color-text-subtle);
+}
+.check {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: var(--space-4) 0;
+}
+.pager {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+@media (max-width: 1180px) {
+  .sample-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+  }
+}
+@media (max-width: 900px) {
+  .confirm-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .image-window {
+    height: 360px;
+  }
+}
+@media (max-width: 768px) {
+  .shell-feedback {
+    margin-inline: 0;
+  }
+}
+
+/* Public identity routes retain their own document layout. */
+.login,
+.standalone {
+  height: 100vh;
+  overflow: auto;
+}
+.login {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(340px, 440px);
+  gap: var(--space-6);
+  padding: var(--space-8);
+  background: linear-gradient(110deg, var(--color-primary-soft), var(--color-bg) 65%);
+}
+.intro {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--space-5);
+}
+.intro h1 {
+  font-size: 30px;
+  line-height: 1.35;
+}
+.intro p {
+  max-width: 580px;
+  color: var(--color-text-muted);
+  line-height: 1.5;
+}
+.login-brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.login-brand small {
+  display: block;
+  color: var(--color-text-muted);
+}
+.brand-icon {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  color: var(--color-primary);
+  background: var(--color-primary-soft);
+  border: 1px solid var(--color-primary-border);
+  border-radius: var(--radius-md);
+}
+.login-tag {
+  font-size: 12px;
+  color: var(--color-primary);
+  background: var(--color-primary-soft);
+  border-radius: var(--radius-pill);
+  padding: var(--space-1) var(--space-2);
+}
+.login-area {
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
+}
+.login-card {
+  display: grid;
+  gap: var(--space-4);
+  width: min(100%, 350px);
+  padding: var(--space-6);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg);
+  box-shadow: var(--shadow-card);
+}
+.login-card :is(h1, h2, p) {
+  margin: 0;
+}
+.login-card :is(h1, h2) {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.login-card p {
+  color: var(--color-text-muted);
+}
+.login-card label {
+  display: grid;
+  gap: var(--space-1);
+}
+@media (max-width: 768px) {
+  .login {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-4);
+    padding: var(--space-5) var(--space-4);
+    align-content: start;
+  }
+  .intro h1 {
+    font-size: 24px;
+  }
+  .login-card {
+    padding: var(--space-5);
+  }
+}
+
+.invite-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-4);
+}
+.field {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.invitation-result {
+  margin-top: var(--space-4);
+}
+.invitation-result code {
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+}
+.table-feedback {
+  padding: var(--space-4) var(--space-5);
+}
+.detail-facts {
+  display: grid;
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+  .invite-form {
+    display: grid;
+  }
+}
+
+.vision-session .app-user-card .ant-typography {
+  overflow-wrap: anywhere;
+}

@@ -1,12 +1,29 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type FormEvent,
+  type KeyboardEvent,
 } from "react";
-import { Link, NavLink, Route, Routes, useNavigate } from "react-router";
-import { getStatus } from "./api";
+import { Route, Routes, useLocation, useNavigate } from "react-router";
+import { ClipboardList, ScanLine, ShieldCheck, UsersRound } from "lucide-react";
+import {
+  Alert,
+  AppShell,
+  Button,
+  EmptyState,
+  Input,
+  PageFrame,
+  PageHeader,
+  Select,
+  StatusTag,
+  SurfaceCard,
+  Table,
+} from "./ui-contract/components";
+import { RouteButton } from "./RouteButton";
+import { Workspace, Confirm, Records, RecordDetail } from "./Images";
 import { request, type User } from "./identity";
 
 type ListedUser = {
@@ -21,8 +38,23 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const nav = useNavigate();
+  const submitting = useRef(false);
+  function onLoginKeyDown(e: KeyboardEvent<HTMLFormElement>) {
+    if (
+      e.key !== "Enter" ||
+      e.repeat ||
+      e.nativeEvent.isComposing ||
+      e.nativeEvent.keyCode === 229 ||
+      !(e.target instanceof HTMLInputElement)
+    )
+      return;
+    e.preventDefault();
+    if (!submitting.current) e.currentTarget.requestSubmit();
+  }
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (submitting.current) return;
+    submitting.current = true;
     setBusy(true);
     setError("");
     try {
@@ -40,6 +72,7 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
           : "登录失败，请检查用户名和密码或稍后重试。",
       );
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   }
@@ -48,7 +81,7 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
       <section className="intro">
         <div className="login-brand">
           <span className="brand-icon" aria-hidden="true">
-            ✣
+            <ShieldCheck size={18} />
           </span>
           <span>
             <strong>Medical Vision</strong>
@@ -65,12 +98,16 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
         <small>仅供研究与学习，不构成临床诊断。</small>
       </section>
       <section className="login-area">
-        <form className="login-card" onSubmit={submit}>
+        <form
+          className="login-card"
+          onSubmit={submit}
+          onKeyDownCapture={onLoginKeyDown}
+        >
           <h2>登录系统</h2>
           <p>使用本项目受邀账号，开始影像复核。</p>
           <label>
             用户名
-            <input
+            <Input
               autoComplete="username"
               value={name}
               onChange={(e) => setName(e.target.value)}
@@ -79,7 +116,7 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
           </label>
           <label>
             密码
-            <input
+            <Input
               type="password"
               autoComplete="current-password"
               value={password}
@@ -87,13 +124,16 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
               required
             />
           </label>
-          {error && <p role="alert">{error}</p>}
-          <button disabled={busy}>
-            {busy ? "登录中…" : "进入影像工作台 ↗"}
-          </button>
-          <p>
-            <Link to="/setup">受邀账号首次设置</Link>
-          </p>
+          {error && <Alert type="error" showIcon title={error} />}
+          <Button
+            type="primary"
+            htmlType="submit"
+            loading={busy}
+            disabled={busy}
+          >
+            {busy ? "登录中…" : "进入影像工作台"}
+          </Button>
+          <RouteButton to="/setup">受邀账号首次设置</RouteButton>
         </form>
       </section>
     </div>
@@ -129,7 +169,7 @@ export function Setup() {
         <p>请输入管理员通过受信渠道提供的一次性设置码。</p>
         <label>
           设置码
-          <input
+          <Input
             value={code}
             onChange={(e) => setCode(e.target.value)}
             autoComplete="off"
@@ -138,7 +178,7 @@ export function Setup() {
         </label>
         <label>
           新密码（至少 6 字符）
-          <input
+          <Input
             type="password"
             minLength={6}
             value={password}
@@ -148,10 +188,10 @@ export function Setup() {
           />
         </label>
         {message && <p role="status">{message}</p>}
-        <button disabled={busy}>{busy ? "处理中…" : "完成设置"}</button>
-        <p>
-          <Link to="/login">返回登录</Link>
-        </p>
+        <Button type="primary" htmlType="submit" loading={busy} disabled={busy}>
+          {busy ? "处理中…" : "完成设置"}
+        </Button>
+        <RouteButton to="/login">返回登录</RouteButton>
       </form>
     </div>
   );
@@ -176,78 +216,103 @@ export function Shell({
       update(null);
       nav("/login");
     } catch {
+      if (contentRef.current) contentRef.current.scrollTop = 0;
       setErr("退出失败，请重试。");
     } finally {
       setBusy(false);
     }
   }
+  const { pathname } = useLocation();
+  const contentRef = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (contentRef.current) contentRef.current.scrollTop = 0;
+  }, [pathname]);
+  const items = [
+    { key: "/", label: "影像工作台", icon: <ScanLine size={16} /> },
+    { key: "/records", label: "影像记录", icon: <ClipboardList size={16} /> },
+    ...(user.role === "admin"
+      ? [{ key: "/users", label: "用户管理", icon: <UsersRound size={16} /> }]
+      : []),
+  ];
+  const selectedKey =
+    pathname === "/" || pathname.startsWith("/confirm/")
+      ? "/"
+      : (["/records", "/users"].find(
+          (path) => pathname === path || pathname.startsWith(path + "/"),
+        ) ?? "");
+
   return (
-    <div className="shell">
-      <header>
-        <b>Medical Vision</b>
-        <span>影像研究工作台</span>
-        <span className="spacer" />
-        {user.username}
-        <button className="secondary" disabled={busy} onClick={logout}>
-          {busy ? "退出中…" : "退出"}
-        </button>
-      </header>
-      <aside>
-        <NavLink to="/" end>
-          影像工作台
-        </NavLink>
-        {user.role === "admin" && <NavLink to="/users">用户管理</NavLink>}
-      </aside>
-      <main>
-        {err && <p role="alert">{err}</p>}
-        <Routes>
-          <Route path="/" element={<Home />} />
-          <Route
-            path="/users"
-            element={
-              user.role === "admin" ? (
-                <Users onIdentityFailure={onIdentityFailure} />
-              ) : (
-                <section>
-                  <h1>无权访问</h1>
-                </section>
-              )
-            }
-          />
-          <Route
-            path="*"
-            element={
-              <section>
-                <h1>页面不存在</h1>
-                <Link to="/">返回工作台</Link>
-              </section>
-            }
-          />
-        </Routes>
-      </main>
-    </div>
-  );
-}
-function Home() {
-  const [status, setStatus] = useState("检查中");
-  useEffect(() => {
-    const c = new AbortController();
-    getStatus("/api/ready", c.signal)
-      .then(setStatus)
-      .catch(() => {
-        if (!c.signal.aborted) setStatus("不可用");
-      });
-    return () => c.abort();
-  }, []);
-  return (
-    <section>
-      <h1>影像研究工作台</h1>
-      <div className="card">
-        <h2>服务连接</h2>
-        <p>数据库就绪：{status}</p>
-        <small>仅供研究与学习，不构成临床诊断。</small>
-      </div>
-    </section>
+    <AppShell
+      brand="Medical Vision"
+      brandIcon={<ShieldCheck size={18} />}
+      title="影像研究工作台"
+      onTitleClick={() => nav("/")}
+      items={items.map((item) => ({
+        ...item,
+        "aria-current": selectedKey === item.key ? "page" : undefined,
+      }))}
+      selectedKey={selectedKey}
+      onNavigate={nav}
+      contentRef={contentRef}
+      user={{
+        name: user.username,
+        initials: [...user.username].slice(0, 2).join("").toUpperCase(),
+        badges: <StatusTag status="neutral">{user.role}</StatusTag>,
+        actions: [
+          { key: "logout", label: busy ? "退出中…" : "退出", disabled: busy },
+        ],
+        onAction: () => {
+          if (!busy) void logout();
+        },
+      }}
+    >
+      {err && (
+        <div className="shell-feedback">
+          <Alert type="error" showIcon title={err} />
+        </div>
+      )}
+      <Routes>
+        <Route
+          path="/"
+          element={<Workspace onIdentityFailure={onIdentityFailure} />}
+        />
+        <Route
+          path="/confirm/:id"
+          element={<Confirm onIdentityFailure={onIdentityFailure} />}
+        />
+        <Route
+          path="/records"
+          element={<Records onIdentityFailure={onIdentityFailure} />}
+        />
+        <Route
+          path="/records/:id"
+          element={<RecordDetail onIdentityFailure={onIdentityFailure} />}
+        />
+        <Route
+          path="/users"
+          element={
+            user.role === "admin" ? (
+              <Users onIdentityFailure={onIdentityFailure} />
+            ) : (
+              <PageFrame kind="management">
+                <PageHeader title="无权访问" />
+              </PageFrame>
+            )
+          }
+        />
+        <Route
+          path="*"
+          element={
+            <PageFrame kind="workspace">
+              <PageHeader
+                title="页面不存在"
+                actions={<RouteButton to="/">返回工作台</RouteButton>}
+              />
+            </PageFrame>
+          }
+        />
+      </Routes>
+    </AppShell>
   );
 }
 function Users({
@@ -323,79 +388,118 @@ function Users({
     }
   }
   return (
-    <section>
-      <h1>用户管理</h1>
-      <p>请在线下核实身份，并通过受信渠道单独交付设置码。</p>
-      <div className="card">
-        <h2>受邀开通</h2>
-        <form onSubmit={submit}>
-          <label>
+    <PageFrame kind="management">
+      <PageHeader
+        title="用户管理"
+        description="请在线下核实身份，并通过受信渠道单独交付设置码。"
+        badge={
+          <StatusTag status="info" icon={<ShieldCheck size={15} />}>
+            管理员设置
+          </StatusTag>
+        }
+      />
+      <SurfaceCard title="受邀开通" icon={<UsersRound size={15} />}>
+        <form className="invite-form" onSubmit={submit}>
+          <label className="field">
             用户名
-            <input
+            <Input
               value={name}
               onChange={(e) => setName(e.target.value)}
               required
-              pattern="[A-Za-z0-9_.-]+"
+              pattern={String.raw`[A-Za-z0-9_.\-]+`}
               maxLength={80}
             />
           </label>
-          <label>
-            角色
-            <select value={role} onChange={(e) => setRole(e.target.value)}>
-              <option value="user">user</option>
-              <option value="admin">admin</option>
-            </select>
-          </label>
-          <button disabled={busy}>
+          <div className="field">
+            <label htmlFor="invite-role">角色</label>
+            <Select
+              id="invite-role"
+              value={role}
+              onChange={setRole}
+              getPopupContainer={(trigger: HTMLElement) =>
+                trigger.closest<HTMLElement>(".vision-session") ?? document.body
+              }
+              options={[
+                { value: "user", label: "user" },
+                { value: "admin", label: "admin" },
+              ]}
+            />
+          </div>
+          <Button
+            type="primary"
+            htmlType="submit"
+            loading={busy}
+            disabled={busy}
+          >
             {busy ? "处理中…" : "创建或重新签发设置码"}
-          </button>
+          </Button>
         </form>
         {code && (
-          <div role="status">
-            <p>设置码只在本次显示，24 小时内有效：</p>
-            <code>{code}</code>
+          <div className="invitation-result" role="status">
+            <Alert
+              type="info"
+              showIcon
+              title="设置码只在本次显示，24 小时内有效"
+              description={<code>{code}</code>}
+            />
           </div>
         )}
-      </div>
-      <div className="card">
-        <h2>用户列表</h2>
+      </SurfaceCard>
+      <SurfaceCard
+        title="用户列表"
+        icon={<UsersRound size={15} />}
+        bodyStyle={{ padding: 0 }}
+      >
         {loading ? (
-          <p>加载中…</p>
+          <div className="table-feedback" role="status">
+            加载中…
+          </div>
         ) : error ? (
-          <p role="alert">
-            {error}{" "}
-            <button
-              onClick={() => {
-                const signal = lifetime.current?.signal;
-                if (signal && !signal.aborted) void load(signal);
-              }}
-            >
-              重试
-            </button>
-          </p>
+          <div className="table-feedback">
+            <Alert
+              type="error"
+              showIcon
+              title={error}
+              action={
+                <Button
+                  onClick={() => {
+                    const signal = lifetime.current?.signal;
+                    if (signal && !signal.aborted) void load(signal);
+                  }}
+                >
+                  重试
+                </Button>
+              }
+            />
+          </div>
         ) : items.length === 0 ? (
-          <p>暂无用户</p>
+          <EmptyState title="暂无用户" />
         ) : (
-          <table>
-            <thead>
-              <tr>
-                <th>用户名</th>
-                <th>角色</th>
-                <th>状态</th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((u) => (
-                <tr key={u.id}>
-                  <td>{u.username}</td>
-                  <td>{u.role}</td>
-                  <td>{u.active ? "已开通" : "待设置"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <Table
+            rowKey="id"
+            dataSource={items}
+            scroll={{ x: 520 }}
+            pagination={false}
+            columns={[
+              { title: "用户名", dataIndex: "username" },
+              {
+                title: "角色",
+                render: (_, item) => (
+                  <StatusTag status="neutral">{item.role}</StatusTag>
+                ),
+              },
+              {
+                title: "状态",
+                render: (_, item) => (
+                  <StatusTag status={item.active ? "success" : "warning"}>
+                    {item.active ? "已开通" : "待设置"}
+                  </StatusTag>
+                ),
+              },
+            ]}
+          />
         )}
-      </div>
-    </section>
+      </SurfaceCard>
+    </PageFrame>
   );
 }

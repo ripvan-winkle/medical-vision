@@ -5,12 +5,22 @@ __pycache__/
 .v01/
 apps/web/node_modules/
 apps/web/dist/
-apps/serve/.venv/
+apps/api/.venv/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
 *.tsbuildinfo
+.DS_Store
 
 .env
 .env.*
 !.env.example
+
+# Owner-provided local image candidates
+/ex/
+
+.v02/
+
+# Machine-local data, credentials and tools
+/data/
+/storage/

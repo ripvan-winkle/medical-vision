@@ -2,8 +2,17 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Route, Routes } from "react-router";
 import { request, type User } from "./identity";
 import { Login, Setup, Shell } from "./pages";
+import { Alert, Button, UIProvider } from "./ui-contract/components";
 
 export function App() {
+  return (
+    <UIProvider>
+      <SessionGate />
+    </UIProvider>
+  );
+}
+
+function SessionGate() {
   const [user, setUser] = useState<User | null>(null);
   const [status, setStatus] = useState<"checking" | "ready" | "unavailable">(
     "checking",
@@ -120,8 +129,12 @@ export function App() {
   if (status === "unavailable")
     return (
       <main className="loading">
-        <p role="alert">身份服务暂不可用。</p>
-        <button onClick={() => void revalidate("hard")}>重试</button>
+        <Alert
+          type="error"
+          showIcon
+          title="身份服务暂不可用。"
+          action={<Button onClick={() => void revalidate("hard")}>重试</Button>}
+        />
       </main>
     );
   return (
@@ -133,7 +146,9 @@ export function App() {
       )}
       <div
         inert={masked}
-        className={masked ? "session-content-masked" : undefined}
+        className={
+          masked ? "vision-session session-content-masked" : "vision-session"
+        }
       >
         <Routes>
           <Route path="/setup" element={<Setup />} />

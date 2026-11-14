@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   cleanup,
   fireEvent,
@@ -10,6 +10,22 @@ import {
 import { MemoryRouter } from "react-router";
 import { App } from "./App";
 
+beforeEach(() => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  vi.stubGlobal("matchMedia", (media: string) => ({
+    media,
+    matches: false,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+});
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -71,7 +87,7 @@ it("shows unavailable and permits recovery without retaining prior identity", as
     </MemoryRouter>,
   );
   expect(await screen.findByText("身份服务暂不可用。")).toBeTruthy();
-  fireEvent.click(screen.getByText("重试"));
+  fireEvent.click(screen.getByRole("button", { name: /重\s*试/ }));
   expect(await screen.findByText("登录系统")).toBeTruthy();
 });
 it("ignores an old identity response after a newer revalidation", async () => {
@@ -151,7 +167,7 @@ it("masks existing user data when identity service fails and recovers on retry",
   );
   expect(await screen.findByText("身份服务暂不可用。")).toBeTruthy();
   expect(screen.queryByText("private-row")).toBeNull();
-  fireEvent.click(screen.getByText("重试"));
+  fireEvent.click(screen.getByRole("button", { name: /重\s*试/ }));
   expect(await screen.findByText("登录系统")).toBeTruthy();
 });
 it("revalidates an expired session without keeping its identity", async () => {
@@ -208,8 +224,11 @@ it("revalidates after logout even if localStorage writes fail", async () => {
       <App />
     </MemoryRouter>,
   );
+  fireEvent.click(
+    await screen.findByRole("button", { name: "old-admin的用户菜单" }),
+  );
   expect(await screen.findByText("old-admin")).toBeTruthy();
-  fireEvent.click(screen.getByText("退出"));
+  fireEvent.click(screen.getByRole("menuitem", { name: "退出" }));
   expect(await screen.findByText("登录系统")).toBeTruthy();
   expect(screen.queryByText("old-admin")).toBeNull();
   vi.restoreAllMocks();

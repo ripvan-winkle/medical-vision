@@ -1,0 +1,196 @@
+{
+  "baseline": "4d208f26c0e51c007d4e0a5af8935649fca386b1",
+  "candidate": "O02-01 Dev repair on uncommitted working tree, 2026-11-14",
+  "owner_candidate": "../v0.2/candidate-manifest.json",
+  "changes_from_owner_candidate": [
+    "apps/web/src/Images.tsx",
+    "apps/web/src/Images.test.tsx",
+    "apps/web/src/style.css"
+  ],
+  "files": [
+    {
+      "path": "apps/serve/.dockerignore",
+      "sha256": "44458cb3b8249a5181fe7059c564fad38f9b1cacfdb79748ea91b09aebcfb3d8"
+    },
+    {
+      "path": "apps/serve/.env.example",
+      "sha256": "2a36e3aff85978fa77f08f952a326acebbf2b496ef2211746bd968a997de5dcb"
+    },
+    {
+      "path": "apps/serve/Dockerfile",
+      "sha256": "a4099a91aef06a6710cb48015a0ca952a35c76953199def5048a7947dd4dd913"
+    },
+    {
+      "path": "apps/serve/app/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "apps/serve/app/config.py",
+      "sha256": "fcd7d6c7d030636c3b8a833dfd27deb085a5856e5dbf578d9fa5cf5834b300dd"
+    },
+    {
+      "path": "apps/serve/app/db.py",
+      "sha256": "3276ed0215cb97137627887cea5f41bad473db8a3064a6807ffa173aee7b5cde"
+    },
+    {
+      "path": "apps/serve/app/identity.py",
+      "sha256": "5c4158d5b4ce42e4109bfce7068e32d9f87d46f813ed1dedbed4c2c58467a00f"
+    },
+    {
+      "path": "apps/serve/app/image_routes.py",
+      "sha256": "9c463d91777dfc132fdc063b1d3e7e089e1a25fe82a7540fd18747b3e8d439ee"
+    },
+    {
+      "path": "apps/serve/app/images.py",
+      "sha256": "e2752fb8ee1ec821071c46e69a926d802c18aca0cfd2aa7e77fd46a1ca3d68b7"
+    },
+    {
+      "path": "apps/serve/app/main.py",
+      "sha256": "a2513e7093359f4e7b6b942a2848ebef813e384663896c12c2567da6886d68dc"
+    },
+    {
+      "path": "apps/serve/app/manage.py",
+      "sha256": "dd0169235b0843959210043f5dd45bc72b2aceb23476ae306c4a52cc1fea0f19"
+    },
+    {
+      "path": "apps/serve/app/routes.py",
+      "sha256": "4443ce300cad071050e398cdced690022e1d7e78a4b9f588bcb9f655f98a503d"
+    },
+    {
+      "path": "apps/serve/conda-osx-arm64.lock",
+      "sha256": "d35a3e0d4dbced44837f001f5a5851cf8353d85e990fae4a90980bb99a6c33dd"
+    },
+    {
+      "path": "apps/serve/migrations/001_identity.sql",
+      "sha256": "40f4e69a7f6d0e78d574dc32284c5f4c99223eeeabf0033c8a670abf0ad3f920"
+    },
+    {
+      "path": "apps/serve/migrations/002_inputs.sql",
+      "sha256": "435772aa7b2a905bf79011a2836c3ad01093beb96dbcb5433e9b730a693e6d75"
+    },
+    {
+      "path": "apps/serve/requirements.lock",
+      "sha256": "15c424b49e4e228e86c30f3202cf5fd37c4bb7474a7b2b7d79f645d60b735baa"
+    },
+    {
+      "path": "apps/serve/tests/conftest.py",
+      "sha256": "fa3967464b75723a217716b00b2562d0b57e5256fad600e6cfb8aa5da2ceaa73"
+    },
+    {
+      "path": "apps/serve/tests/test_app.py",
+      "sha256": "741387bcc5aba294b9af971761f770a46c71896bf6e1c61ceb9515b35e047f3f"
+    },
+    {
+      "path": "apps/serve/tests/test_bootstrap_limits.py",
+      "sha256": "cd8a8359b75b75a0e5f8d502bce3bf6ef9b279fba6d96819947289a7fcc0fe98"
+    },
+    {
+      "path": "apps/serve/tests/test_cleanup.py",
+      "sha256": "94612b10d6f1a381a4f9877dac0cb1a4091dd561716d235ea106bf562edc974b"
+    },
+    {
+      "path": "apps/serve/tests/test_identity_contract.py",
+      "sha256": "26e0214978d3ad7fcdc423746060d550177a65c28566a92ee88516b4f234f184"
+    },
+    {
+      "path": "apps/serve/tests/test_image_processing.py",
+      "sha256": "26d19a8ead36da30bb056371b3f2d12d4b72daf7a8cb318aac3e9abd16dc613f"
+    },
+    {
+      "path": "apps/serve/tests/test_multipart_inputs.py",
+      "sha256": "81e8f93aabfe1d595b771eab9d6f92c8a5cafc72f61d653dee295e412ed8e816"
+    },
+    {
+      "path": "apps/serve/tests/test_security.py",
+      "sha256": "abbd2301cc086675203da4ba9ab82b24675e987ac5eba17c8ba24984d560a55e"
+    },
+    {
+      "path": "apps/web/eslint.config.js",
+      "sha256": "23e9089f7185910ebb670a4d41fa57732fefef16945a524898af544ac1a3cca6"
+    },
+    {
+      "path": "apps/web/index.html",
+      "sha256": "91ee8ff4b3dc4a53e017457b1f121c81241bf9725c782964532272028a3bbae1"
+    },
+    {
+      "path": "apps/web/package-lock.json",
+      "sha256": "95f20fc013d2b370a9de5be274597b481d3b52320281b82d5513f8ee0bf8dfff"
+    },
+    {
+      "path": "apps/web/package.json",
+      "sha256": "d7a1bab62a297c795e9874e61ab594458d103a9aef390cac49c1ab7bf39f5257"
+    },
+    {
+      "path": "apps/web/src/App.test.tsx",
+      "sha256": "c3c12087a07ced909a9e7829e5655f9b7547b4846f795a5fa1296bf2be66ce35"
+    },
+    {
+      "path": "apps/web/src/App.tsx",
+      "sha256": "662922dcd65c714727ff80329723f0f6480a47f79c3f1d608d2d7ef5f9fb234d"
+    },
+    {
+      "path": "apps/web/src/Images.test.tsx",
+      "sha256": "dce8f2a297f456680ea13529f876d1f192aa2bfb75f3195fff14602efe512fe9"
+    },
+    {
+      "path": "apps/web/src/Images.tsx",
+      "sha256": "c3c8dfa33364fd64d02a894370c8aaa8f4439a8756c23c5b18dba0dcc9440d96"
+    },
+    {
+      "path": "apps/web/src/Login.test.tsx",
+      "sha256": "10f3c2687e975fc0b6cd61f95cd38408f153c4c0320b8a6f3eaa9b75c2749dda"
+    },
+    {
+      "path": "apps/web/src/api.test.ts",
+      "sha256": "e7cc4fb934294a5b8d223ce925c580dcda1c2ed64cc4c58f00416d79c58319b7"
+    },
+    {
+      "path": "apps/web/src/api.ts",
+      "sha256": "7632aec5b266716cbbb6920c33b2ff55949e84c177afc0a5dc79dce86273715a"
+    },
+    {
+      "path": "apps/web/src/identity.ts",
+      "sha256": "230bcb702565e3221cdd2eecb0708beee0cc9eaa64c12d2d58c356cb84b2dfce"
+    },
+    {
+      "path": "apps/web/src/main.tsx",
+      "sha256": "1f282eaafca4ea4c5ffb4124e30c17f0b6072dea46a93b9acfed39694a93d53c"
+    },
+    {
+      "path": "apps/web/src/pages.tsx",
+      "sha256": "a0fc514895c62be28e7ca90b6263751676a7daebc15842143678f1683e15b7e5"
+    },
+    {
+      "path": "apps/web/src/style.css",
+      "sha256": "4b6f6cd4591d359de97107c355b3c8841a01b30668a9f0cc95286e24c4b090a3"
+    },
+    {
+      "path": "apps/web/tsconfig.json",
+      "sha256": "5ee6d44c0436a24b65e659445d52c3063965741867a20e4516debecb9a110cf4"
+    },
+    {
+      "path": "apps/web/vite.config.ts",
+      "sha256": "9fe2eb8b8c81b6e4fd3e1f101614fe6453386e4aeeb42cc9c1eb72c7734ef939"
+    },
+    {
+      "path": "docs/PRD.md",
+      "sha256": "2ef20e7d7e40e09b288d13368a605ff55b799e3a0555f906b0b42787c326816f"
+    },
+    {
+      "path": "docs/prototype/key-pages.html",
+      "sha256": "35b139600e60e86c6e356daa6d498b9238accec7f6c2a46daa30732519df317b"
+    },
+    {
+      "path": "docs/versions/v0.2-plan.md",
+      "sha256": "43ef7aa24cfbda31c3a5357e4365c2156132fe96fe0d2c21a0bd36190ed97965"
+    },
+    {
+      "path": "docs/versions/v0.2-samples.md",
+      "sha256": "56ac8259aac18985f2c43ea0dd1414612d24fc3d94df451ecef5c3317f1bce2f"
+    },
+    {
+      "path": "infra/app/compose.yaml",
+      "sha256": "42d704f45b75ab905954d318778a85cc83785376936484c179b0872c514b0855"
+    }
+  ]
+}
