@@ -201,15 +201,18 @@ export function Shell({
   user,
   update,
   onIdentityFailure,
+  onExplicitLogout,
 }: {
   user: User;
   update: (u: User | null) => void;
   onIdentityFailure: (reason: "401" | "503") => void;
+  onExplicitLogout?: () => void;
 }) {
   const [err, setErr] = useState(""),
     [busy, setBusy] = useState(false);
   const nav = useNavigate();
   async function logout() {
+    onExplicitLogout?.();
     setBusy(true);
     setErr("");
     try {

@@ -1,0 +1,289 @@
+"""Owner-bound minimal review drafts, with CAS and idempotent operation receipts."""
+
+import hashlib
+import json
+import uuid
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Header, HTTPException, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+
+from .identity import current, require_origin
+from .run_contract import evidence_items
+
+router = APIRouter(prefix="/api")
+REFERENCES = tuple(f"E{i}" for i in range(1, 6))
+
+
+class DraftItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: str | None = Field(default=None, max_length=8192)
+    opinion: Literal["未复核", "认可", "存疑", "不同意"]
+    reason: str = Field(max_length=8192)
+
+
+class DraftWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    base: str = Field(pattern=r"^[0-9a-f]{64}$")
+    expected_revision: int = Field(ge=0)
+    adopt_base: bool = False
+    items: dict[str, DraftItem]
+    note: str = Field(max_length=8192)
+
+
+def canonical(value):
+    return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+
+
+def digest(value):
+    return hashlib.sha256(canonical(value).encode("utf-8")).hexdigest()
+
+
+def owned_record(conn, run_id, owner):
+    record = conn.execute(
+        text(
+            "SELECT r.record_id FROM vision_research_runs r JOIN vision_image_records rec ON rec.id=r.record_id AND rec.owner_id=r.owner_id WHERE r.id=:id AND r.owner_id=:owner FOR SHARE OF r,rec"
+        ),
+        {"id": run_id, "owner": owner},
+    ).scalar_one_or_none()
+    if record is None:
+        raise HTTPException(404, "运行不存在或无权访问")
+    return record
+
+
+def owned_base(conn, run_id, owner):
+    row = (
+        conn.execute(
+            text(
+                "SELECT r.id,r.record_id,r.status,e.items AS evidence,s.status AS stage_status,s.result FROM vision_research_runs r JOIN vision_image_records rec ON rec.id=r.record_id AND rec.owner_id=r.owner_id JOIN vision_research_evidence e ON e.run_id=r.id JOIN vision_research_stages s ON s.run_id=r.id AND s.name='explanation' WHERE r.id=:id AND r.owner_id=:owner FOR SHARE OF r,rec,e,s"
+            ),
+            {"id": run_id, "owner": owner},
+        )
+        .mappings()
+        .first()
+    )
+    if not row:
+        raise HTTPException(409, "原稿或证据不可用")
+    if row["status"] != "succeeded" or row["stage_status"] != "succeeded":
+        raise HTTPException(409, "运行和原稿尚未就绪")
+    evidence = row["evidence"]
+    result = row["result"]
+    items = result.get("items") if isinstance(result, dict) else None
+    if (
+        not isinstance(evidence, list)
+        or not isinstance(items, list)
+        or len(evidence) != 5
+        or len(items) != 5
+    ):
+        raise HTTPException(409, "原稿或证据不可用")
+    try:
+        by_ref = {x["reference"]: x for x in evidence}
+        originals = {x["reference"]: x for x in items}
+        if set(by_ref) != set(REFERENCES) or set(originals) != set(REFERENCES):
+            raise ValueError("references")
+        expected = evidence_items([by_ref[ref]["score"] for ref in REFERENCES])
+        if any(by_ref[x["reference"]] != x for x in expected):
+            raise ValueError("evidence")
+        for ref in REFERENCES:
+            original = originals[ref]
+            if (
+                original.get("label") != by_ref[ref]["label"]
+                or original.get("score") != by_ref[ref]["score"]
+                or not isinstance(original.get("text"), str)
+                or not original["text"].strip()
+            ):
+                raise ValueError("original")
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(409, "原稿与证据不匹配") from None
+    base = digest({"run_id": str(run_id), "evidence": evidence, "originals": items})
+    return row["record_id"], base
+
+
+def cleanup_expired(engine):
+    with engine.begin() as conn:
+        if not conn.execute(
+            text(
+                "SELECT to_regclass('public.vision_review_drafts') IS NOT NULL AND to_regclass('public.vision_review_operations') IS NOT NULL"
+            )
+        ).scalar_one():
+            return
+        conn.execute(text("DELETE FROM vision_review_drafts WHERE expires_at<=now()"))
+        conn.execute(
+            text(
+                "DELETE FROM vision_review_operations WHERE created_at<=now()-interval '30 days'"
+            )
+        )
+
+
+def locked(conn, run_id):
+    conn.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:key,0))"),
+        {"key": "review:" + str(run_id)},
+    )
+    conn.execute(
+        text("DELETE FROM vision_review_drafts WHERE run_id=:id AND expires_at<=now()"),
+        {"id": run_id},
+    )
+    conn.execute(
+        text(
+            "DELETE FROM vision_review_operations WHERE run_id=:id AND created_at<=now()-interval '30 days'"
+        ),
+        {"id": run_id},
+    )
+
+
+@router.get("/research-runs/{run_id}/draft")
+def get_draft(run_id: uuid.UUID, request: Request):
+    user = current(request)
+    try:
+        with request.app.state.engine.begin() as conn:
+            owned_record(conn, run_id, user["id"])
+            locked(conn, run_id)
+            record, base = owned_base(conn, run_id, user["id"])
+            row = (
+                conn.execute(
+                    text(
+                        "SELECT base_token,revision,content,updated_at,expires_at FROM vision_review_drafts WHERE run_id=:id AND owner_id=:owner AND record_id=:record"
+                    ),
+                    {"id": run_id, "owner": user["id"], "record": record},
+                )
+                .mappings()
+                .first()
+            )
+            return {"base": base, "draft": dict(row) if row else None}
+    except SQLAlchemyError as exc:
+        raise HTTPException(503, "草稿服务暂不可用") from exc
+
+
+@router.get("/research-runs/{run_id}/draft-operations/{operation_id}")
+def get_operation(run_id: uuid.UUID, operation_id: uuid.UUID, request: Request):
+    user = current(request)
+    try:
+        with request.app.state.engine.begin() as conn:
+            owned_record(conn, run_id, user["id"])
+            locked(conn, run_id)
+            row = (
+                conn.execute(
+                    text(
+                        "SELECT outcome,revision FROM vision_review_operations WHERE run_id=:id AND owner_id=:owner AND operation_id=:op"
+                    ),
+                    {"id": run_id, "owner": user["id"], "op": operation_id},
+                )
+                .mappings()
+                .first()
+            )
+            if row is None:
+                raise HTTPException(404, "操作结果尚未查到")
+            return dict(row)
+    except SQLAlchemyError as exc:
+        raise HTTPException(503, "草稿服务暂不可用") from exc
+
+
+@router.put("/research-runs/{run_id}/draft")
+def put_draft(
+    run_id: uuid.UUID,
+    request: Request,
+    body: DraftWrite,
+    idempotency_key: Annotated[uuid.UUID, Header(alias="Idempotency-Key")],
+):
+    require_origin(request)
+    user = current(request)
+    if set(body.items) != set(REFERENCES):
+        raise HTTPException(422, "草稿须包含五项")
+    payload = body.model_dump()
+    fingerprint = digest(payload)
+    content = {"items": payload["items"], "note": payload["note"]}
+    try:
+        with request.app.state.engine.begin() as conn:
+            owned_record(conn, run_id, user["id"])
+            locked(conn, run_id)
+            existing = (
+                conn.execute(
+                    text(
+                        "SELECT fingerprint,outcome,revision FROM vision_review_operations WHERE run_id=:id AND owner_id=:owner AND operation_id=:op"
+                    ),
+                    {"id": run_id, "owner": user["id"], "op": idempotency_key},
+                )
+                .mappings()
+                .first()
+            )
+            if existing:
+                if existing["fingerprint"] != fingerprint:
+                    raise HTTPException(409, "操作标识与内容不一致")
+                outcome, revision = existing["outcome"], existing["revision"]
+            else:
+                record, base = owned_base(conn, run_id, user["id"])
+                prior = (
+                    conn.execute(
+                        text(
+                            "SELECT base_token,revision,content FROM vision_review_drafts WHERE run_id=:id AND owner_id=:owner AND record_id=:record FOR UPDATE"
+                        ),
+                        {"id": run_id, "owner": user["id"], "record": record},
+                    )
+                    .mappings()
+                    .first()
+                )
+                revision = prior["revision"] if prior else 0
+                if (
+                    body.base != base
+                    or (prior and prior["base_token"] != base and not body.adopt_base)
+                    or revision != body.expected_revision
+                ):
+                    outcome = "conflict"
+                elif (
+                    prior
+                    and prior["base_token"] == base
+                    and prior["content"] == content
+                ) or (
+                    not prior
+                    and not body.note
+                    and all(
+                        item.text is None
+                        and item.opinion == "未复核"
+                        and not item.reason
+                        for item in body.items.values()
+                    )
+                ):
+                    outcome = "unchanged"
+                else:
+                    revision = conn.execute(
+                        text("SELECT nextval('vision_review_revision_seq')")
+                    ).scalar_one()
+                    written = conn.execute(
+                        text(
+                            "INSERT INTO vision_review_drafts(run_id,owner_id,record_id,base_token,revision,content,updated_at,expires_at) VALUES(:id,:owner,:record,:base,:revision,CAST(:content AS jsonb),now(),now()+interval '30 days') ON CONFLICT(run_id) DO UPDATE SET base_token=EXCLUDED.base_token,revision=EXCLUDED.revision,content=EXCLUDED.content,updated_at=EXCLUDED.updated_at,expires_at=EXCLUDED.expires_at WHERE vision_review_drafts.owner_id=EXCLUDED.owner_id AND vision_review_drafts.record_id=EXCLUDED.record_id RETURNING revision"
+                        ),
+                        {
+                            "id": run_id,
+                            "owner": user["id"],
+                            "record": record,
+                            "base": base,
+                            "revision": revision,
+                            "content": canonical(content),
+                        },
+                    ).first()
+                    if not written:
+                        raise HTTPException(409, "草稿归属不一致")
+                    outcome = "applied"
+                conn.execute(
+                    text(
+                        "INSERT INTO vision_review_operations(run_id,owner_id,operation_id,fingerprint,outcome,revision) VALUES(:id,:owner,:op,:fingerprint,:outcome,:revision)"
+                    ),
+                    {
+                        "id": run_id,
+                        "owner": user["id"],
+                        "op": idempotency_key,
+                        "fingerprint": fingerprint,
+                        "outcome": outcome,
+                        "revision": revision,
+                    },
+                )
+        return JSONResponse(
+            {"outcome": outcome, "revision": revision},
+            status_code=409 if outcome == "conflict" else 200,
+        )
+    except SQLAlchemyError as exc:
+        raise HTTPException(503, "草稿服务暂不可用") from exc

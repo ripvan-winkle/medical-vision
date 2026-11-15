@@ -3,16 +3,20 @@ import { Route, Routes } from "react-router";
 import { request, type User } from "./identity";
 import { Login, Setup, Shell } from "./pages";
 import { Alert, Button, UIProvider } from "./ui-contract/components";
+import { DraftMemoryProvider, useDraftMemory } from "./DraftMemory";
 
 export function App() {
   return (
     <UIProvider>
-      <SessionGate />
+      <DraftMemoryProvider>
+        <SessionGate />
+      </DraftMemoryProvider>
     </UIProvider>
   );
 }
 
 function SessionGate() {
+  const { suspend, authorize, clear } = useDraftMemory()!;
   const [user, setUser] = useState<User | null>(null);
   const [status, setStatus] = useState<"checking" | "ready" | "unavailable">(
     "checking",
@@ -26,6 +30,7 @@ function SessionGate() {
   const revalidate = useCallback(
     async (mode: "hard" | "background" = "hard") => {
       if (mode === "background" && hardPending.current) return;
+      suspend();
       const soft = mode === "background" && confirmed.current;
       const prior = currentUser.current;
       const current = ++generation.current;
@@ -53,6 +58,7 @@ function SessionGate() {
         )
           throw new Error("401");
         currentUser.current = result;
+        authorize(result.id);
         confirmed.current = true;
         setUser(result);
         setMasked(false);
@@ -69,29 +75,37 @@ function SessionGate() {
         if (generation.current === current) hardPending.current = false;
       }
     },
-    [],
+    [suspend, authorize],
   );
-  const identityFailed = useCallback((reason: "401" | "503") => {
-    ++generation.current;
-    controller.current?.abort();
-    currentUser.current = null;
-    confirmed.current = reason === "401";
-    hardPending.current = false;
-    setUser(null);
-    setMasked(false);
-    setStatus(reason === "401" ? "ready" : "unavailable");
-  }, []);
-  const changed = useCallback(() => {
-    try {
-      localStorage.setItem(
-        "vision-session-invalidated",
-        String(Date.now()) + Math.random(),
-      );
-    } catch {
-      /* Focus and expiry still fail closed. */
-    }
-    void revalidate("hard");
-  }, [revalidate]);
+  const identityFailed = useCallback(
+    (reason: "401" | "503") => {
+      suspend();
+      ++generation.current;
+      controller.current?.abort();
+      currentUser.current = null;
+      confirmed.current = reason === "401";
+      hardPending.current = false;
+      setUser(null);
+      setMasked(false);
+      setStatus(reason === "401" ? "ready" : "unavailable");
+    },
+    [suspend],
+  );
+  const changed = useCallback(
+    (value?: User | null) => {
+      if (value === null) clear();
+      try {
+        localStorage.setItem(
+          "vision-session-invalidated",
+          String(Date.now()) + Math.random(),
+        );
+      } catch {
+        /* Focus and expiry still fail closed. */
+      }
+      void revalidate("hard");
+    },
+    [revalidate, clear],
+  );
   useEffect(() => {
     void revalidate("hard");
     const focus = () => {
@@ -161,6 +175,7 @@ function SessionGate() {
                   key={`${user.id}:${user.role}`}
                   user={user}
                   update={changed}
+                  onExplicitLogout={clear}
                   onIdentityFailure={identityFailed}
                 />
               ) : (

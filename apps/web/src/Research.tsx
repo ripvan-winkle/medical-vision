@@ -3,6 +3,8 @@ import { useNavigate, useParams } from "react-router";
 import { request } from "./identity";
 import { Viewer } from "./Images";
 import { RouteButton } from "./RouteButton";
+import { ScoreExplanation, type ReviewOriginal } from "./Review";
+import { ConnectedReview } from "./ConnectedReview";
 import {
   Alert,
   Button,
@@ -206,12 +208,17 @@ function RunResultForId({
   const [run, setRun] = useState<Run | null>(null),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
-    [revision, setRevision] = useState(0);
+    [revision, setRevision] = useState(0),
+    [reviewOpen, setReviewOpen] = useState(false);
   const life = useRef<AbortController | null>(null);
   const retryKey = useRef<string | null>(id ? savedRetryKey(id) : null);
   const retrying = useRef(false);
   const generation = useRef(0);
   const evidenceNodes = useRef(new Map<string, HTMLDivElement>());
+  const reviewNode = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (reviewOpen) reviewNode.current?.focus();
+  }, [reviewOpen]);
   useEffect(() => {
     const c = new AbortController();
     life.current = c;
@@ -297,6 +304,21 @@ function RunResultForId({
       evidence[0].score === item.score
     );
   }
+  const reviewOriginals: ReviewOriginal[] | null =
+    run?.status === "succeeded" &&
+    run.stages.find((s) => s.name === "explanation")?.status === "succeeded" &&
+    explanation?.length === 5 &&
+    ["E1", "E2", "E3", "E4", "E5"].every((reference) =>
+      explanation.some(
+        (item) =>
+          item.reference === reference &&
+          canLocate(item) &&
+          typeof item.text === "string" &&
+          item.text.trim(),
+      ),
+    )
+      ? [...explanation].sort((a, b) => a.reference.localeCompare(b.reference))
+      : null;
   const sourceLabel =
     explanationResult?.source === "external"
       ? "外部解释"
@@ -337,6 +359,35 @@ function RunResultForId({
               showIcon
               title="合成测试替身结果，仅验证流程，不是医学模型输出。"
             />
+          )}
+          <SurfaceCard
+            title="理解模型分数"
+            description="分数用于研究，不是诊断结论。"
+          >
+            <ScoreExplanation />
+            {reviewOriginals && !reviewOpen && (
+              <Button type="primary" onClick={() => setReviewOpen(true)}>
+                开始人工复核
+              </Button>
+            )}
+            {!reviewOriginals && (
+              <Typography.Text type="secondary">
+                完整运行和可定位的五项机器原稿就绪后，可开始人工复核。
+              </Typography.Text>
+            )}
+          </SurfaceCard>
+          {reviewOpen && reviewOriginals && (
+            <div ref={reviewNode} tabIndex={-1} aria-label="人工复核区域">
+              <ConnectedReview
+                runId={run.id}
+                originals={reviewOriginals}
+                onLocate={(reference) =>
+                  evidenceNodes.current.get(reference)?.focus()
+                }
+                onIdentityFailure={onIdentityFailure}
+                onRefreshOriginal={() => setRevision((x) => x + 1)}
+              />
+            </div>
           )}
           <SurfaceCard
             title="运行阶段"

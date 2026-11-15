@@ -1,6 +1,7 @@
+import asyncio
 import os
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
@@ -15,6 +16,8 @@ from .image_routes import cleanup_expired
 from .image_routes import router as image_router
 from .research import ExplanationService, recover_orphans
 from .research import router as research_router
+from .review_drafts import cleanup_expired as cleanup_review_drafts
+from .review_drafts import router as review_drafts_router
 from .routes import router
 
 
@@ -49,6 +52,16 @@ def create_app(
         ):
             raise ValueError("Invalid trusted origin")
         app.state.engine = build_engine(config)
+
+        async def review_cleanup_loop():
+            while True:
+                try:
+                    await asyncio.to_thread(cleanup_review_drafts, app.state.engine)
+                except SQLAlchemyError:
+                    pass  # Existing v0.4 routes remain available.
+                await asyncio.sleep(3600)
+
+        cleanup_task = asyncio.create_task(review_cleanup_loop())
         try:
             if os.environ.get("VISION_IMAGE_ROOT"):
                 cleanup_expired(app.state.engine)
@@ -60,6 +73,9 @@ def create_app(
                 pass  # Keep health available; recover before any run operation.
             yield
         finally:
+            cleanup_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await cleanup_task
             app.state.engine.dispose()
 
     app = FastAPI(lifespan=lifespan)
@@ -94,4 +110,5 @@ def create_app(
     app.include_router(identity_router)
     app.include_router(image_router)
     app.include_router(research_router)
+    app.include_router(review_drafts_router)
     return app
