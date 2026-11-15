@@ -108,15 +108,21 @@ def context(tmp_path, monkeypatch):
     )
     with (
         TestClient(
-            create_app(Settings(url), explanation_service=service),
+            create_app(
+                Settings(url), explanation_service=service, run_check_worker=False
+            ),
             headers={"Origin": "http://127.0.0.1:15173"},
         ) as a,
         TestClient(
-            create_app(Settings(url), explanation_service=service),
+            create_app(
+                Settings(url), explanation_service=service, run_check_worker=False
+            ),
             headers={"Origin": "http://127.0.0.1:15173"},
         ) as b,
         TestClient(
-            create_app(Settings(url), explanation_service=service),
+            create_app(
+                Settings(url), explanation_service=service, run_check_worker=False
+            ),
             headers={"Origin": "http://127.0.0.1:15173"},
         ) as admin,
     ):

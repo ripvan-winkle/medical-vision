@@ -14,6 +14,39 @@ from .db import build_engine
 from .identity import hash_password
 
 
+def apply_migrations(conn, migrations):
+    for file in sorted(migrations.glob("[0-9][0-9][0-9]_*.sql")):
+        if (
+            file.name == "005_review_revisions.sql"
+            and conn.execute(
+                text("SELECT to_regclass('public.vision_revisions') IS NOT NULL")
+            ).scalar_one()
+        ):
+            from .revision_schema import validate_revision_schema
+
+            validate_revision_schema(conn)
+        if (
+            file.name == "006_revision_check_execution.sql"
+            and conn.execute(
+                text("SELECT to_regclass('public.vision_check_runtime') IS NOT NULL")
+            ).scalar_one()
+        ):
+            from .revision_schema import validate_execution_schema
+
+            validate_execution_schema(conn)
+        for statement in file.read_text().split(";"):
+            if statement.strip():
+                conn.execute(text(statement))
+        if file.name == "005_review_revisions.sql":
+            from .revision_schema import validate_revision_schema
+
+            validate_revision_schema(conn)
+        if file.name == "006_revision_check_execution.sql":
+            from .revision_schema import validate_execution_schema
+
+            validate_execution_schema(conn)
+
+
 def main() -> None:
     if sys.argv[1:] not in (["migrate"], ["bootstrap-admin"], ["cleanup-inputs"]):
         raise SystemExit("Use migrate or bootstrap-admin")
@@ -22,10 +55,7 @@ def main() -> None:
         if sys.argv[1] == "migrate":
             migrations = Path(__file__).resolve().parent.parent.parent / "migrations"
             with engine.begin() as conn:
-                for file in sorted(migrations.glob("[0-9][0-9][0-9]_*.sql")):
-                    for statement in file.read_text().split(";"):
-                        if statement.strip():
-                            conn.execute(text(statement))
+                apply_migrations(conn, migrations)
             print("Migrations applied")
         elif sys.argv[1] == "cleanup-inputs":
             from .image_routes import cleanup_expired

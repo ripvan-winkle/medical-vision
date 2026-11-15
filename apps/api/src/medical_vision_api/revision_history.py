@@ -1,0 +1,113 @@
+"""Owner-bound read-only revision history and immutable snapshot detail."""
+
+import uuid
+
+from fastapi import APIRouter, HTTPException, Request
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+
+from .cursors import decode_cursor, encode_cursor
+from .identity import COOKIE, current
+from .review_drafts import owned_record
+from .revision_checks import view_check
+
+router = APIRouter(prefix="/api")
+
+
+@router.get("/research-runs/{run_id}/revisions")
+def history(run_id: uuid.UUID, request: Request, cursor: str | None = None):
+    user = current(request)
+    try:
+        with request.app.state.engine.connect() as conn:
+            owned_record(conn, run_id, user["id"])
+            bound = (
+                decode_cursor(
+                    cursor, "history", user["id"], request.cookies[COOKIE], str(run_id)
+                )
+                if cursor
+                else None
+            )
+            high = (
+                bound["high"]
+                if bound
+                else conn.execute(
+                    text(
+                        "SELECT COALESCE(max(number),0) FROM vision_revisions WHERE run_id=:run AND owner_id=:owner"
+                    ),
+                    {"run": run_id, "owner": user["id"]},
+                ).scalar_one()
+            )
+            after = bound["after"] if bound else high + 1
+            rows = (
+                conn.execute(
+                    text(
+                        "SELECT id,number,saved_at FROM vision_revisions WHERE run_id=:run AND owner_id=:owner AND number<=:high AND number<:after ORDER BY number DESC LIMIT 21"
+                    ),
+                    {"run": run_id, "owner": user["id"], "high": high, "after": after},
+                )
+                .mappings()
+                .all()
+            )
+            visible = rows[:20]
+            next_cursor = (
+                encode_cursor(
+                    {
+                        "kind": "history",
+                        "owner": str(user["id"]),
+                        "scope": str(run_id),
+                        "high": high,
+                        "after": visible[-1]["number"],
+                    },
+                    request.cookies[COOKIE],
+                )
+                if len(rows) > 20
+                else None
+            )
+            return {
+                "items": [
+                    {
+                        "id": str(row["id"]),
+                        "number": row["number"],
+                        "saved_at": row["saved_at"],
+                    }
+                    for row in visible
+                ],
+                "next_cursor": next_cursor,
+            }
+    except SQLAlchemyError as exc:
+        raise HTTPException(503, "历史服务暂不可用") from exc
+
+
+@router.get("/research-runs/{run_id}/revisions/{revision_id}")
+def detail(run_id: uuid.UUID, revision_id: uuid.UUID, request: Request):
+    user = current(request)
+    try:
+        with request.app.state.engine.connect().execution_options(
+            isolation_level="REPEATABLE READ"
+        ) as conn:
+            owned_record(conn, run_id, user["id"])
+            row = (
+                conn.execute(
+                    text(
+                        "SELECT r.id,r.number,r.saved_at,r.content,r.source_snapshot,(r.number=(SELECT max(x.number) FROM vision_revisions x WHERE x.run_id=r.run_id)) AS is_latest FROM vision_revisions r WHERE r.id=:revision AND r.run_id=:run AND r.owner_id=:owner"
+                    ),
+                    {"revision": revision_id, "run": run_id, "owner": user["id"]},
+                )
+                .mappings()
+                .first()
+            )
+            if not row:
+                raise HTTPException(404, "版本不存在或无权访问")
+            return {
+                "revision": {
+                    "id": str(row["id"]),
+                    "number": row["number"],
+                    "saved_at": row["saved_at"],
+                    "is_latest": row["is_latest"],
+                },
+                "content": row["content"],
+                "source": row["source_snapshot"],
+                "check": view_check(conn, run_id, revision_id),
+            }
+    except SQLAlchemyError as exc:
+        raise HTTPException(503, "历史服务暂不可用") from exc

@@ -8,7 +8,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { Link, MemoryRouter, Route, Routes } from "react-router";
-import { Confirm, RecordDetail } from "./Images";
+import { Confirm, RecordDetail, Records } from "./Images";
 
 afterEach(() => {
   cleanup();
@@ -195,4 +195,50 @@ it("resets viewer zoom when its visible area changes size", async () => {
   expect(screen.getByAltText("已选择的影像预览").style.transform).toContain(
     "scale(1)",
   );
+});
+
+it("ignores records responses after the account shell is replaced", async () => {
+  let resolveOld!: (value: Response) => void;
+  let count = 0;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() =>
+      ++count === 1
+        ? new Promise<Response>((resolve) => {
+            resolveOld = resolve;
+          })
+        : Promise.resolve(
+            new Response(JSON.stringify({ items: [], next_cursor: null })),
+          ),
+    ),
+  );
+  const failure = () => {};
+  const view = render(
+    <MemoryRouter>
+      <Records key="owner-a" onIdentityFailure={failure} />
+    </MemoryRouter>,
+  );
+  view.rerender(
+    <MemoryRouter>
+      <Records key="owner-b" onIdentityFailure={failure} />
+    </MemoryRouter>,
+  );
+  expect(await screen.findByText("暂无记录，请先选择影像。")).toBeTruthy();
+  resolveOld(
+    new Response(
+      JSON.stringify({
+        items: [
+          {
+            id: "old",
+            source_label: "旧账号来源",
+            run_status: null,
+            latest_revision: null,
+            updated_at: "2026-01-01T00:00:00Z",
+          },
+        ],
+        next_cursor: null,
+      }),
+    ),
+  );
+  await waitFor(() => expect(screen.queryByText("旧账号来源")).toBeNull());
 });

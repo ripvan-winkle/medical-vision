@@ -1,0 +1,537 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { useEffect } from "react";
+import { MemoryRouter, Route, Routes, useNavigate } from "react-router";
+import {
+  DraftMemoryProvider,
+  useDraftMemory,
+  type DraftContent,
+} from "./DraftMemory";
+import { ConnectedReview } from "./ConnectedReview";
+import { RevisionHistory } from "./RevisionHistory";
+
+const originals = ["肺不张", "心影增大", "积液", "气胸", "肿块"].map(
+  (label, i) => ({
+    reference: `E${i + 1}`,
+    label,
+    score: 0.1,
+    text: `机器原稿${i}`,
+  }),
+);
+const base = "a".repeat(64);
+const blank = (): DraftContent => ({
+  items: Object.fromEntries(
+    originals.map((x) => [
+      x.reference,
+      { text: null, opinion: "未复核", reason: "" },
+    ]),
+  ),
+  note: "",
+});
+const reply = (value: unknown, status = 200) =>
+  Promise.resolve(new Response(JSON.stringify(value), { status }));
+function deferred<T>() {
+  let resolve!: (v: T) => void;
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+function Editor() {
+  const memory = useDraftMemory()!;
+  useEffect(() => memory.authorize("owner-a"), [memory.authorize]);
+  return (
+    <ConnectedReview
+      runId="run-a"
+      originals={originals}
+      onLocate={() => {}}
+      onIdentityFailure={() => memory.suspend()}
+      onRefreshOriginal={() => {}}
+    />
+  );
+}
+function mountEditor() {
+  return render(
+    <MemoryRouter>
+      <DraftMemoryProvider>
+        <Routes>
+          <Route path="/" element={<Editor />} />
+          <Route path="/runs/run-a/history" element={<p>历史已打开</p>} />
+        </Routes>
+      </DraftMemoryProvider>
+    </MemoryRouter>,
+  );
+}
+beforeEach(() => {
+  sessionStorage.clear();
+  vi.stubGlobal("matchMedia", (media: string) => ({
+    media,
+    matches: false,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+});
+afterEach(() => {
+  cleanup();
+  sessionStorage.clear();
+  vi.unstubAllGlobals();
+});
+
+it("offers cancel and opens history only after the frozen draft is saved", async () => {
+  const mock = vi.fn((path: string, options?: RequestInit) => {
+    if (options?.method === "POST")
+      return reply(
+        {
+          outcome: "created",
+          revision: { id: "v1", number: 1, saved_at: "now" },
+          initial_check: { status: "queued" },
+        },
+        201,
+      );
+    if (path.endsWith("/revision-head"))
+      return reply({ latest: null, content: null, source_digest: base });
+    if (path.endsWith("/draft")) return reply({ base, draft: null });
+    return reply({
+      stages: [{ name: "explanation", result: { items: originals } }],
+    });
+  });
+  vi.stubGlobal("fetch", mock);
+  mountEditor();
+  fireEvent.change(await screen.findByLabelText("肺不张的人工解释"), {
+    target: { value: "待保存" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "查看正式版本历史" }));
+  expect(
+    screen.getByRole("dialog", { name: "切换历史前处理草稿" }),
+  ).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /取\s*消/ }));
+  expect(
+    (screen.getByLabelText("肺不张的人工解释") as HTMLTextAreaElement).value,
+  ).toBe("待保存");
+  fireEvent.click(screen.getByRole("button", { name: "查看正式版本历史" }));
+  await waitFor(() =>
+    expect(
+      (screen.getByRole("button", { name: "保存版本" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(false),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "保存后查看历史" }));
+  expect(await screen.findByText("历史已打开")).toBeTruthy();
+});
+
+it("keeps synchronized draft when discard CAS reports another tab changed it", async () => {
+  const old = blank();
+  old.items.E1.text = "旧草稿";
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((path: string, options?: RequestInit) => {
+      if (path.endsWith("/draft/discard") && options?.method === "POST")
+        return reply({ detail: "草稿已变化" }, 409);
+      if (path.endsWith("/revision-head"))
+        return reply({ latest: null, content: null, source_digest: base });
+      if (path.endsWith("/draft"))
+        return reply({
+          base,
+          draft: {
+            base_token: base,
+            base_revision_id: null,
+            revision: 7,
+            content: old,
+          },
+        });
+      return reply({
+        stages: [{ name: "explanation", result: { items: originals } }],
+      });
+    }),
+  );
+  mountEditor();
+  expect(
+    ((await screen.findByLabelText("肺不张的人工解释")) as HTMLTextAreaElement)
+      .value,
+  ).toBe("旧草稿");
+  fireEvent.click(screen.getByRole("button", { name: "查看正式版本历史" }));
+  fireEvent.click(screen.getByRole("button", { name: "放弃草稿并查看历史" }));
+  await screen.findByText(/无法确认放弃草稿/);
+  expect(screen.queryByText("历史已打开")).toBeNull();
+  expect(
+    (screen.getByLabelText("肺不张的人工解释") as HTMLTextAreaElement).value,
+  ).toBe("旧草稿");
+});
+
+it("keeps later local input when synchronized discard completes late", async () => {
+  const old = blank();
+  old.items.E1.text = "旧草稿";
+  const pending = deferred<Response>();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((path: string, options?: RequestInit) => {
+      if (path.endsWith("/draft/discard") && options?.method === "POST")
+        return pending.promise;
+      if (path.endsWith("/revision-head"))
+        return reply({ latest: null, content: null, source_digest: base });
+      if (path.endsWith("/draft"))
+        return reply({
+          base,
+          draft: {
+            base_token: base,
+            base_revision_id: null,
+            revision: 7,
+            content: old,
+          },
+        });
+      return reply({
+        stages: [{ name: "explanation", result: { items: originals } }],
+      });
+    }),
+  );
+  mountEditor();
+  await screen.findByLabelText("肺不张的人工解释");
+  fireEvent.click(screen.getByRole("button", { name: "查看正式版本历史" }));
+  fireEvent.click(screen.getByRole("button", { name: "放弃草稿并查看历史" }));
+  fireEvent.change(screen.getByLabelText("肺不张的人工解释"), {
+    target: { value: "后续输入" },
+  });
+  pending.resolve(new Response(JSON.stringify({ outcome: "discarded" })));
+  await screen.findByText(/放弃期间草稿有新变化/);
+  expect(
+    (screen.getByLabelText("肺不张的人工解释") as HTMLTextAreaElement).value,
+  ).toBe("后续输入");
+  expect(screen.queryByText("历史已打开")).toBeNull();
+});
+
+it("shows a version snapshot read only with the original evidence", async () => {
+  const content = blank();
+  for (const x of originals)
+    content.items[x.reference].text = `历史正文${x.reference}`;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() =>
+      reply({
+        revision: {
+          id: "v1",
+          number: 1,
+          saved_at: "2026-01-01T00:00:00Z",
+          is_latest: false,
+        },
+        content,
+        source: {
+          source_label: "合成图",
+          source_kind: "upload",
+          view_evidence: "未知",
+          model_version: "model",
+          preprocessing_version: "prep",
+          evidence: originals.map(({ reference, label, score }) => ({
+            reference,
+            label,
+            score,
+          })),
+          explanation: { items: originals },
+        },
+        check: {
+          status: "completed",
+          rule_version: "test",
+          finished_at: "now",
+          result: { issues: [] },
+        },
+      }),
+    ),
+  );
+  function HistoryHost() {
+    const memory = useDraftMemory()!;
+    useEffect(() => memory.authorize("owner-a"), [memory.authorize]);
+    return <RevisionHistory onIdentityFailure={() => memory.suspend()} />;
+  }
+  render(
+    <MemoryRouter initialEntries={["/runs/run-a/history/v1"]}>
+      <DraftMemoryProvider>
+        <Routes>
+          <Route
+            path="/runs/:id/history/:revisionId"
+            element={<HistoryHost />}
+          />
+        </Routes>
+      </DraftMemoryProvider>
+    </MemoryRouter>,
+  );
+  expect(await screen.findByText(/历史版本 · 人工 v1/)).toBeTruthy();
+  expect(screen.getByText(/历史正文E1/)).toBeTruthy();
+  expect(screen.getByText(/机器原稿0/)).toBeTruthy();
+  expect(screen.getByText(/模型分数未经校准/)).toBeTruthy();
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: /重试工程检查|保存版本/ }),
+  ).toBeNull();
+});
+
+it("ignores a late old revision response after selection changes", async () => {
+  const pending = deferred<Response>();
+  const content = blank();
+  for (const x of originals) content.items[x.reference].text = "第二版";
+  const snapshot = {
+    revision: {
+      id: "v2",
+      number: 2,
+      saved_at: "2026-01-01T00:00:00Z",
+      is_latest: true,
+    },
+    content,
+    source: {
+      source_label: "合成",
+      source_kind: "upload",
+      view_evidence: "未知",
+      model_version: "m",
+      preprocessing_version: "p",
+      evidence: originals,
+      explanation: { items: originals },
+    },
+    check: null,
+  };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((path: string) =>
+      path.endsWith("/v1") ? pending.promise : reply(snapshot),
+    ),
+  );
+  function Host() {
+    const memory = useDraftMemory()!;
+    const nav = useNavigate();
+    useEffect(() => memory.authorize("owner-a"), [memory.authorize]);
+    return (
+      <>
+        <button onClick={() => nav("/runs/run-a/history/v2")}>选第二版</button>
+        <RevisionHistory onIdentityFailure={() => memory.suspend()} />
+      </>
+    );
+  }
+  render(
+    <MemoryRouter initialEntries={["/runs/run-a/history/v1"]}>
+      <DraftMemoryProvider>
+        <Routes>
+          <Route path="/runs/:id/history/:revisionId" element={<Host />} />
+        </Routes>
+      </DraftMemoryProvider>
+    </MemoryRouter>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "选第二版" }));
+  expect(await screen.findByText(/历史版本 · 人工 v2/)).toBeTruthy();
+  pending.resolve(
+    new Response(
+      JSON.stringify({
+        ...snapshot,
+        revision: { ...snapshot.revision, number: 1, id: "v1" },
+      }),
+    ),
+  );
+  await waitFor(() =>
+    expect(screen.queryByText(/历史版本 · 人工 v1/)).toBeNull(),
+  );
+});
+
+it("blocks direct history navigation while the current in-memory draft is dirty", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((path: string) =>
+      path.endsWith("/revision-head")
+        ? reply({ latest: null, content: null, source_digest: base })
+        : path.endsWith("/draft")
+          ? reply({ base, draft: null })
+          : reply({
+              stages: [{ name: "explanation", result: { items: originals } }],
+            }),
+    ),
+  );
+  function EditorWithDirectLink() {
+    const nav = useNavigate();
+    return (
+      <>
+        <button onClick={() => nav("/runs/run-a/history")}>直接切换</button>
+        <Editor />
+      </>
+    );
+  }
+  function HistoryHost() {
+    const memory = useDraftMemory()!;
+    return <RevisionHistory onIdentityFailure={() => memory.suspend()} />;
+  }
+  render(
+    <MemoryRouter>
+      <DraftMemoryProvider>
+        <Routes>
+          <Route path="/" element={<EditorWithDirectLink />} />
+          <Route path="/runs/:id/history" element={<HistoryHost />} />
+        </Routes>
+      </DraftMemoryProvider>
+    </MemoryRouter>,
+  );
+  fireEvent.change(await screen.findByLabelText("肺不张的人工解释"), {
+    target: { value: "尚未保存" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "直接切换" }));
+  expect(await screen.findByText(/当前草稿或保存操作尚未处理/)).toBeTruthy();
+});
+
+it("does not navigate when input changes and returns to its old value during a save", async () => {
+  const pending = deferred<Response>();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((path: string, options?: RequestInit) => {
+      if (path.endsWith("/revisions") && options?.method === "POST")
+        return pending.promise;
+      if (path.endsWith("/revision-head"))
+        return reply({ latest: null, content: null, source_digest: base });
+      if (path.endsWith("/draft")) return reply({ base, draft: null });
+      return reply({
+        stages: [{ name: "explanation", result: { items: originals } }],
+      });
+    }),
+  );
+  mountEditor();
+  const input = await screen.findByLabelText("肺不张的人工解释");
+  fireEvent.change(input, { target: { value: "原输入" } });
+  fireEvent.click(screen.getByRole("button", { name: "查看正式版本历史" }));
+  await waitFor(() =>
+    expect(
+      (screen.getByRole("button", { name: "保存版本" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(false),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "保存后查看历史" }));
+  fireEvent.change(input, { target: { value: "后续输入" } });
+  fireEvent.change(input, { target: { value: "原输入" } });
+  pending.resolve(
+    new Response(
+      JSON.stringify({
+        outcome: "created",
+        revision: { id: "v1", number: 1, saved_at: "now" },
+        initial_check: { status: "queued" },
+      }),
+      { status: 201 },
+    ),
+  );
+  expect(await screen.findByText(/保存后草稿又有变化/)).toBeTruthy();
+  expect(screen.queryByText("历史已打开")).toBeNull();
+  expect((input as HTMLTextAreaElement).value).toBe("原输入");
+});
+
+it("keeps the editor and operation marker when history save has an unknown receipt", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((path: string, options?: RequestInit) => {
+      if (path.endsWith("/revisions") && options?.method === "POST")
+        return reply({}, 503);
+      if (path.endsWith("/revision-head"))
+        return reply({ latest: null, content: null, source_digest: base });
+      if (path.endsWith("/draft")) return reply({ base, draft: null });
+      return reply({
+        stages: [{ name: "explanation", result: { items: originals } }],
+      });
+    }),
+  );
+  mountEditor();
+  fireEvent.change(await screen.findByLabelText("肺不张的人工解释"), {
+    target: { value: "待确认" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "查看正式版本历史" }));
+  await waitFor(() =>
+    expect(
+      (screen.getByRole("button", { name: "保存版本" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(false),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "保存后查看历史" }));
+  expect(await screen.findByText(/保存结果未知/)).toBeTruthy();
+  expect(sessionStorage.getItem("vision-save-pending:run-a")).toBeTruthy();
+  expect(screen.queryByText("历史已打开")).toBeNull();
+  expect(
+    (screen.getByLabelText("肺不张的人工解释") as HTMLTextAreaElement).value,
+  ).toBe("待确认");
+});
+
+it("ignores a late history response after switching accounts", async () => {
+  const pending = deferred<Response>();
+  let calls = 0;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() =>
+      ++calls === 1 ? pending.promise : reply({ items: [], next_cursor: null }),
+    ),
+  );
+  function Host() {
+    const memory = useDraftMemory()!;
+    useEffect(() => memory.authorize("owner-a"), [memory.authorize]);
+    return (
+      <>
+        <button onClick={() => memory.authorize("owner-b")}>换账号</button>
+        <RevisionHistory onIdentityFailure={() => memory.suspend()} />
+      </>
+    );
+  }
+  render(
+    <MemoryRouter initialEntries={["/runs/run-a/history"]}>
+      <DraftMemoryProvider>
+        <Routes>
+          <Route path="/runs/:id/history" element={<Host />} />
+        </Routes>
+      </DraftMemoryProvider>
+    </MemoryRouter>,
+  );
+  await waitFor(() => expect(calls).toBe(1));
+  fireEvent.click(screen.getByRole("button", { name: "换账号" }));
+  expect(await screen.findByText("尚无已保存版本。")).toBeTruthy();
+  pending.resolve(
+    new Response(
+      JSON.stringify({
+        items: [{ id: "old", number: 99, saved_at: "2026-01-01T00:00:00Z" }],
+        next_cursor: null,
+      }),
+    ),
+  );
+  await waitFor(() => expect(screen.queryByText("人工 v99")).toBeNull());
+});
+
+it("offers the first page when a history cursor expires", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((path: string) =>
+      path.includes("cursor=expired")
+        ? reply({}, 400)
+        : reply({
+            items: [{ id: "v", number: 21, saved_at: "2026-01-01T00:00:00Z" }],
+            next_cursor: "expired",
+          }),
+    ),
+  );
+  function Host() {
+    const memory = useDraftMemory()!;
+    useEffect(() => memory.authorize("owner-a"), [memory.authorize]);
+    return <RevisionHistory onIdentityFailure={() => memory.suspend()} />;
+  }
+  render(
+    <MemoryRouter initialEntries={["/runs/run-a/history"]}>
+      <DraftMemoryProvider>
+        <Routes>
+          <Route path="/runs/:id/history" element={<Host />} />
+        </Routes>
+      </DraftMemoryProvider>
+    </MemoryRouter>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "下一页" }));
+  expect(await screen.findByText(/分页已失效/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "刷新第一页" }));
+  expect(await screen.findByText("人工 v21")).toBeTruthy();
+});

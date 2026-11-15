@@ -20,6 +20,8 @@ export type FrozenWrite = {
     base: string;
     expected_revision: number;
     adopt_base: boolean;
+    base_revision_id: string | null;
+    adopt_revision: boolean;
   } & DraftContent;
 };
 export type MemoryDraft = {
@@ -28,6 +30,10 @@ export type MemoryDraft = {
   revision: number;
   content: DraftContent;
   dirty: boolean;
+  formalBase: string | null;
+  persistedBase?: string;
+  persistedFormalBase?: string | null;
+  adoptRevision?: boolean;
   adoptBase?: boolean;
   pending?: FrozenWrite;
 };
@@ -37,6 +43,11 @@ type Memory = {
   active: boolean;
   epoch: number;
   drafts: Map<string, MemoryDraft>;
+  saves: Map<string, { owner: string; frozen: FrozenSave }>;
+  historyGrants: Map<
+    string,
+    { owner: string; content: string; revision: number }
+  >;
   suspend: () => void;
   authorize: (owner: string) => void;
   clear: () => void;
@@ -44,6 +55,37 @@ type Memory = {
 };
 const Context = createContext<Memory | null>(null);
 const PREFIX = "vision-review-pending:";
+const SAVE_PREFIX = "vision-save-pending:";
+const CHECK_PREFIX = "vision-check-pending:";
+export type FrozenSave = {
+  key: string;
+  body: {
+    base_revision_id: string | null;
+    source_digest: string;
+  } & DraftContent;
+  localContent: DraftContent;
+};
+export function readSaveMarker(run: string): Marker | null {
+  try {
+    const raw = sessionStorage.getItem(SAVE_PREFIX + run);
+    if (!raw) return null;
+    const value = JSON.parse(raw) as Marker;
+    return typeof value.owner === "string" && typeof value.key === "string"
+      ? value
+      : null;
+  } catch {
+    return null;
+  }
+}
+export function writeSaveMarker(run: string, value: Marker | null) {
+  try {
+    if (value) sessionStorage.setItem(SAVE_PREFIX + run, JSON.stringify(value));
+    else sessionStorage.removeItem(SAVE_PREFIX + run);
+    return true;
+  } catch {
+    return false;
+  }
+}
 export function readMarker(run: string): Marker | null {
   try {
     const raw = sessionStorage.getItem(PREFIX + run);
@@ -69,7 +111,12 @@ function clearMarkers() {
   try {
     for (let index = sessionStorage.length - 1; index >= 0; index--) {
       const key = sessionStorage.key(index);
-      if (key?.startsWith(PREFIX)) sessionStorage.removeItem(key);
+      if (
+        key?.startsWith(PREFIX) ||
+        key?.startsWith(SAVE_PREFIX) ||
+        key?.startsWith(CHECK_PREFIX)
+      )
+        sessionStorage.removeItem(key);
     }
   } catch {
     /* No plaintext is stored here. */
@@ -79,7 +126,12 @@ function clearForeignMarkers(owner: string) {
   try {
     for (let index = sessionStorage.length - 1; index >= 0; index--) {
       const key = sessionStorage.key(index);
-      if (!key?.startsWith(PREFIX)) continue;
+      if (
+        !key?.startsWith(PREFIX) &&
+        !key?.startsWith(SAVE_PREFIX) &&
+        !key?.startsWith(CHECK_PREFIX)
+      )
+        continue;
       const raw = sessionStorage.getItem(key);
       try {
         if (!raw || JSON.parse(raw).owner !== owner)
@@ -94,6 +146,12 @@ function clearForeignMarkers(owner: string) {
 }
 export function DraftMemoryProvider({ children }: { children: ReactNode }) {
   const drafts = useRef(new Map<string, MemoryDraft>());
+  const saves = useRef(
+    new Map<string, { owner: string; frozen: FrozenSave }>(),
+  );
+  const historyGrants = useRef(
+    new Map<string, { owner: string; content: string; revision: number }>(),
+  );
   const ownerRef = useRef<string | null>(null);
   const controllers = useRef(new Set<AbortController>());
   const [state, setState] = useState({
@@ -110,6 +168,8 @@ export function DraftMemoryProvider({ children }: { children: ReactNode }) {
     for (const controller of controllers.current) controller.abort();
     controllers.current.clear();
     drafts.current.clear();
+    saves.current.clear();
+    historyGrants.current.clear();
     clearMarkers();
     ownerRef.current = null;
     setState((old) => ({ owner: null, active: false, epoch: old.epoch + 1 }));
@@ -117,6 +177,8 @@ export function DraftMemoryProvider({ children }: { children: ReactNode }) {
   const authorize = useCallback((owner: string) => {
     if (ownerRef.current !== null && ownerRef.current !== owner) {
       drafts.current.clear();
+      saves.current.clear();
+      historyGrants.current.clear();
       clearMarkers();
     }
     clearForeignMarkers(owner);
@@ -131,6 +193,8 @@ export function DraftMemoryProvider({ children }: { children: ReactNode }) {
     () => ({
       ...state,
       drafts: drafts.current,
+      saves: saves.current,
+      historyGrants: historyGrants.current,
       suspend,
       authorize,
       clear,

@@ -5,6 +5,7 @@ import json
 import os
 import tempfile
 import uuid
+from datetime import datetime
 from pathlib import Path
 from typing import Annotated
 
@@ -14,7 +15,8 @@ from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
-from .identity import current, require_origin
+from .cursors import decode_cursor, encode_cursor
+from .identity import COOKIE, current, require_origin
 from .images import MAX_BYTES, ImageInputError, normalize_image
 
 router = APIRouter(prefix="/api")
@@ -374,7 +376,12 @@ def confirm(input_id: uuid.UUID, request: Request, body: Confirmation) -> dict:
 
 
 @router.get("/image-records")
-def records(request: Request, page: int = 1) -> dict:
+def records(request: Request, page: int | None = None, cursor: str | None = None) -> dict:
+    if page is not None and cursor is not None:
+        raise HTTPException(400, "分页参数冲突")
+    if cursor is not None:
+        return cursor_records(request, cursor)
+    page = page if page is not None else 1
     if page < 1:
         raise HTTPException(400, "页码无效")
     user = current(request)
@@ -406,6 +413,26 @@ def records(request: Request, page: int = 1) -> dict:
             }
     except SQLAlchemyError as exc:
         raise HTTPException(503, "服务暂不可用") from exc
+
+
+def cursor_records(request: Request, cursor: str) -> dict:
+    user = current(request)
+    bound = decode_cursor(cursor,"records",user["id"],request.cookies[COOKIE]) if cursor else None
+    try:
+        with request.app.state.engine.connect() as conn:
+            params = {"owner":user["id"]}
+            where = ""
+            if bound:
+                where = "AND (r.created_at,r.id)<=(:high_time,:high_id) AND (r.created_at,r.id)<(:after_time,:after_id)"
+                params.update(high_time=datetime.fromisoformat(bound["high"][0]),high_id=uuid.UUID(bound["high"][1]),after_time=datetime.fromisoformat(bound["after"][0]),after_id=uuid.UUID(bound["after"][1]))
+            rows = conn.execute(text(f"SELECT r.id,r.created_at,GREATEST(r.updated_at,run.updated_at,rev.saved_at) AS updated_at,i.source_label,i.source_kind,run.status AS run_status,rev.id AS revision_id,rev.number AS revision_number,rev.saved_at AS revision_saved_at FROM vision_image_records r JOIN vision_image_inputs i ON i.id=r.input_id AND i.owner_id=r.owner_id LEFT JOIN vision_research_runs run ON run.record_id=r.id AND run.owner_id=r.owner_id LEFT JOIN LATERAL (SELECT v.id,v.number,v.saved_at FROM vision_revisions v WHERE v.run_id=run.id AND v.owner_id=r.owner_id ORDER BY v.number DESC LIMIT 1) rev ON true WHERE r.owner_id=:owner {where} ORDER BY r.created_at DESC,r.id DESC LIMIT 21"),params).mappings().all()
+            visible = rows[:20]
+            def key(row): return [row["created_at"].isoformat(),str(row["id"])]
+            high = bound["high"] if bound else (key(visible[0]) if visible else None)
+            next_cursor = encode_cursor({"kind":"records","owner":str(user["id"]),"scope":None,"high":high,"after":key(visible[-1])},request.cookies[COOKIE]) if len(rows)>20 else None
+            return {"items":[{"id":str(row["id"]),"source_label":row["source_label"],"source_kind":row["source_kind"],"run_status":row["run_status"],"updated_at":row["updated_at"],"latest_revision":{"id":str(row["revision_id"]),"number":row["revision_number"],"saved_at":row["revision_saved_at"]} if row["revision_id"] else None} for row in visible],"next_cursor":next_cursor}
+    except SQLAlchemyError as exc:
+        raise HTTPException(503,"服务暂不可用") from exc
 
 
 @router.get("/image-records/{record_id}")

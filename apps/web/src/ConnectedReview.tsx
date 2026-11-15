@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router";
 import { Alert, Button } from "./ui-contract/components";
 import { Review, type ReviewOriginal } from "./Review";
+import { FormalSave, type FormalSaveHandle } from "./FormalSave";
 import {
   readMarker,
+  readSaveMarker,
   writeMarker,
   useDraftMemory,
   type DraftContent,
@@ -19,6 +22,7 @@ type Props = {
 };
 type ServerDraft = {
   base_token: string;
+  base_revision_id?: string | null;
   revision: number;
   content: DraftContent;
   expires_at: string;
@@ -66,16 +70,27 @@ function DraftReview({
   onRefreshOriginal,
 }: Props) {
   const memory = useDraftMemory()!;
-  const { owner, active, epoch, drafts, track } = memory;
+  const { owner, active, epoch, drafts, track, historyGrants } = memory;
   const [entry, setEntry] = useState<MemoryDraft | null>(null);
   const [mode, setMode] = useState<Mode>("loading");
   const [latest, setLatest] = useState<Snapshot | null>(null);
   const [originalsCurrent, setOriginalsCurrent] = useState(false);
   const [resetKey, setResetKey] = useState(0);
+  const [historyPrompt, setHistoryPrompt] = useState(false);
+  const [historyBusy, setHistoryBusy] = useState(false);
+  const [historyError, setHistoryError] = useState("");
+  const saveRef = useRef<FormalSaveHandle>(null);
+  const historyDialogRef = useRef<HTMLDivElement>(null);
+  const generation = useRef(0);
+  const historySaveGeneration = useRef<number | null>(null);
+  const navigate = useNavigate();
   const life = useRef<AbortController | null>(null);
   const busy = useRef(false);
   const entryRef = useRef<MemoryDraft | null>(null);
   const baseUrl = `/api/research-runs/${runId}`;
+  useEffect(() => {
+    if (historyPrompt) historyDialogRef.current?.focus();
+  }, [historyPrompt]);
   const setCurrent = useCallback(
     (value: MemoryDraft) => {
       entryRef.current = value;
@@ -173,6 +188,9 @@ function DraftReview({
               owner,
               base: server.base,
               revision: server.draft?.revision ?? 0,
+              formalBase: server.draft?.base_revision_id ?? null,
+              persistedBase: server.draft?.base_token,
+              persistedFormalBase: server.draft?.base_revision_id ?? null,
               content: server.draft?.content ?? blank(originals),
               dirty: false,
             },
@@ -196,11 +214,17 @@ function DraftReview({
           ) {
             if (
               server.base !== current.base ||
+              (server.draft &&
+                (server.draft.base_revision_id ?? null) !==
+                  current.formalBase) ||
               (server.draft?.revision ?? 0) !== receipt.revision
             )
               setMode("conflict");
             else {
               current.revision = receipt.revision;
+              current.persistedBase = server.draft?.base_token;
+              current.persistedFormalBase =
+                server.draft?.base_revision_id ?? null;
               const changed =
                 !frozen ||
                 !same(current.content, {
@@ -214,6 +238,8 @@ function DraftReview({
             forceConflict ||
             receipt?.outcome === "conflict" ||
             current.base !== server.base ||
+            (server.draft &&
+              current.formalBase !== (server.draft.base_revision_id ?? null)) ||
             current.revision !== (server.draft?.revision ?? 0)
           )
             setMode("conflict");
@@ -223,6 +249,9 @@ function DraftReview({
             owner,
             base: server.draft?.base_token ?? server.base,
             revision: server.draft?.revision ?? 0,
+            formalBase: server.draft?.base_revision_id ?? null,
+            persistedBase: server.draft?.base_token,
+            persistedFormalBase: server.draft?.base_revision_id ?? null,
             content: server.draft?.content ?? blank(originals),
             dirty: false,
           });
@@ -305,8 +334,11 @@ function DraftReview({
         setCurrent({
           ...current,
           revision: receipt.revision,
+          persistedBase: frozen.body.base,
+          persistedFormalBase: frozen.body.base_revision_id,
           dirty: changed,
           adoptBase: false,
+          adoptRevision: false,
         });
         setMode(changed ? "dirty" : "clean");
       }
@@ -328,11 +360,13 @@ function DraftReview({
     const current = entryRef.current;
     if (
       !active ||
+      historyBusy ||
       !owner ||
       !current ||
       current.pending ||
       busy.current ||
-      readMarker(runId)
+      readMarker(runId) ||
+      readSaveMarker(runId)
     )
       return;
     let frozen: FrozenWrite;
@@ -343,6 +377,8 @@ function DraftReview({
           base: current.base,
           expected_revision: current.revision,
           adopt_base: current.adoptBase ?? false,
+          base_revision_id: current.formalBase,
+          adopt_revision: current.adoptRevision ?? false,
           ...structuredClone(current.content),
         },
       };
@@ -354,6 +390,7 @@ function DraftReview({
       setMode("preparation_error");
       return;
     }
+    generation.current++;
     current.pending = frozen;
     setCurrent({ ...current });
     void send(frozen);
@@ -361,9 +398,156 @@ function DraftReview({
   function changed(content: DraftContent) {
     const current = entryRef.current;
     if (!active || !current) return;
+    generation.current++;
+    historyGrants.delete(runId);
     setCurrent({ ...current, content, dirty: true });
     if (mode === "clean" || mode === "dirty" || mode === "rejected")
       setMode("dirty");
+  }
+  function openHistory() {
+    const current = entryRef.current;
+    if (!current || !active || !owner) return;
+    if (
+      current.dirty ||
+      current.revision ||
+      current.pending ||
+      readMarker(runId) ||
+      readSaveMarker(runId)
+    ) {
+      setHistoryError("");
+      setHistoryPrompt(true);
+    } else navigate(`/runs/${runId}/history`);
+  }
+  function historySaved(content: DraftContent) {
+    const current = entryRef.current;
+    if (
+      !active ||
+      historySaveGeneration.current !== generation.current ||
+      !current ||
+      current.owner !== owner ||
+      !same(current.content, content) ||
+      current.pending ||
+      busy.current ||
+      readMarker(runId)
+    ) {
+      setHistoryError("保存后草稿又有变化或仍在同步；输入已保留，请重新选择。");
+      return;
+    }
+    historyGrants.set(runId, {
+      owner: current.owner,
+      content: JSON.stringify(current.content),
+      revision: current.revision,
+    });
+    setHistoryPrompt(false);
+    navigate(`/runs/${runId}/history`);
+  }
+  async function discardForHistory() {
+    const current = entryRef.current,
+      signal = life.current?.signal;
+    if (
+      !current ||
+      !signal ||
+      signal.aborted ||
+      !owner ||
+      busy.current ||
+      current.pending ||
+      readMarker(runId) ||
+      readSaveMarker(runId) ||
+      historyBusy
+    ) {
+      setHistoryError("请先解决正在进行或结果未知的操作，草稿已保留。");
+      return;
+    }
+    let frozen: MemoryDraft;
+    const frozenGeneration = generation.current;
+    try {
+      frozen = structuredClone(current);
+    } catch {
+      setHistoryError("无法准备放弃操作，草稿已保留。");
+      return;
+    }
+    setHistoryBusy(true);
+    setHistoryError("");
+    try {
+      if (frozen.revision > 0) {
+        const response = await fetchJson(`${baseUrl}/draft/discard`, {
+          method: "POST",
+          signal,
+          body: JSON.stringify({
+            base: frozen.persistedBase ?? frozen.base,
+            base_revision_id: frozen.persistedFormalBase ?? null,
+            expected_revision: frozen.revision,
+          }),
+        });
+        if (!response.ok) throw new Error("discard");
+      }
+      if (signal.aborted) return;
+      const now = entryRef.current;
+      if (
+        !now ||
+        generation.current !== frozenGeneration ||
+        now.owner !== owner ||
+        !same(now, frozen) ||
+        now.pending ||
+        busy.current ||
+        readMarker(runId) ||
+        readSaveMarker(runId)
+      ) {
+        if (now && frozen.revision > 0)
+          setCurrent({
+            ...now,
+            revision: 0,
+            persistedBase: undefined,
+            persistedFormalBase: null,
+            dirty: true,
+          });
+        setHistoryError("放弃期间草稿有新变化；新输入仍保留，未切换历史。");
+        return;
+      }
+      drafts.delete(runId);
+      setHistoryPrompt(false);
+      navigate(`/runs/${runId}/history`);
+    } catch {
+      if (!signal.aborted)
+        setHistoryError("无法确认放弃草稿，输入已保留；请重新核对后重试。");
+    } finally {
+      if (!signal.aborted) setHistoryBusy(false);
+    }
+  }
+  function adoptFormalBase(id: string) {
+    const current = entryRef.current;
+    if (
+      !current ||
+      !active ||
+      busy.current ||
+      !originalsCurrent ||
+      latest?.base !== current.base
+    )
+      return;
+    generation.current++;
+    setCurrent({
+      ...current,
+      formalBase: id,
+      adoptRevision: true,
+      dirty: true,
+    });
+    if (mode === "clean" || mode === "dirty" || mode === "rejected")
+      setMode("dirty");
+  }
+  function initializeLatest(id: string, content: DraftContent) {
+    const current = entryRef.current;
+    if (
+      !current ||
+      !originalsCurrent ||
+      latest?.base !== current.base ||
+      current.dirty ||
+      current.revision ||
+      current.pending ||
+      current.formalBase
+    )
+      return;
+    setCurrent({ ...current, formalBase: id, content });
+    setResetKey((n) => n + 1);
   }
   function queryAgain() {
     if (life.current && !life.current.signal.aborted)
@@ -372,6 +556,7 @@ function DraftReview({
   function rebase() {
     const current = entryRef.current;
     if (!current || !latest || !originalsCurrent || !active) return;
+    generation.current++;
     setCurrent({
       ...current,
       base: latest.base,
@@ -434,6 +619,66 @@ function DraftReview({
       onLocate={onLocate}
       syncPanel={
         <div className="draft-status">
+          <FormalSave
+            ref={saveRef}
+            runId={runId}
+            entry={entry}
+            originals={originals}
+            onIdentityFailure={onIdentityFailure}
+            onAdopt={adoptFormalBase}
+            onInitialize={initializeLatest}
+            onRefreshOriginal={onRefreshOriginal}
+            draftBusy={busy.current}
+            sourceVerified={originalsCurrent && latest?.base === entry.base}
+            onHistorySaved={historySaved}
+          />
+          <Button id="history-open" onClick={openHistory}>
+            查看正式版本历史
+          </Button>
+          {historyPrompt && (
+            <div
+              ref={historyDialogRef}
+              tabIndex={-1}
+              role="dialog"
+              aria-label="切换历史前处理草稿"
+            >
+              <p>
+                当前草稿可能包含未保存或已同步内容。保存后查看历史，或明确放弃当前草稿；其他标签的新草稿不会被覆盖。
+              </p>
+              {historyError && <p role="alert">{historyError}</p>}
+              <Button
+                disabled={
+                  historyBusy ||
+                  busy.current ||
+                  Boolean(readMarker(runId)) ||
+                  Boolean(readSaveMarker(runId))
+                }
+                onClick={() => {
+                  historySaveGeneration.current = generation.current;
+                  saveRef.current?.saveForHistory();
+                }}
+              >
+                保存后查看历史
+              </Button>
+              <Button
+                disabled={historyBusy}
+                onClick={() => void discardForHistory()}
+              >
+                放弃草稿并查看历史
+              </Button>
+              <Button
+                disabled={historyBusy}
+                onClick={() => {
+                  saveRef.current?.cancelHistory();
+                  historySaveGeneration.current = null;
+                  setHistoryPrompt(false);
+                  document.getElementById("history-open")?.focus();
+                }}
+              >
+                取消
+              </Button>
+            </div>
+          )}
           <Alert
             type={mode === "clean" ? "info" : "warning"}
             showIcon
@@ -456,7 +701,9 @@ function DraftReview({
             }
           />
           {(mode === "dirty" || mode === "rejected") && (
-            <Button onClick={sync}>同步草稿</Button>
+            <Button disabled={historyBusy} onClick={sync}>
+              同步草稿
+            </Button>
           )}
           {mode === "unknown" && (
             <>

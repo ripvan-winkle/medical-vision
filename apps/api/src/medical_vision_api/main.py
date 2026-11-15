@@ -18,6 +18,18 @@ from .research import ExplanationService, recover_orphans
 from .research import router as research_router
 from .review_drafts import cleanup_expired as cleanup_review_drafts
 from .review_drafts import router as review_drafts_router
+from .revision_checks import (
+    HARD_SECONDS,
+    HEARTBEAT_SECONDS,
+    check_work,
+    claim,
+    complete,
+    recover_expired,
+    renew,
+)
+from .revision_checks import router as revision_checks_router
+from .revision_history import router as revision_history_router
+from .revisions import router as revisions_router
 from .routes import router
 
 
@@ -25,6 +37,7 @@ def create_app(
     settings: Settings | None = None,
     *,
     explanation_service: ExplanationService | None = None,
+    run_check_worker: bool = True,
 ) -> FastAPI:
     config = settings or Settings.from_env()
 
@@ -52,16 +65,81 @@ def create_app(
         ):
             raise ValueError("Invalid trusted origin")
         app.state.engine = build_engine(config)
+        stopping = asyncio.Event()
+        pending_threads: set[asyncio.Task] = set()
+
+        async def run_thread(fn, *args, **kwargs):
+            task = asyncio.create_task(asyncio.to_thread(fn, *args, **kwargs))
+            pending_threads.add(task)
+
+            def finished(done):
+                pending_threads.discard(done)
+                if not done.cancelled():
+                    done.exception()
+
+            task.add_done_callback(finished)
+            return await asyncio.shield(task)
+
+        async def wait_or_stop(seconds):
+            try:
+                await asyncio.wait_for(stopping.wait(), timeout=seconds)
+            except TimeoutError:
+                pass
 
         async def review_cleanup_loop():
-            while True:
+            while not stopping.is_set():
                 try:
-                    await asyncio.to_thread(cleanup_review_drafts, app.state.engine)
+                    await run_thread(cleanup_review_drafts, app.state.engine)
                 except SQLAlchemyError:
                     pass  # Existing v0.4 routes remain available.
-                await asyncio.sleep(3600)
+                await wait_or_stop(3600)
 
         cleanup_task = asyncio.create_task(review_cleanup_loop())
+
+        async def check_consumer():
+            while not stopping.is_set():
+                try:
+                    await run_thread(recover_expired, app.state.engine)
+                    if stopping.is_set():
+                        break
+                    work = await run_thread(claim, app.state.engine)
+                    if work:
+
+                        async def heartbeat(work_item):
+                            while True:
+                                await asyncio.sleep(HEARTBEAT_SECONDS)
+                                if not await run_thread(
+                                    renew, app.state.engine, work_item
+                                ):
+                                    return
+
+                        lease_task = asyncio.create_task(heartbeat(work))
+                        try:
+                            try:
+                                issues = await asyncio.wait_for(
+                                    run_thread(check_work, app.state.engine, work),
+                                    timeout=HARD_SECONDS,
+                                )
+                            except Exception:  # noqa: BLE001 - any checker failure must be visible and fenced
+                                await run_thread(
+                                    complete,
+                                    app.state.engine,
+                                    work,
+                                    error="check_failed",
+                                )
+                            else:
+                                await run_thread(
+                                    complete, app.state.engine, work, issues=issues
+                                )
+                        finally:
+                            lease_task.cancel()
+                            with suppress(asyncio.CancelledError):
+                                await lease_task
+                except SQLAlchemyError:
+                    pass  # Existing routes remain available without 006 or during DB outage.
+                await wait_or_stop(1)
+
+        check_task = asyncio.create_task(check_consumer()) if run_check_worker else None
         try:
             if os.environ.get("VISION_IMAGE_ROOT"):
                 cleanup_expired(app.state.engine)
@@ -73,9 +151,11 @@ def create_app(
                 pass  # Keep health available; recover before any run operation.
             yield
         finally:
-            cleanup_task.cancel()
-            with suppress(asyncio.CancelledError):
-                await cleanup_task
+            stopping.set()
+            tasks = [cleanup_task] + ([check_task] if check_task else [])
+            await asyncio.gather(*tasks, return_exceptions=True)
+            while pending_threads:
+                await asyncio.gather(*tuple(pending_threads), return_exceptions=True)
             app.state.engine.dispose()
 
     app = FastAPI(lifespan=lifespan)
@@ -111,4 +191,7 @@ def create_app(
     app.include_router(image_router)
     app.include_router(research_router)
     app.include_router(review_drafts_router)
+    app.include_router(revisions_router)
+    app.include_router(revision_checks_router)
+    app.include_router(revision_history_router)
     return app

@@ -30,8 +30,17 @@ class DraftWrite(BaseModel):
     base: str = Field(pattern=r"^[0-9a-f]{64}$")
     expected_revision: int = Field(ge=0)
     adopt_base: bool = False
+    base_revision_id: uuid.UUID | None = None
+    adopt_revision: bool = False
     items: dict[str, DraftItem]
     note: str = Field(max_length=8192)
+
+
+class DraftDiscard(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    base: str = Field(pattern=r"^[0-9a-f]{64}$")
+    base_revision_id: uuid.UUID | None
+    expected_revision: int = Field(gt=0)
 
 
 def canonical(value):
@@ -135,6 +144,14 @@ def locked(conn, run_id):
     )
 
 
+def formal_draft_column(conn):
+    return conn.execute(
+        text(
+            "SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='vision_review_drafts' AND column_name='base_revision_id')"
+        )
+    ).scalar_one()
+
+
 @router.get("/research-runs/{run_id}/draft")
 def get_draft(run_id: uuid.UUID, request: Request):
     user = current(request)
@@ -143,10 +160,15 @@ def get_draft(run_id: uuid.UUID, request: Request):
             owned_record(conn, run_id, user["id"])
             locked(conn, run_id)
             record, base = owned_base(conn, run_id, user["id"])
+            formal_column = (
+                "base_revision_id"
+                if formal_draft_column(conn)
+                else "NULL AS base_revision_id"
+            )
             row = (
                 conn.execute(
                     text(
-                        "SELECT base_token,revision,content,updated_at,expires_at FROM vision_review_drafts WHERE run_id=:id AND owner_id=:owner AND record_id=:record"
+                        f"SELECT base_token,{formal_column},revision,content,updated_at,expires_at FROM vision_review_drafts WHERE run_id=:id AND owner_id=:owner AND record_id=:record"
                     ),
                     {"id": run_id, "owner": user["id"], "record": record},
                 )
@@ -182,6 +204,26 @@ def get_operation(run_id: uuid.UUID, operation_id: uuid.UUID, request: Request):
         raise HTTPException(503, "草稿服务暂不可用") from exc
 
 
+@router.post("/research-runs/{run_id}/draft/discard")
+def discard_draft(run_id: uuid.UUID, request: Request, body: DraftDiscard):
+    require_origin(request)
+    user = current(request)
+    try:
+        with request.app.state.engine.begin() as conn:
+            record = owned_record(conn,run_id,user["id"])
+            locked(conn,run_id)
+            has_formal = formal_draft_column(conn)
+            if not has_formal and body.base_revision_id is not None:
+                raise HTTPException(409,"草稿已变化")
+            compare = "AND base_revision_id IS NOT DISTINCT FROM :formal" if has_formal else ""
+            row = conn.execute(text(f"DELETE FROM vision_review_drafts WHERE run_id=:run AND owner_id=:owner AND record_id=:record AND base_token=:base AND revision=:revision {compare} RETURNING revision"),{"run":run_id,"owner":user["id"],"record":record,"base":body.base,"revision":body.expected_revision,"formal":body.base_revision_id}).first()
+            if not row:
+                raise HTTPException(409,"草稿已变化")
+        return {"outcome":"discarded"}
+    except SQLAlchemyError as exc:
+        raise HTTPException(503,"草稿服务暂不可用") from exc
+
+
 @router.put("/research-runs/{run_id}/draft")
 def put_draft(
     run_id: uuid.UUID,
@@ -193,7 +235,13 @@ def put_draft(
     user = current(request)
     if set(body.items) != set(REFERENCES):
         raise HTTPException(422, "草稿须包含五项")
-    payload = body.model_dump()
+    payload = body.model_dump(exclude={"base_revision_id", "adopt_revision"})
+    if "base_revision_id" in body.model_fields_set:
+        payload["base_revision_id"] = (
+            str(body.base_revision_id) if body.base_revision_id else None
+        )
+    if "adopt_revision" in body.model_fields_set:
+        payload["adopt_revision"] = body.adopt_revision
     fingerprint = digest(payload)
     content = {"items": payload["items"], "note": payload["note"]}
     try:
@@ -216,10 +264,16 @@ def put_draft(
                 outcome, revision = existing["outcome"], existing["revision"]
             else:
                 record, base = owned_base(conn, run_id, user["id"])
+                has_formal = formal_draft_column(conn)
+                if body.base_revision_id and not has_formal:
+                    raise HTTPException(503, "版本服务暂不可用")
+                formal_column = (
+                    "base_revision_id" if has_formal else "NULL AS base_revision_id"
+                )
                 prior = (
                     conn.execute(
                         text(
-                            "SELECT base_token,revision,content FROM vision_review_drafts WHERE run_id=:id AND owner_id=:owner AND record_id=:record FOR UPDATE"
+                            f"SELECT base_token,{formal_column},revision,content FROM vision_review_drafts WHERE run_id=:id AND owner_id=:owner AND record_id=:record FOR UPDATE"
                         ),
                         {"id": run_id, "owner": user["id"], "record": record},
                     )
@@ -228,17 +282,38 @@ def put_draft(
                 )
                 revision = prior["revision"] if prior else 0
                 if (
+                    body.base_revision_id
+                    and not conn.execute(
+                        text(
+                            "SELECT id FROM vision_revisions WHERE id=:revision AND run_id=:run AND owner_id=:owner"
+                        ),
+                        {
+                            "revision": body.base_revision_id,
+                            "run": run_id,
+                            "owner": user["id"],
+                        },
+                    ).first()
+                ):
+                    raise HTTPException(404, "版本不存在或无权访问")
+                if (
                     body.base != base
                     or (prior and prior["base_token"] != base and not body.adopt_base)
+                    or (
+                        prior
+                        and prior["base_revision_id"] != body.base_revision_id
+                        and not body.adopt_revision
+                    )
                     or revision != body.expected_revision
                 ):
                     outcome = "conflict"
                 elif (
                     prior
                     and prior["base_token"] == base
+                    and prior["base_revision_id"] == body.base_revision_id
                     and prior["content"] == content
                 ) or (
                     not prior
+                    and body.base_revision_id is None
                     and not body.note
                     and all(
                         item.text is None
@@ -252,15 +327,23 @@ def put_draft(
                     revision = conn.execute(
                         text("SELECT nextval('vision_review_revision_seq')")
                     ).scalar_one()
+                    formal_names = ",base_revision_id" if has_formal else ""
+                    formal_values = ",:formal_base" if has_formal else ""
+                    formal_update = (
+                        ",base_revision_id=EXCLUDED.base_revision_id"
+                        if has_formal
+                        else ""
+                    )
                     written = conn.execute(
                         text(
-                            "INSERT INTO vision_review_drafts(run_id,owner_id,record_id,base_token,revision,content,updated_at,expires_at) VALUES(:id,:owner,:record,:base,:revision,CAST(:content AS jsonb),now(),now()+interval '30 days') ON CONFLICT(run_id) DO UPDATE SET base_token=EXCLUDED.base_token,revision=EXCLUDED.revision,content=EXCLUDED.content,updated_at=EXCLUDED.updated_at,expires_at=EXCLUDED.expires_at WHERE vision_review_drafts.owner_id=EXCLUDED.owner_id AND vision_review_drafts.record_id=EXCLUDED.record_id RETURNING revision"
+                            f"INSERT INTO vision_review_drafts(run_id,owner_id,record_id,base_token{formal_names},revision,content,updated_at,expires_at) VALUES(:id,:owner,:record,:base{formal_values},:revision,CAST(:content AS jsonb),now(),now()+interval '30 days') ON CONFLICT(run_id) DO UPDATE SET base_token=EXCLUDED.base_token{formal_update},revision=EXCLUDED.revision,content=EXCLUDED.content,updated_at=EXCLUDED.updated_at,expires_at=EXCLUDED.expires_at WHERE vision_review_drafts.owner_id=EXCLUDED.owner_id AND vision_review_drafts.record_id=EXCLUDED.record_id RETURNING revision"
                         ),
                         {
                             "id": run_id,
                             "owner": user["id"],
                             "record": record,
                             "base": base,
+                            "formal_base": body.base_revision_id,
                             "revision": revision,
                             "content": canonical(content),
                         },

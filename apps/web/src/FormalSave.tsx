@@ -1,0 +1,500 @@
+import {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
+import { Alert, Button } from "./ui-contract/components";
+import { RevisionCheck } from "./RevisionCheck";
+import type { ReviewOriginal } from "./Review";
+import {
+  readSaveMarker,
+  useDraftMemory,
+  writeSaveMarker,
+  type DraftContent,
+  type FrozenSave,
+  type MemoryDraft,
+} from "./DraftMemory";
+
+type Revision = { id: string; number: number; saved_at: string };
+type Head = {
+  latest: Revision | null;
+  content: DraftContent | null;
+  source_digest: string;
+  check_status?: string | null;
+};
+type Receipt = {
+  outcome: "created" | "unchanged";
+  revision: Revision | null;
+  initial_check?: { status: string };
+};
+type Props = {
+  runId: string;
+  entry: MemoryDraft;
+  originals: ReviewOriginal[];
+  onIdentityFailure: (reason: "401" | "503") => void;
+  onAdopt: (id: string) => void;
+  onInitialize: (id: string, content: DraftContent) => void;
+  onRefreshOriginal: () => void;
+  draftBusy: boolean;
+  sourceVerified: boolean;
+  onHistorySaved: (content: DraftContent) => void;
+};
+
+export type FormalSaveHandle = {
+  saveForHistory: () => void;
+  cancelHistory: () => void;
+};
+export const FormalSave = forwardRef<FormalSaveHandle, Props>(
+  function FormalSave(
+    {
+      runId,
+      entry,
+      originals,
+      onIdentityFailure,
+      onAdopt,
+      onInitialize,
+      onRefreshOriginal,
+      draftBusy,
+      sourceVerified,
+      onHistorySaved,
+    },
+    ref,
+  ) {
+    const { owner, active, epoch, track, saves } = useDraftMemory()!;
+    const [head, setHead] = useState<Head | null>(null);
+    const [state, setState] = useState<
+      "loading" | "ready" | "sending" | "unknown" | "conflict" | "unavailable"
+    >("loading");
+    const [message, setMessage] = useState("");
+    const [queried, setQueried] = useState(false);
+    const life = useRef<AbortController | null>(null);
+    const current = useRef(entry);
+    current.current = entry;
+    const verified = useRef(sourceVerified);
+    verified.current = sourceVerified;
+    const callbacks = useRef({ onAdopt, onInitialize, onIdentityFailure });
+    callbacks.current = { onAdopt, onInitialize, onIdentityFailure };
+    const sequence = useRef(0);
+    const inFlight = useRef(false);
+    const historyIntent = useRef<string | null>(null);
+    const historyCallback = useRef(onHistorySaved);
+    historyCallback.current = onHistorySaved;
+    const root = `/api/research-runs/${runId}`;
+
+    async function request(
+      path: string,
+      signal: AbortSignal,
+      options: RequestInit = {},
+    ) {
+      const response = await fetch(root + path, {
+        ...options,
+        signal,
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: { "Content-Type": "application/json", ...options.headers },
+      });
+      if (signal.aborted) throw new Error("aborted");
+      if (response.status === 401) {
+        callbacks.current.onIdentityFailure("401");
+        throw new Error("identity");
+      }
+      return response;
+    }
+    async function refresh(signal: AbortSignal, initialize = false) {
+      const seq = ++sequence.current;
+      const response = await request("/revision-head", signal);
+      if (!response.ok) throw new Error("head");
+      const next = (await response.json()) as Head;
+      if (signal.aborted || seq !== sequence.current) return;
+      setHead(next);
+      if (
+        initialize &&
+        verified.current &&
+        next.source_digest === current.current.base &&
+        next.latest &&
+        next.content &&
+        !readSaveMarker(runId)
+      ) {
+        const content = structuredClone(next.content);
+        for (const original of originals) {
+          if (content.items[original.reference]?.text === original.text)
+            content.items[original.reference].text = null;
+        }
+        callbacks.current.onInitialize(next.latest.id, content);
+      }
+      return next;
+    }
+    useEffect(() => {
+      if (!active || !owner) return;
+      const controller = new AbortController();
+      life.current = controller;
+      const untrack = track(controller);
+      setHead(null);
+      setState("loading");
+      setMessage("");
+      setQueried(false);
+      const marker = readSaveMarker(runId);
+      if (marker && marker.owner !== owner) writeSaveMarker(runId, null);
+      void refresh(controller.signal, true)
+        .then(() => {
+          if (!controller.signal.aborted)
+            setState(
+              readSaveMarker(runId)?.owner === owner ? "unknown" : "ready",
+            );
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) setState("unavailable");
+        });
+      return () => {
+        controller.abort();
+        untrack();
+        life.current = null;
+        sequence.current++;
+      };
+      // One identity/Run lifecycle owns all requests and ignores stale results.
+    }, [active, owner, epoch, runId, track]);
+
+    function finish(key: string) {
+      if (readSaveMarker(runId)?.key !== key || !writeSaveMarker(runId, null))
+        return false;
+      if (saves.get(runId)?.frozen.key === key) saves.delete(runId);
+      return true;
+    }
+    async function resolved(
+      receipt: Receipt,
+      key: string,
+      signal: AbortSignal,
+    ) {
+      const frozen = saves.get(runId)?.frozen;
+      if (!finish(key)) {
+        setState("unknown");
+        return;
+      }
+      const changed =
+        frozen &&
+        JSON.stringify(frozen.localContent) !==
+          JSON.stringify(current.current.content);
+      setMessage(
+        receipt.outcome === "created" && receipt.revision
+          ? `人工 v${receipt.revision.number} 已保存。${changed ? "当前仍有修改。" : ""}`
+          : receipt.revision
+            ? `内容未变化，仍为人工 v${receipt.revision.number}。`
+            : "与机器原稿一致，没有生成正式版本。",
+      );
+      setState("ready");
+      setQueried(false);
+      try {
+        await refresh(signal);
+        if (
+          !signal.aborted &&
+          historyIntent.current === key &&
+          frozen &&
+          !changed
+        ) {
+          historyIntent.current = null;
+          historyCallback.current(frozen.localContent);
+        }
+      } catch {
+        if (!signal.aborted) setState("unavailable");
+      }
+    }
+    async function send(frozen: FrozenSave) {
+      const signal = life.current?.signal;
+      if (!signal || signal.aborted || !owner || inFlight.current) return;
+      inFlight.current = true;
+      setState("sending");
+      try {
+        const response = await request("/revisions", signal, {
+          method: "POST",
+          headers: { "Idempotency-Key": frozen.key },
+          body: JSON.stringify(frozen.body),
+        });
+        const result = await response.json();
+        if (signal.aborted) return;
+        if (
+          (response.status === 200 || response.status === 201) &&
+          ["created", "unchanged"].includes(result.outcome)
+        ) {
+          await resolved(result as Receipt, frozen.key, signal);
+          return;
+        }
+        if (response.status === 422) {
+          if (!finish(frozen.key)) {
+            setState("unknown");
+            return;
+          }
+          setMessage("保存失败，请检查正文和必填理由，输入已保留。");
+          setState("ready");
+          const path = result.fields?.[0]?.path as string | undefined;
+          const match = path?.match(/^items\.(E[1-5])\.(reason|text)$/);
+          if (match)
+            document
+              .getElementById(
+                `review-${match[2] === "reason" ? "reason" : "edit"}-${match[1]}`,
+              )
+              ?.focus();
+          return;
+        }
+        if (response.status === 409 && result.code === "stale_base") {
+          if (!finish(frozen.key)) {
+            setState("unknown");
+            return;
+          }
+          setMessage("正式版本已变化，当前输入已保留，请核对最新版本。");
+          setState("conflict");
+          try {
+            await refresh(signal);
+          } catch {
+            if (!signal.aborted) setState("unavailable");
+          }
+          return;
+        }
+        setState("unknown");
+        setQueried(false);
+      } catch {
+        if (!signal.aborted) {
+          setState("unknown");
+          setQueried(false);
+        }
+      } finally {
+        inFlight.current = false;
+      }
+    }
+    function save(forHistory = false) {
+      if (
+        !owner ||
+        !active ||
+        !head ||
+        !verified.current ||
+        !/^[a-f0-9]{64}$/.test(current.current.base) ||
+        head.source_digest !== current.current.base ||
+        state !== "ready" ||
+        readSaveMarker(runId) ||
+        inFlight.current ||
+        current.current.formalBase !== (head.latest?.id ?? null)
+      )
+        return;
+      let frozen: FrozenSave;
+      try {
+        const items = structuredClone(current.current.content.items);
+        for (const original of originals) {
+          const item = items[original.reference];
+          if (item.text === null) item.text = original.text;
+          if (
+            !item.text.trim() ||
+            ((item.opinion === "存疑" || item.opinion === "不同意") &&
+              !item.reason.trim())
+          ) {
+            setMessage("请填写正文及存疑或不同意的理由，输入已保留。");
+            document
+              .getElementById(
+                `review-${!item.text.trim() ? "edit" : "reason"}-${original.reference}`,
+              )
+              ?.focus();
+            return;
+          }
+        }
+        frozen = {
+          key: crypto.randomUUID(),
+          body: {
+            base_revision_id: current.current.formalBase,
+            source_digest: head.source_digest,
+            items,
+            note: current.current.content.note,
+          },
+          localContent: structuredClone(current.current.content),
+        };
+      } catch {
+        setMessage("无法准备保存操作，输入已保留，未发送请求。");
+        return;
+      }
+      if (!writeSaveMarker(runId, { owner, key: frozen.key })) {
+        setMessage("无法记录保存操作，未发送请求。");
+        return;
+      }
+      saves.set(runId, { owner, frozen });
+      historyIntent.current = forHistory ? frozen.key : null;
+      setMessage("");
+      void send(frozen);
+    }
+    useImperativeHandle(ref, () => ({
+      saveForHistory: () => save(true),
+      cancelHistory: () => {
+        historyIntent.current = null;
+      },
+    }));
+    async function query() {
+      const signal = life.current?.signal,
+        marker = readSaveMarker(runId);
+      if (
+        !signal ||
+        signal.aborted ||
+        !owner ||
+        !marker ||
+        marker.owner !== owner ||
+        inFlight.current
+      )
+        return;
+      inFlight.current = true;
+      try {
+        const response = await request(
+          `/revision-operations/${marker.key}`,
+          signal,
+        );
+        if (!response.ok) throw new Error("lookup");
+        const data = await response.json();
+        if (signal.aborted) return;
+        if (
+          data.lookup === "resolved" &&
+          ["created", "unchanged"].includes(data.receipt?.outcome)
+        )
+          await resolved(data.receipt as Receipt, marker.key, signal);
+        else if (
+          data.lookup === "resolved" &&
+          data.receipt?.code === "stale_base"
+        ) {
+          if (!finish(marker.key)) return;
+          setMessage("正式版本已变化，当前输入已保留，请核对最新版本。");
+          setState("conflict");
+          await refresh(signal);
+        } else {
+          setQueried(data.lookup === "unknown");
+          setState("unknown");
+        }
+      } catch {
+        if (!signal.aborted) setState("unknown");
+      } finally {
+        inFlight.current = false;
+      }
+    }
+    const pending = saves.get(runId);
+    const sourceReady = Boolean(
+      head &&
+      sourceVerified &&
+      /^[a-f0-9]{64}$/.test(entry.base) &&
+      head.source_digest === entry.base,
+    );
+    const needsAdoption =
+      head?.latest && current.current.formalBase !== head.latest.id;
+    return (
+      <div aria-label="正式保存">
+        <Alert
+          type={
+            state === "unknown" ||
+            state === "conflict" ||
+            state === "unavailable"
+              ? "warning"
+              : "info"
+          }
+          showIcon
+          title={
+            state === "loading"
+              ? "正在核对正式版本…"
+              : state === "sending"
+                ? "正在保存版本…"
+                : state === "unknown"
+                  ? "保存结果未知，请先查询原保存结果。"
+                  : state === "unavailable"
+                    ? "正式版本服务暂不可用，输入仍保留。"
+                    : message ||
+                      (head?.latest
+                        ? `最新正式版本：人工 v${head.latest.number}。`
+                        : "尚无已保存版本。")
+          }
+        />
+        {state === "unavailable" && message && <p role="status">{message}</p>}
+        {head?.latest && <p>最新正式版本：人工 v{head.latest.number}。</p>}
+        {head?.latest && (
+          <RevisionCheck
+            key={head.latest.id}
+            runId={runId}
+            revisionId={head.latest.id}
+            onIdentityFailure={onIdentityFailure}
+          />
+        )}
+        {head && !sourceReady && (
+          <>
+            <p role="alert">
+              机器原稿或证据已变化，当前输入已保留；请重新核对后再保存。
+            </p>
+            <Button onClick={onRefreshOriginal}>重新核对机器原稿</Button>
+          </>
+        )}
+        {needsAdoption && (
+          <>
+            <p>当前草稿基于较早版本，请核对最新版本：</p>
+            {originals.map((original) => {
+              const item = head?.content?.items[original.reference];
+              return item ? (
+                <p key={original.reference}>
+                  {original.label}：{item.text}；意见：{item.opinion}；理由：
+                  {item.reason || "无"}
+                </p>
+              ) : null;
+            })}
+            <p>总体备注：{head?.content?.note || "无"}</p>
+            <Button
+              disabled={
+                !sourceReady ||
+                draftBusy ||
+                !["ready", "conflict"].includes(state)
+              }
+              onClick={() => {
+                if (
+                  !verified.current ||
+                  head?.source_digest !== current.current.base
+                )
+                  return;
+                onAdopt(head!.latest!.id);
+                setState("ready");
+              }}
+            >
+              基于最新正式版本继续（保留当前输入）
+            </Button>
+          </>
+        )}
+        {state === "conflict" && sourceReady && !needsAdoption && (
+          <Button onClick={onRefreshOriginal}>重新核对机器原稿</Button>
+        )}
+        <Button
+          type="primary"
+          disabled={state !== "ready" || Boolean(needsAdoption) || !sourceReady}
+          onClick={() => save()}
+        >
+          保存版本
+        </Button>
+        {state === "unknown" && (
+          <>
+            <Button onClick={() => void query()}>查询原保存结果</Button>
+            {queried &&
+              pending?.owner === owner &&
+              pending.frozen.key === readSaveMarker(runId)?.key && (
+                <Button onClick={() => void send(pending.frozen)}>
+                  用原操作重发
+                </Button>
+              )}
+          </>
+        )}
+        {state === "unavailable" && (
+          <Button
+            onClick={() => {
+              const signal = life.current?.signal;
+              if (signal)
+                void refresh(signal)
+                  .then(() =>
+                    setState(readSaveMarker(runId) ? "unknown" : "ready"),
+                  )
+                  .catch(() => {
+                    if (!signal.aborted) setState("unavailable");
+                  });
+            }}
+          >
+            重新查询正式版本
+          </Button>
+        )}
+      </div>
+    );
+  },
+);

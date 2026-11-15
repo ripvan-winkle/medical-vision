@@ -8,6 +8,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { useEffect } from "react";
+import { MemoryRouter } from "react-router";
 import {
   DraftMemoryProvider,
   useDraftMemory,
@@ -44,9 +45,11 @@ function Host() {
 }
 function mount() {
   return render(
-    <DraftMemoryProvider>
-      <Host />
-    </DraftMemoryProvider>,
+    <MemoryRouter>
+      <DraftMemoryProvider>
+        <Host />
+      </DraftMemoryProvider>
+    </MemoryRouter>,
   );
 }
 function source() {
@@ -354,39 +357,44 @@ it("keeps v0.4 result and navigation usable on the default app when draft storag
   expect(screen.queryByText("身份服务暂不可用。")).toBeNull();
 });
 
-it.each([401, 503])("retains the original operation across %s and same-account revalidation", async (status) => {
-  let writes = 0;
-  const fetchMock = vi.fn((path: string, options?: RequestInit) => {
-    if (options?.method === "PUT") {
-      writes++;
-      return writes === 1
-        ? response({ detail: "服务暂不可用" }, status)
-        : response({ outcome: "applied", revision: 3 });
-    }
-    if (path.includes("/draft-operations/")) return response({}, 404);
-    return path.endsWith("/run-a") ? source() : response({ base, draft: null });
-  });
-  vi.stubGlobal("fetch", fetchMock);
-  mount();
-  fireEvent.change(await screen.findByLabelText("肺不张的人工解释"), {
-    target: { value: "过期待恢复" },
-  });
-  fireEvent.click(screen.getByRole("button", { name: "同步草稿" }));
-  await waitFor(() =>
-    expect(screen.queryByDisplayValue("过期待恢复")).toBeNull(),
-  );
-  fireEvent.click(screen.getByRole("button", { name: "同号重验" }));
-  await screen.findByText(/同步结果未知/);
-  expect(
-    (screen.getByLabelText("肺不张的人工解释") as HTMLTextAreaElement).value,
-  ).toBe("过期待恢复");
-  fireEvent.click(screen.getByRole("button", { name: "重放原操作" }));
-  await screen.findByText("草稿已同步。");
-  const calls = fetchMock.mock.calls.filter(([, o]) => o?.method === "PUT");
-  expect(calls).toHaveLength(2);
-  expect(calls[0][1]?.headers).toEqual(calls[1][1]?.headers);
-  expect(calls[0][1]?.body).toEqual(calls[1][1]?.body);
-});
+it.each([401, 503])(
+  "retains the original operation across %s and same-account revalidation",
+  async (status) => {
+    let writes = 0;
+    const fetchMock = vi.fn((path: string, options?: RequestInit) => {
+      if (options?.method === "PUT") {
+        writes++;
+        return writes === 1
+          ? response({ detail: "服务暂不可用" }, status)
+          : response({ outcome: "applied", revision: 3 });
+      }
+      if (path.includes("/draft-operations/")) return response({}, 404);
+      return path.endsWith("/run-a")
+        ? source()
+        : response({ base, draft: null });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    mount();
+    fireEvent.change(await screen.findByLabelText("肺不张的人工解释"), {
+      target: { value: "过期待恢复" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "同步草稿" }));
+    await waitFor(() =>
+      expect(screen.queryByDisplayValue("过期待恢复")).toBeNull(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "同号重验" }));
+    await screen.findByText(/同步结果未知/);
+    expect(
+      (screen.getByLabelText("肺不张的人工解释") as HTMLTextAreaElement).value,
+    ).toBe("过期待恢复");
+    fireEvent.click(screen.getByRole("button", { name: "重放原操作" }));
+    await screen.findByText("草稿已同步。");
+    const calls = fetchMock.mock.calls.filter(([, o]) => o?.method === "PUT");
+    expect(calls).toHaveLength(2);
+    expect(calls[0][1]?.headers).toEqual(calls[1][1]?.headers);
+    expect(calls[0][1]?.body).toEqual(calls[1][1]?.body);
+  },
+);
 
 it("can send a new explicit sync after suspend and same-owner authorization", async () => {
   let writes = 0;

@@ -43,11 +43,11 @@ type Listing = {
     id: string;
     source_label: string;
     source_kind: string;
-    status: string;
+    run_status: string | null;
+    latest_revision: { id: string; number: number; saved_at: string } | null;
     updated_at: string;
   }[];
-  page: number;
-  has_more: boolean;
+  next_cursor: string | null;
 };
 type Props = { onIdentityFailure: (reason: "401" | "503") => void };
 function failure(
@@ -504,28 +504,49 @@ function ConfirmForId({
 }
 export function Records({ onIdentityFailure }: Props) {
   const [data, setData] = useState<Listing | null>(null),
-    [page, setPage] = useState(1),
+    [cursors, setCursors] = useState<string[]>([""]),
+    [revision, setRevision] = useState(0),
     [error, setError] = useState("");
   useEffect(() => {
     const c = new AbortController();
     setData(null);
     setError("");
-    request<Listing>(`/api/image-records?page=${page}`, { signal: c.signal })
+    request<Listing>(
+      `/api/image-records?cursor=${encodeURIComponent(cursors[cursors.length - 1])}`,
+      { signal: c.signal },
+    )
       .then((v) => {
         if (!c.signal.aborted) setData(v);
       })
       .catch((e) => {
-        if (!c.signal.aborted) failure(e, onIdentityFailure, setError);
+        if (!c.signal.aborted) {
+          if (e instanceof Error && e.message === "400")
+            setError("分页已失效，请刷新第一页。");
+          else failure(e, onIdentityFailure, setError);
+        }
       });
     return () => c.abort();
-  }, [page, onIdentityFailure]);
+  }, [cursors, revision, onIdentityFailure]);
   return (
     <PageFrame kind="management">
       <PageHeader
         title="我的影像记录"
         description="仅显示当前账号的记录，不重新运行分析。"
       />
-      {error && <Alert type="error" showIcon title={error} />}
+      {error && (
+        <>
+          <Alert type="error" showIcon title={error} />
+          <Button onClick={() => setRevision((n) => n + 1)}>重试当前页</Button>
+          <Button
+            onClick={() => {
+              setCursors([""]);
+              setRevision((n) => n + 1);
+            }}
+          >
+            刷新第一页
+          </Button>
+        </>
+      )}
       <SurfaceCard bodyStyle={{ padding: 0 }}>
         {!data && !error && (
           <div className="table-feedback" role="status">
@@ -546,8 +567,25 @@ export function Records({ onIdentityFailure }: Props) {
                 {
                   title: "状态",
                   render: (_, record) => (
-                    <StatusTag status="neutral">{record.status}</StatusTag>
+                    <StatusTag status="neutral">
+                      {(
+                        {
+                          queued: "等待",
+                          running: "处理中",
+                          succeeded: "已完成",
+                          failed: "失败",
+                          interrupted: "中断",
+                        } as Record<string, string>
+                      )[record.run_status || ""] || "未运行"}
+                    </StatusTag>
                   ),
+                },
+                {
+                  title: "最新版本",
+                  render: (_, record) =>
+                    record.latest_revision
+                      ? `人工 v${record.latest_revision.number}`
+                      : "尚无正式版本",
                 },
                 {
                   title: "更新时间",
@@ -568,17 +606,28 @@ export function Records({ onIdentityFailure }: Props) {
           right={
             <div className="pager">
               <Button
-                disabled={page === 1}
-                onClick={() => setPage((p) => p - 1)}
+                disabled={cursors.length === 1}
+                onClick={() => setCursors((p) => p.slice(0, -1))}
               >
                 上一页
               </Button>
-              <span>第 {page} 页</span>
+              <span>第 {cursors.length} 页</span>
               <Button
-                disabled={!data?.has_more}
-                onClick={() => setPage((p) => p + 1)}
+                disabled={!data?.next_cursor}
+                onClick={() => {
+                  if (data?.next_cursor)
+                    setCursors((p) => [...p, data.next_cursor!]);
+                }}
               >
                 下一页
+              </Button>
+              <Button
+                onClick={() => {
+                  setCursors([""]);
+                  setRevision((n) => n + 1);
+                }}
+              >
+                刷新列表
               </Button>
             </div>
           }

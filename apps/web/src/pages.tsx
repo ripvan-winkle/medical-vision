@@ -25,6 +25,7 @@ import {
 } from "./ui-contract/components";
 import { RouteButton } from "./RouteButton";
 import { Workspace, Confirm, Records, RecordDetail } from "./Images";
+import { RevisionHistory } from "./RevisionHistory";
 import { request, type User } from "./identity";
 
 type ListedUser = {
@@ -297,6 +298,14 @@ export function Shell({
         <Route
           path="/runs/:id"
           element={<RunResult onIdentityFailure={onIdentityFailure} />}
+        />
+        <Route
+          path="/runs/:id/history"
+          element={<RevisionHistory onIdentityFailure={onIdentityFailure} />}
+        />
+        <Route
+          path="/runs/:id/history/:revisionId"
+          element={<RevisionHistory onIdentityFailure={onIdentityFailure} />}
         />
         <Route
           path="/users"
