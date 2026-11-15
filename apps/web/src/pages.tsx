@@ -1,3 +1,4 @@
+import { RunResult } from "./Research";
 import {
   useCallback,
   useEffect,
@@ -237,9 +238,11 @@ export function Shell({
   const selectedKey =
     pathname === "/" || pathname.startsWith("/confirm/")
       ? "/"
-      : (["/records", "/users"].find(
-          (path) => pathname === path || pathname.startsWith(path + "/"),
-        ) ?? "");
+      : pathname.startsWith("/runs/")
+        ? "/records"
+        : (["/records", "/users"].find(
+            (path) => pathname === path || pathname.startsWith(path + "/"),
+          ) ?? "");
 
   return (
     <AppShell
@@ -287,6 +290,10 @@ export function Shell({
         <Route
           path="/records/:id"
           element={<RecordDetail onIdentityFailure={onIdentityFailure} />}
+        />
+        <Route
+          path="/runs/:id"
+          element={<RunResult onIdentityFailure={onIdentityFailure} />}
         />
         <Route
           path="/users"

@@ -128,7 +128,11 @@
   grid-template-columns: minmax(0, 1fr) minmax(340px, 440px);
   gap: var(--space-6);
   padding: var(--space-8);
-  background: linear-gradient(110deg, var(--color-primary-soft), var(--color-bg) 65%);
+  background: linear-gradient(
+    110deg,
+    var(--color-primary-soft),
+    var(--color-bg) 65%
+  );
 }
 .intro {
   display: flex;
@@ -250,4 +254,27 @@
 
 .vision-session .app-user-card .ant-typography {
   overflow-wrap: anywhere;
+}
+
+.research-entry {
+  margin-top: var(--space-5);
+}
+.research-stages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+.research-stages > div {
+  flex: 1 1 140px;
+}
+.research-stages p {
+  color: var(--color-text-muted);
+}
+.research-evidence {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--color-border);
 }

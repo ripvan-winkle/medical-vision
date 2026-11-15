@@ -6,16 +6,23 @@ from urllib.parse import urlsplit
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import SQLAlchemyError
 
 from .config import Settings
 from .db import build_engine
 from .identity import router as identity_router
 from .image_routes import cleanup_expired
 from .image_routes import router as image_router
+from .research import ExplanationService, recover_orphans
+from .research import router as research_router
 from .routes import router
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    *,
+    explanation_service: ExplanationService | None = None,
+) -> FastAPI:
     config = settings or Settings.from_env()
 
     @asynccontextmanager
@@ -45,14 +52,33 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             if os.environ.get("VISION_IMAGE_ROOT"):
                 cleanup_expired(app.state.engine)
+            app.state.research_recovery_pending = True
+            try:
+                recover_orphans(app.state.engine)
+                app.state.research_recovery_pending = False
+            except SQLAlchemyError:
+                pass  # Keep health available; recover before any run operation.
             yield
         finally:
             app.state.engine.dispose()
 
     app = FastAPI(lifespan=lifespan)
+    app.state.explanation_service = explanation_service
 
     @app.middleware("http")
     async def no_store(request: Request, call_next):
+        if request.app.state.research_recovery_pending and (
+            "/run" in request.url.path or "/research-runs/" in request.url.path
+        ):
+            try:
+                recover_orphans(request.app.state.engine)
+                request.app.state.research_recovery_pending = False
+            except SQLAlchemyError:
+                return JSONResponse(
+                    {"detail": "运行服务暂不可用"},
+                    status_code=503,
+                    headers={"Cache-Control": "no-store"},
+                )
         response = await call_next(request)
         if request.url.path.startswith("/api/"):
             response.headers["Cache-Control"] = "no-store"
@@ -67,4 +93,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(router)
     app.include_router(identity_router)
     app.include_router(image_router)
+    app.include_router(research_router)
     return app

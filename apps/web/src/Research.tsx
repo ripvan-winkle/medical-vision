@@ -1,0 +1,382 @@
+import { useEffect, useRef, useState } from "react";
+import { useNavigate, useParams } from "react-router";
+import { request } from "./identity";
+import { Viewer } from "./Images";
+import { RouteButton } from "./RouteButton";
+import {
+  Alert,
+  Button,
+  PageFrame,
+  PageHeader,
+  StatusTag,
+  SurfaceCard,
+  Typography,
+} from "./ui-contract/components";
+
+type Props = { onIdentityFailure: (reason: "401" | "503") => void };
+type EvidenceItem = { reference: string; label: string; score: number | null };
+type Explanation = EvidenceItem & { text: string };
+type Stage = {
+  name: string;
+  status: string;
+  error_code: string | null;
+  result: Record<string, unknown> | null;
+};
+type Run = {
+  id: string;
+  record_id: string;
+  status: string;
+  stages: Stage[];
+  evidence: {
+    is_synthetic: boolean;
+    model_version: string;
+    preprocessing_version: string;
+    items: EvidenceItem[];
+  } | null;
+};
+const concepts = [
+  "肺组织部分或全部含气减少。",
+  "心脏轮廓在影像上显得增大。",
+  "胸膜腔内出现液体。",
+  "胸膜腔内出现气体。",
+  "肺部局灶性占位，性质需结合其他信息判断。",
+];
+const labels: Record<string, string> = {
+  prepare: "输入检查",
+  cv: "研究模型",
+  evidence: "证据快照",
+  explanation: "逐项解释",
+  check: "工程核对",
+};
+const statuses: Record<string, string> = {
+  queued: "等待",
+  running: "处理中",
+  succeeded: "完成",
+  failed: "失败",
+  interrupted: "中断",
+};
+const errors: Record<string, string> = {
+  cv_unavailable: "本机研究模型尚未配置，未生成分数。",
+  explanation_unavailable: "解释服务不可用，已完成的证据仍保留。",
+  explanation_timeout: "解释服务超时，已完成的证据仍保留。",
+  explanation_provider_json: "解释服务返回格式无效，证据已保留。",
+  explanation_provider_envelope: "解释服务响应结构不完整，证据已保留。",
+  explanation_incomplete_output: "解释输出未完成，证据已保留。",
+  explanation_content_json: "解释内容不是有效 JSON，证据已保留。",
+  explanation_content_structure: "解释内容结构不符合要求，证据已保留。",
+  explanation_items_count: "解释项目数量不符合要求，证据已保留。",
+  explanation_item_shape: "解释项目字段不符合要求，证据已保留。",
+  image_unavailable: "输入图片不可用，请返回记录检查。",
+  synthetic_test_failure: "合成测试阶段失败，可重试。",
+  timeout: "处理超时，可重试。",
+  interrupted: "执行中断，可重试。",
+  stage_error: "阶段未完成，请重试。",
+};
+function handle(
+  error: unknown,
+  fn: Props["onIdentityFailure"],
+  set: (s: string) => void,
+) {
+  if (error instanceof Error && error.message === "401") fn("401");
+  else set("服务暂不可用，请重试。");
+}
+
+export function RunEntry({
+  recordId,
+  onIdentityFailure,
+}: Props & { recordId: string }) {
+  const [id, setId] = useState<string | null>(null),
+    [loading, setLoading] = useState(true),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  const life = useRef<AbortController | null>(null);
+  const nav = useNavigate();
+  useEffect(() => {
+    const c = new AbortController();
+    life.current = c;
+    request<{ id: string | null }>(`/api/image-records/${recordId}/run`, {
+      signal: c.signal,
+    })
+      .then((x) => {
+        if (!c.signal.aborted) setId(x.id);
+      })
+      .catch((e) => {
+        if (!c.signal.aborted) handle(e, onIdentityFailure, setError);
+      })
+      .finally(() => {
+        if (!c.signal.aborted) setLoading(false);
+      });
+    return () => {
+      c.abort();
+      life.current = null;
+    };
+  }, [recordId, onIdentityFailure]);
+  async function start() {
+    const signal = life.current?.signal;
+    if (!signal || signal.aborted || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const r = await request<{ id: string }>(
+        `/api/image-records/${recordId}/run`,
+        { method: "POST", signal },
+      );
+      if (!signal.aborted) nav(`/runs/${r.id}`);
+    } catch (e) {
+      if (!signal.aborted) handle(e, onIdentityFailure, setError);
+    } finally {
+      if (!signal.aborted) setBusy(false);
+    }
+  }
+  return (
+    <div className="research-entry">
+      {error && <Alert type="error" showIcon title={error} />}
+      <Typography.Paragraph>
+        研究运行需手动启动；图片不会发送给解释服务，外部请求须经单独授权。
+      </Typography.Paragraph>
+      {loading ? (
+        <Typography.Text>查询运行状态…</Typography.Text>
+      ) : id ? (
+        <RouteButton to={`/runs/${id}`}>查看研究运行</RouteButton>
+      ) : (
+        <Button
+          type="primary"
+          disabled={busy || !!error}
+          loading={busy}
+          onClick={() => void start()}
+        >
+          启动研究运行
+        </Button>
+      )}
+    </div>
+  );
+}
+export function RunResult(props: Props) {
+  const { id } = useParams();
+  return <RunResultForId key={id} id={id} {...props} />;
+}
+function RunResultForId({
+  id,
+  onIdentityFailure,
+}: Props & { id: string | undefined }) {
+  const [run, setRun] = useState<Run | null>(null),
+    [error, setError] = useState(""),
+    [busy, setBusy] = useState(false),
+    [revision, setRevision] = useState(0);
+  const life = useRef<AbortController | null>(null);
+  const retryKey = useRef<string | null>(null);
+  useEffect(() => {
+    const c = new AbortController();
+    life.current = c;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    async function load() {
+      try {
+        const value = await request<Run>(`/api/research-runs/${id}`, {
+          signal: c.signal,
+        });
+        if (c.signal.aborted) return;
+        setRun(value);
+        setError("");
+        if (value.status === "queued" || value.status === "running")
+          timer = setTimeout(() => void load(), 1000);
+      } catch (e) {
+        if (!c.signal.aborted) handle(e, onIdentityFailure, setError);
+      }
+    }
+    void load();
+    return () => {
+      c.abort();
+      life.current = null;
+      if (timer) clearTimeout(timer);
+    };
+  }, [id, onIdentityFailure, revision]);
+  async function retry() {
+    const signal = life.current?.signal;
+    if (!signal || signal.aborted || busy) return;
+    setBusy(true);
+    try {
+      retryKey.current ??= crypto.randomUUID();
+      await request(`/api/research-runs/${id}/retry`, {
+        method: "POST",
+        headers: { "Idempotency-Key": retryKey.current },
+        signal,
+      });
+      retryKey.current = null;
+      if (!signal.aborted) setRevision((x) => x + 1);
+    } catch (e) {
+      if (!signal.aborted) handle(e, onIdentityFailure, setError);
+    } finally {
+      if (!signal.aborted) setBusy(false);
+    }
+  }
+  const explanationResult = run?.stages.find(
+    (s) => s.name === "explanation",
+  )?.result;
+  const explanation = explanationResult?.items as Explanation[] | undefined;
+  const sourceLabel =
+    explanationResult?.source === "external"
+      ? "外部解释"
+      : explanationResult?.source === "test_transport"
+        ? "模拟传输（未外发）"
+        : explanationResult?.source === "synthetic_stub"
+          ? "本地测试替身"
+          : "来源未标记";
+  const issues = run?.stages.find((s) => s.name === "check")?.result?.issues as
+    { code: string; reference: string }[] | undefined;
+  return (
+    <PageFrame kind="workspace">
+      <PageHeader
+        title="研究运行结果"
+        description="研究模型分数不是患病概率，工程核对不代表医学正确。"
+        actions={
+          run && (
+            <RouteButton to={`/records/${run.record_id}`}>
+              返回影像记录
+            </RouteButton>
+          )
+        }
+      />
+      {error && <Alert type="error" showIcon title={error} />}{" "}
+      {!run && !error && (
+        <Typography.Text role="status">加载中…</Typography.Text>
+      )}
+      {run && (
+        <>
+          {run.evidence?.is_synthetic && (
+            <Alert
+              type="warning"
+              showIcon
+              title="合成测试替身结果，仅验证流程，不是医学模型输出。"
+            />
+          )}
+          <SurfaceCard
+            title="运行阶段"
+            extra={
+              <StatusTag
+                status={
+                  run.status === "succeeded"
+                    ? "success"
+                    : run.status === "failed" || run.status === "interrupted"
+                      ? "warning"
+                      : "info"
+                }
+              >
+                {statuses[run.status] || run.status}
+              </StatusTag>
+            }
+          >
+            <div className="research-stages">
+              {run.stages.map((s) => (
+                <div key={s.name}>
+                  <strong>{labels[s.name] || s.name}</strong>：
+                  {statuses[s.status] || s.status}
+                  {s.error_code && (
+                    <p>{errors[s.error_code] || "阶段未完成，请重试。"}</p>
+                  )}
+                </div>
+              ))}
+            </div>
+            {(run.status === "failed" || run.status === "interrupted") && (
+              <Button
+                onClick={() => void retry()}
+                disabled={busy}
+                loading={busy}
+              >
+                重试未完成阶段
+              </Button>
+            )}
+          </SurfaceCard>
+          <div className="confirm-layout">
+            <Viewer src={`/api/image-records/${run.record_id}/image`} />
+            <SurfaceCard
+              title="不可变原始证据"
+              description="固定五项；数值为研究模型分数，展示四位小数。"
+            >
+              {run.evidence ? (
+                <>
+                  <p>
+                    模型：{run.evidence.model_version}；预处理：
+                    {run.evidence.preprocessing_version}
+                  </p>
+                  {run.evidence.items.map((item) => (
+                    <div className="research-evidence" key={item.reference}>
+                      <strong>{item.label}</strong>{" "}
+                      <span>
+                        {item.reference} ·{" "}
+                        {item.score === null ? "缺失" : item.score.toFixed(4)}
+                      </span>
+                    </div>
+                  ))}
+                </>
+              ) : (
+                <Typography.Text type="secondary">
+                  尚无证据；不会将缺失项补零。
+                </Typography.Text>
+              )}
+            </SurfaceCard>
+          </div>
+          <SurfaceCard
+            title="逐项解释"
+            description="引用须对应本次证据；外部请求需单独授权。"
+          >
+            {explanation ? (
+              <>
+                <p>
+                  来源：{sourceLabel}；提供方：
+                  {String(explanationResult?.provider || "未记录")}；模型：
+                  {String(explanationResult?.model || "未记录")}；提示词版本：
+                  {String(explanationResult?.prompt_version || "未记录")}
+                </p>
+                {explanation.map((x) => (
+                  <p key={x.reference}>
+                    <strong>
+                      {x.label}（{x.reference}）
+                    </strong>
+                    ：{x.text}
+                  </p>
+                ))}
+              </>
+            ) : (
+              <Typography.Text type="secondary">
+                解释尚不可用，已完成的证据会保留。
+              </Typography.Text>
+            )}
+          </SurfaceCard>
+          <SurfaceCard
+            title="工程核对"
+            description="核对引用、数值及正文中的数字；正文含数字时提示人工核对，不能判断医学正确性。"
+          >
+            {issues ? (
+              issues.length ? (
+                issues.map((i, n) => (
+                  <p key={`${i.code}-${n}`}>
+                    {i.reference}：
+                    {i.code === "numeric_text_review"
+                      ? "解释正文含数字，请人工核对其含义与证据"
+                      : i.code}
+                  </p>
+                ))
+              ) : (
+                <p>已定义的引用与数值检查未发现冲突。</p>
+              )
+            ) : (
+              <Typography.Text type="secondary">
+                尚未完成工程核对。
+              </Typography.Text>
+            )}
+          </SurfaceCard>
+          <SurfaceCard
+            title="静态概念"
+            description="通用概念，与本图的事实判断分开。"
+          >
+            {["肺不张", "心影增大", "积液", "气胸", "肿块"].map((label, i) => (
+              <p key={label}>
+                <strong>{label}</strong>：{concepts[i]}
+              </p>
+            ))}
+          </SurfaceCard>
+        </>
+      )}
+    </PageFrame>
+  );
+}

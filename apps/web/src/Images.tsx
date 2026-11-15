@@ -10,6 +10,7 @@ import { useNavigate, useParams } from "react-router";
 import { Checkbox } from "antd";
 import { RouteButton } from "./RouteButton";
 import { request } from "./identity";
+import { RunEntry } from "./Research";
 import {
   Alert,
   Button,
@@ -266,7 +267,7 @@ export function Workspace({ onIdentityFailure }: Props) {
     </PageFrame>
   );
 }
-function Viewer({
+export function Viewer({
   src,
   onReady,
 }: {
@@ -638,7 +639,7 @@ function RecordDetailForId({
               <div>
                 尺寸：{data.width} × {data.height}
               </div>
-              <div>模型：尚未运行（v0.15 为候选版本）</div>
+              <div>模型候选：v0.15；具体运行状态见下方。</div>
               {data.created_at && (
                 <div>
                   创建时间：{new Date(data.created_at).toLocaleString()}
@@ -650,6 +651,9 @@ function RecordDetailForId({
                 </div>
               )}
             </div>
+            {id && (
+              <RunEntry recordId={id} onIdentityFailure={onIdentityFailure} />
+            )}
           </SurfaceCard>
         </div>
       ) : error ? (
