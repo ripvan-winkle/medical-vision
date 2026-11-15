@@ -158,3 +158,56 @@ it.each([
     await screen.findByText(new RegExp(expected.replace(/[（）]/g, "."))),
   ).toBeTruthy();
 });
+
+it("keeps the retry identifier across a remount after an unknown response", async () => {
+  let postCount = 0;
+  const fetchMock = vi.fn((_path: string, options?: RequestInit) => {
+    if (options?.method === "POST") {
+      postCount += 1;
+      return postCount === 1
+        ? Promise.reject(new Error("lost"))
+        : Promise.resolve(new Response(JSON.stringify({ id: "persist" })));
+    }
+    return Promise.resolve(
+      new Response(
+        JSON.stringify({
+          id: "persist",
+          record_id: "a",
+          status: "failed",
+          stages: [],
+          evidence: null,
+        }),
+      ),
+    );
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  const { fireEvent, waitFor } = await import("@testing-library/react");
+  const component = () => (
+    <MemoryRouter initialEntries={["/runs/persist"]}>
+      <Routes>
+        <Route
+          path="/runs/:id"
+          element={<RunResult onIdentityFailure={() => {}} />}
+        />
+      </Routes>
+    </MemoryRouter>
+  );
+  const first = render(component());
+  fireEvent.click(
+    await screen.findByRole("button", { name: "重试未完成阶段" }),
+  );
+  await screen.findByText("服务暂不可用，请重试。");
+  first.unmount();
+  render(component());
+  fireEvent.click(
+    await screen.findByRole("button", { name: "重试未完成阶段" }),
+  );
+  await waitFor(() => expect(postCount).toBe(2));
+  const calls = fetchMock.mock.calls.filter(
+    ([, options]) => options?.method === "POST",
+  );
+  expect(
+    (calls[0][1]?.headers as Record<string, string>)["Idempotency-Key"],
+  ).toBe((calls[1][1]?.headers as Record<string, string>)["Idempotency-Key"]);
+  sessionStorage.removeItem("vision-retry:persist");
+});

@@ -1,0 +1,135 @@
+[
+  {
+    "input": "sample-1",
+    "input_sha256": "b33dee926ed7fddce24ff8c215cf12c33da9e771687b0186d0fe23de14daf0d3",
+    "saved_sha256": "b33dee926ed7fddce24ff8c215cf12c33da9e771687b0186d0fe23de14daf0d3",
+    "model": "v0.15-five-label-cnn-v2",
+    "preprocessing": "grayscale-bilinear-224-div255-v1",
+    "stage_seconds": {
+      "prepare": 0.00337,
+      "cv": 0.690522,
+      "evidence": 0.005205,
+      "explanation": 0.002883,
+      "check": 0.002676
+    },
+    "start_wall_seconds": 0.7359,
+    "explanation_source": "test_transport",
+    "status": "succeeded",
+    "evidence_items": 5,
+    "missing_scores": 0
+  },
+  {
+    "input": "sample-2",
+    "input_sha256": "40932670ab3d863494fe3d8af4185f84e94da885c879344fcfa60d3addc3a9d8",
+    "saved_sha256": "40932670ab3d863494fe3d8af4185f84e94da885c879344fcfa60d3addc3a9d8",
+    "model": "v0.15-five-label-cnn-v2",
+    "preprocessing": "grayscale-bilinear-224-div255-v1",
+    "stage_seconds": {
+      "prepare": 0.002207,
+      "cv": 0.62185,
+      "evidence": 0.003211,
+      "explanation": 0.002874,
+      "check": 0.002147
+    },
+    "start_wall_seconds": 0.6547,
+    "explanation_source": "test_transport",
+    "status": "succeeded",
+    "evidence_items": 5,
+    "missing_scores": 0
+  },
+  {
+    "input": "sample-3",
+    "input_sha256": "fee4bb29c177aa9315b0a8cc39a8204d2a1fab10ee62cac8f86dcdb2fa2b4c5d",
+    "saved_sha256": "fee4bb29c177aa9315b0a8cc39a8204d2a1fab10ee62cac8f86dcdb2fa2b4c5d",
+    "model": "v0.15-five-label-cnn-v2",
+    "preprocessing": "grayscale-bilinear-224-div255-v1",
+    "stage_seconds": {
+      "prepare": 0.002325,
+      "cv": 0.620656,
+      "evidence": 0.002874,
+      "explanation": 0.002626,
+      "check": 0.002044
+    },
+    "start_wall_seconds": 0.6524,
+    "explanation_source": "test_transport",
+    "status": "succeeded",
+    "evidence_items": 5,
+    "missing_scores": 0
+  },
+  {
+    "input": "sample-4",
+    "input_sha256": "2592a89ed56fa2e3fc5896eb8ee4fa664426d6933e1e0e9f340213eee8a9abc9",
+    "saved_sha256": "2592a89ed56fa2e3fc5896eb8ee4fa664426d6933e1e0e9f340213eee8a9abc9",
+    "model": "v0.15-five-label-cnn-v2",
+    "preprocessing": "grayscale-bilinear-224-div255-v1",
+    "stage_seconds": {
+      "prepare": 0.002279,
+      "cv": 0.62353,
+      "evidence": 0.003296,
+      "explanation": 0.00294,
+      "check": 0.001807
+    },
+    "start_wall_seconds": 0.6585,
+    "explanation_source": "test_transport",
+    "status": "succeeded",
+    "evidence_items": 5,
+    "missing_scores": 0
+  },
+  {
+    "input": "sample-5",
+    "input_sha256": "2781da704e020157ffd590080fce49e695664c08777e84b747fff4adc54ff88d",
+    "saved_sha256": "2781da704e020157ffd590080fce49e695664c08777e84b747fff4adc54ff88d",
+    "model": "v0.15-five-label-cnn-v2",
+    "preprocessing": "grayscale-bilinear-224-div255-v1",
+    "stage_seconds": {
+      "prepare": 0.002264,
+      "cv": 0.622605,
+      "evidence": 0.003197,
+      "explanation": 0.00266,
+      "check": 0.002379
+    },
+    "start_wall_seconds": 0.6553,
+    "explanation_source": "test_transport",
+    "status": "succeeded",
+    "evidence_items": 5,
+    "missing_scores": 0
+  },
+  {
+    "input": "upload-png-from-2",
+    "input_sha256": "40932670ab3d863494fe3d8af4185f84e94da885c879344fcfa60d3addc3a9d8",
+    "saved_sha256": "40932670ab3d863494fe3d8af4185f84e94da885c879344fcfa60d3addc3a9d8",
+    "model": "v0.15-five-label-cnn-v2",
+    "preprocessing": "grayscale-bilinear-224-div255-v1",
+    "stage_seconds": {
+      "prepare": 0.002217,
+      "cv": 0.626468,
+      "evidence": 0.003001,
+      "explanation": 0.00291,
+      "check": 0.001875
+    },
+    "start_wall_seconds": 0.6594,
+    "explanation_source": "test_transport",
+    "status": "succeeded",
+    "evidence_items": 5,
+    "missing_scores": 0
+  },
+  {
+    "input": "upload-jpeg-from-3",
+    "input_sha256": "54247e42dbc440d81326eb79f2213948273412ec5c4e3c9406df5bb4ce8d4df1",
+    "saved_sha256": "84316afca743fef4643312bea508a22b13cc4e9981c32ec5336664ac24c5cb54",
+    "model": "v0.15-five-label-cnn-v2",
+    "preprocessing": "grayscale-bilinear-224-div255-v1",
+    "stage_seconds": {
+      "prepare": 0.002204,
+      "cv": 0.627952,
+      "evidence": 0.002051,
+      "explanation": 0.003822,
+      "check": 0.001922
+    },
+    "start_wall_seconds": 0.6594,
+    "explanation_source": "test_transport",
+    "status": "succeeded",
+    "evidence_items": 5,
+    "missing_scores": 0
+  }
+]

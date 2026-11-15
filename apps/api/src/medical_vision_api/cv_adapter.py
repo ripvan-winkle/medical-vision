@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -18,7 +19,11 @@ class CVUnavailable(Exception):
 
 
 def run_cv(row: dict[str, Any]) -> dict[str, Any]:
-    if row["source_kind"] != "sample" or row["input_sha256"] != SAMPLE_1_SHA:
+    # The caller loads these values from the owner's confirmed database record.
+    # Never accept a path or digest supplied by the HTTP request.
+    if row["source_kind"] not in ("sample", "upload") or not re.fullmatch(
+        r"[0-9a-f]{64}", row.get("saved_sha256", "")
+    ):
         raise CVUnavailable("input_not_approved")
     executable = os.environ.get("VISION_V03_CV_PYTHON", "")
     manifest = os.environ.get("VISION_V03_CV_MANIFEST", "")
@@ -39,6 +44,8 @@ def run_cv(row: dict[str, Any]) -> dict[str, Any]:
                 weights,
                 "--image",
                 str(private_file(row["storage_key"])),
+                "--image-sha256",
+                row["saved_sha256"],
             ],
             stdin=subprocess.DEVNULL,
             capture_output=True,

@@ -1,8 +1,9 @@
-"""Separate local CPU worker. CLI accepts only the pinned research candidate and sample 1."""
+"""Separate local CPU worker with pinned model and verified image bytes."""
 import argparse
 import hashlib
 import io
 import json
+import re
 from pathlib import Path
 
 import torch
@@ -67,7 +68,12 @@ def run_cv(manifest_path,weights_path,image_path,manifest_sha,weights_sha,image_
 
 def main():
     p=argparse.ArgumentParser();p.add_argument('--manifest',required=True,type=Path);p.add_argument('--weights',required=True,type=Path);p.add_argument('--image',required=True,type=Path)
-    a=p.parse_args();out=run_cv(a.manifest,a.weights,a.image,MANIFEST_SHA,WEIGHTS_SHA,SAMPLE_SHA);print(json.dumps(out,ensure_ascii=False))
+    # The application passes the server-side confirmed record's saved digest.
+    # Omission preserves the original sample-1-only direct probe behavior.
+    p.add_argument('--image-sha256',default=SAMPLE_SHA)
+    a=p.parse_args()
+    if not re.fullmatch(r'[0-9a-f]{64}',a.image_sha256):p.error('invalid image digest')
+    out=run_cv(a.manifest,a.weights,a.image,MANIFEST_SHA,WEIGHTS_SHA,a.image_sha256);print(json.dumps(out,ensure_ascii=False))
 
 
 if __name__=='__main__':main()

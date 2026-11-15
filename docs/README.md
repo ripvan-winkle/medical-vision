@@ -8,5 +8,7 @@
 - [v0.2 交付复盘](versions/v0.2-retrospective.md)
 - [v0.3 单图研究闭环](versions/v0.3-plan.md)
 - [v0.3 交付复盘](versions/v0.3-retrospective.md)
+- [v0.4 交付计划](versions/v0.4-plan.md)
+- [v0.4 交付复盘](versions/v0.4-retrospective.md)
 - [协作规范](standards/document-and-role-governance.md)
 - [v0.0 探针运行说明](operations/v00-history.md)

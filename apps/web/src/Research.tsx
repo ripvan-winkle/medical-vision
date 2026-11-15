@@ -81,19 +81,53 @@ function handle(
   else set("服务暂不可用，请重试。");
 }
 
+function savedRetryKey(id: string): string | null {
+  try {
+    return sessionStorage.getItem(`vision-retry:${id}`);
+  } catch {
+    return null;
+  }
+}
+
+function saveRetryKey(id: string, value: string | null) {
+  try {
+    if (value) sessionStorage.setItem(`vision-retry:${id}`, value);
+    else sessionStorage.removeItem(`vision-retry:${id}`);
+  } catch {
+    // In-memory reuse remains available if browser storage is disabled.
+  }
+}
+
 export function RunEntry({
+  recordId,
+  onIdentityFailure,
+}: Props & { recordId: string }) {
+  return (
+    <RunEntryForRecord
+      key={recordId}
+      recordId={recordId}
+      onIdentityFailure={onIdentityFailure}
+    />
+  );
+}
+function RunEntryForRecord({
   recordId,
   onIdentityFailure,
 }: Props & { recordId: string }) {
   const [id, setId] = useState<string | null>(null),
     [loading, setLoading] = useState(true),
     [busy, setBusy] = useState(false),
-    [error, setError] = useState("");
+    [error, setError] = useState(""),
+    [revision, setRevision] = useState(0);
   const life = useRef<AbortController | null>(null);
+  const starting = useRef(false);
   const nav = useNavigate();
   useEffect(() => {
     const c = new AbortController();
     life.current = c;
+    setLoading(true);
+    setId(null);
+    setError("");
     request<{ id: string | null }>(`/api/image-records/${recordId}/run`, {
       signal: c.signal,
     })
@@ -110,10 +144,11 @@ export function RunEntry({
       c.abort();
       life.current = null;
     };
-  }, [recordId, onIdentityFailure]);
+  }, [recordId, onIdentityFailure, revision]);
   async function start() {
     const signal = life.current?.signal;
-    if (!signal || signal.aborted || busy) return;
+    if (!signal || signal.aborted || starting.current) return;
+    starting.current = true;
     setBusy(true);
     setError("");
     try {
@@ -123,14 +158,23 @@ export function RunEntry({
       );
       if (!signal.aborted) nav(`/runs/${r.id}`);
     } catch (e) {
-      if (!signal.aborted) handle(e, onIdentityFailure, setError);
+      if (!signal.aborted) {
+        if (e instanceof Error && e.message === "401") onIdentityFailure("401");
+        else setError("启动结果未知，请先查询运行状态。");
+      }
     } finally {
+      starting.current = false;
       if (!signal.aborted) setBusy(false);
     }
   }
   return (
     <div className="research-entry">
       {error && <Alert type="error" showIcon title={error} />}
+      {error && (
+        <Button disabled={busy} onClick={() => setRevision((x) => x + 1)}>
+          重新查询运行状态
+        </Button>
+      )}
       <Typography.Paragraph>
         研究运行需手动启动；图片不会发送给解释服务，外部请求须经单独授权。
       </Typography.Paragraph>
@@ -138,7 +182,7 @@ export function RunEntry({
         <Typography.Text>查询运行状态…</Typography.Text>
       ) : id ? (
         <RouteButton to={`/runs/${id}`}>查看研究运行</RouteButton>
-      ) : (
+      ) : !error ? (
         <Button
           type="primary"
           disabled={busy || !!error}
@@ -147,7 +191,7 @@ export function RunEntry({
         >
           启动研究运行
         </Button>
-      )}
+      ) : null}
     </div>
   );
 }
@@ -164,23 +208,28 @@ function RunResultForId({
     [busy, setBusy] = useState(false),
     [revision, setRevision] = useState(0);
   const life = useRef<AbortController | null>(null);
-  const retryKey = useRef<string | null>(null);
+  const retryKey = useRef<string | null>(id ? savedRetryKey(id) : null);
+  const retrying = useRef(false);
+  const generation = useRef(0);
+  const evidenceNodes = useRef(new Map<string, HTMLDivElement>());
   useEffect(() => {
     const c = new AbortController();
     life.current = c;
     let timer: ReturnType<typeof setTimeout> | undefined;
     async function load() {
+      const current = generation.current;
       try {
         const value = await request<Run>(`/api/research-runs/${id}`, {
           signal: c.signal,
         });
-        if (c.signal.aborted) return;
+        if (c.signal.aborted || current !== generation.current) return;
         setRun(value);
         setError("");
         if (value.status === "queued" || value.status === "running")
           timer = setTimeout(() => void load(), 1000);
       } catch (e) {
-        if (!c.signal.aborted) handle(e, onIdentityFailure, setError);
+        if (!c.signal.aborted && current === generation.current)
+          handle(e, onIdentityFailure, setError);
       }
     }
     void load();
@@ -192,27 +241,62 @@ function RunResultForId({
   }, [id, onIdentityFailure, revision]);
   async function retry() {
     const signal = life.current?.signal;
-    if (!signal || signal.aborted || busy) return;
+    if (!signal || signal.aborted || retrying.current) return;
+    retrying.current = true;
+    generation.current += 1;
     setBusy(true);
     try {
       retryKey.current ??= crypto.randomUUID();
+      if (id) saveRetryKey(id, retryKey.current);
       await request(`/api/research-runs/${id}/retry`, {
         method: "POST",
         headers: { "Idempotency-Key": retryKey.current },
         signal,
       });
       retryKey.current = null;
+      if (id) saveRetryKey(id, null);
       if (!signal.aborted) setRevision((x) => x + 1);
     } catch (e) {
       if (!signal.aborted) handle(e, onIdentityFailure, setError);
     } finally {
+      retrying.current = false;
       if (!signal.aborted) setBusy(false);
     }
   }
   const explanationResult = run?.stages.find(
     (s) => s.name === "explanation",
   )?.result;
-  const explanation = explanationResult?.items as Explanation[] | undefined;
+  const explanation = Array.isArray(explanationResult?.items)
+    ? (explanationResult.items as Explanation[]).filter(
+        (x) => x && typeof x === "object",
+      )
+    : undefined;
+  const evidenceItems = run?.evidence?.items ?? [];
+  function canLocate(item: Explanation) {
+    if (
+      !item ||
+      typeof item.reference !== "string" ||
+      !/^E[1-5]$/.test(item.reference) ||
+      typeof item.label !== "string" ||
+      !item.label ||
+      !(
+        item.score === null ||
+        (typeof item.score === "number" && Number.isFinite(item.score))
+      )
+    )
+      return false;
+    const evidence = evidenceItems.filter(
+      (x) => x.reference === item.reference,
+    );
+    const references =
+      explanation?.filter((x) => x?.reference === item.reference) ?? [];
+    return (
+      evidence.length === 1 &&
+      references.length === 1 &&
+      evidence[0].label === item.label &&
+      evidence[0].score === item.score
+    );
+  }
   const sourceLabel =
     explanationResult?.source === "external"
       ? "外部解释"
@@ -236,7 +320,12 @@ function RunResultForId({
           )
         }
       />
-      {error && <Alert type="error" showIcon title={error} />}{" "}
+      {error && <Alert type="error" showIcon title={error} />}
+      {error && (
+        <Button disabled={busy} onClick={() => setRevision((x) => x + 1)}>
+          重新查询运行状态
+        </Button>
+      )}
       {!run && !error && (
         <Typography.Text role="status">加载中…</Typography.Text>
       )}
@@ -298,8 +387,18 @@ function RunResultForId({
                     模型：{run.evidence.model_version}；预处理：
                     {run.evidence.preprocessing_version}
                   </p>
-                  {run.evidence.items.map((item) => (
-                    <div className="research-evidence" key={item.reference}>
+                  {run.evidence.items.map((item, index) => (
+                    <div
+                      className="research-evidence"
+                      key={`${item.reference}-${index}`}
+                      tabIndex={-1}
+                      aria-label={`${item.label}的证据 ${item.reference}`}
+                      ref={(node) => {
+                        if (node)
+                          evidenceNodes.current.set(item.reference, node);
+                        else evidenceNodes.current.delete(item.reference);
+                      }}
+                    >
                       <strong>{item.label}</strong>{" "}
                       <span>
                         {item.reference} ·{" "}
@@ -319,6 +418,11 @@ function RunResultForId({
             title="逐项解释"
             description="引用须对应本次证据；外部请求需单独授权。"
           >
+            <Alert
+              type="warning"
+              showIcon
+              title="机器文字仅基于结构化分数生成，未经人工核实；可能将分数写成已观察的影像迹象，或提及没有依据的部位。工程核对通过不代表正文已验证。"
+            />
             {explanation ? (
               <>
                 <p>
@@ -327,12 +431,27 @@ function RunResultForId({
                   {String(explanationResult?.model || "未记录")}；提示词版本：
                   {String(explanationResult?.prompt_version || "未记录")}
                 </p>
-                {explanation.map((x) => (
-                  <p key={x.reference}>
+                {explanation.map((x, index) => (
+                  <p key={`${x.reference}-${index}`}>
                     <strong>
                       {x.label}（{x.reference}）
                     </strong>
                     ：{x.text}
+                    {canLocate(x) ? (
+                      <Button
+                        aria-label={`定位${x.label}的证据（${x.reference}）`}
+                        onClick={() =>
+                          evidenceNodes.current.get(x.reference)?.focus()
+                        }
+                      >
+                        定位证据
+                      </Button>
+                    ) : (
+                      <Typography.Text type="secondary">
+                        {" "}
+                        引用无法定位
+                      </Typography.Text>
+                    )}
                   </p>
                 ))}
               </>

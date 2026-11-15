@@ -31,6 +31,11 @@ class SyntheticCVTest(unittest.TestCase):
             with patch('torch.load',side_effect=AssertionError('must not load')):
                 with self.assertRaises(ValueError):run_cv(manifest,weights,image,'0'*64,digest(weights),digest(image))
                 with self.assertRaises(ValueError):run_cv(manifest,weights,image,digest(manifest),digest(weights),'0'*64)
+                # Even after the application prepared the input, a changed file
+                # must not be accepted under the record's original digest.
+                original_sha = digest(image)
+                Image.new('RGB',(32,24),'red').save(image)
+                with self.assertRaises(ValueError):run_cv(manifest,weights,image,digest(manifest),digest(weights),original_sha)
             data['labels']=list(reversed(ENGLISH_LABELS));manifest.write_text(json.dumps(data))
             with self.assertRaises(ValueError):run_cv(manifest,weights,image,digest(manifest),digest(weights),digest(image))
 
