@@ -594,6 +594,8 @@ export function Records({ onIdentityFailure }: Props) {
                 },
                 {
                   title: "操作",
+                  fixed: "end",
+                  width: 88,
                   render: (_, record) => (
                     <RouteButton to={`/records/${record.id}`}>查看</RouteButton>
                   ),

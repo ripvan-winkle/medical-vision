@@ -6,6 +6,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { Link, MemoryRouter, Route, Routes } from "react-router";
 import { Confirm, RecordDetail, Records } from "./Images";
@@ -241,4 +242,81 @@ it("ignores records responses after the account shell is replaced", async () => 
     ),
   );
   await waitFor(() => expect(screen.queryByText("旧账号来源")).toBeNull());
+});
+
+it("renders a fixed end action column with the correct link for each record", async () => {
+  vi.stubGlobal("matchMedia", (media: string) => ({
+    media,
+    matches: false,
+    addListener() {},
+    removeListener() {},
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            items: [
+              {
+                id: "record-a",
+                source_label: "来源甲",
+                source_kind: "upload",
+                run_status: "succeeded",
+                latest_revision: {
+                  id: "v1",
+                  number: 1,
+                  saved_at: "2026-01-01T00:00:00Z",
+                },
+                updated_at: "2026-01-01T00:00:00Z",
+              },
+              {
+                id: "record-b",
+                source_label: "来源乙",
+                source_kind: "upload",
+                run_status: null,
+                latest_revision: null,
+                updated_at: "2026-01-01T00:00:00Z",
+              },
+            ],
+            next_cursor: null,
+          }),
+        ),
+      ),
+    ),
+  );
+  const { container } = render(
+    <MemoryRouter>
+      <Records onIdentityFailure={() => {}} />
+    </MemoryRouter>,
+  );
+  const header = await screen.findByRole("columnheader", { name: "操作" });
+  expect(header.classList.contains("ant-table-cell-fix-end")).toBe(true);
+  const rows = screen.getAllByRole("row");
+  for (const [source, target] of [
+    ["来源甲", "/records/record-a"],
+    ["来源乙", "/records/record-b"],
+  ]) {
+    const row = rows.find((candidate) => within(candidate).queryByText(source));
+    expect(row).toBeTruthy();
+    const link = within(row!).getByRole("link", { name: "查看" });
+    expect(link.getAttribute("href")).toBe(target);
+    expect(
+      link.closest("td")?.classList.contains("ant-table-cell-fix-end"),
+    ).toBe(true);
+  }
+  const colgroup = container.querySelector("table colgroup");
+  expect(colgroup?.lastElementChild?.getAttribute("style")).toContain(
+    "width: 88px",
+  );
 });
