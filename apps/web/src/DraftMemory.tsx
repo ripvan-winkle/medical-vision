@@ -59,6 +59,15 @@ const SAVE_PREFIX = "vision-save-pending:";
 const CHECK_PREFIX = "vision-check-pending:";
 export type FrozenSave = {
   key: string;
+  proof?: {
+    instance: symbol;
+    generation: number;
+    operation: number;
+    sourceGeneration: number;
+    owner: string;
+    epoch: number;
+    snapshot: string;
+  };
   body: {
     base_revision_id: string | null;
     source_digest: string;

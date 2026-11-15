@@ -40,6 +40,12 @@ type Props = {
   draftBusy: boolean;
   sourceVerified: boolean;
   onHistorySaved: (content: DraftContent) => void;
+  captureSaveProof: () => FrozenSave["proof"];
+  onConfirmedSave: (
+    frozen: FrozenSave,
+    revision: Revision,
+    sourceDigest: string,
+  ) => void;
 };
 
 export type FormalSaveHandle = {
@@ -59,6 +65,8 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
       draftBusy,
       sourceVerified,
       onHistorySaved,
+      captureSaveProof,
+      onConfirmedSave,
     },
     ref,
   ) {
@@ -81,6 +89,8 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
     const historyIntent = useRef<string | null>(null);
     const historyCallback = useRef(onHistorySaved);
     historyCallback.current = onHistorySaved;
+    const confirmedCallback = useRef(onConfirmedSave);
+    confirmedCallback.current = onConfirmedSave;
     const root = `/api/research-runs/${runId}`;
 
     async function request(
@@ -186,7 +196,22 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
       setState("ready");
       setQueried(false);
       try {
-        await refresh(signal);
+        const refreshed = await refresh(signal);
+        if (
+          !signal.aborted &&
+          frozen &&
+          frozen.key === key &&
+          frozen.proof &&
+          receipt.outcome === "created" &&
+          receipt.revision &&
+          refreshed?.latest?.id === receipt.revision.id &&
+          refreshed.source_digest === frozen.body.source_digest
+        )
+          confirmedCallback.current(
+            frozen,
+            receipt.revision,
+            refreshed.source_digest,
+          );
         if (
           !signal.aborted &&
           historyIntent.current === key &&
@@ -298,6 +323,7 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
         }
         frozen = {
           key: crypto.randomUUID(),
+          proof: captureSaveProof(),
           body: {
             base_revision_id: current.current.formalBase,
             source_digest: head.source_digest,

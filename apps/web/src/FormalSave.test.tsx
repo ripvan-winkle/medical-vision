@@ -244,12 +244,18 @@ it("queries an unknown save before replaying the same frozen payload", async () 
 
 it("after reload can query the original key without retaining or replaying plaintext", async () => {
   let posts = 0;
+  let head: unknown = { latest: null, content: null, source_digest: source };
   const fetchMock = vi.fn((path: string, options?: RequestInit) => {
     if (options?.method === "POST") {
       posts++;
       return Promise.reject(new Error("lost"));
     }
-    if (path.includes("/revision-operations/"))
+    if (path.includes("/revision-operations/")) {
+      head = {
+        latest: { id: "v1", number: 1, saved_at: "now" },
+        content: blank(),
+        source_digest: source,
+      };
       return response({
         lookup: "resolved",
         http_status: 201,
@@ -259,8 +265,8 @@ it("after reload can query the original key without retaining or replaying plain
           initial_check: { status: "queued" },
         },
       });
-    if (path.endsWith("/revision-head"))
-      return response({ latest: null, content: null, source_digest: source });
+    }
+    if (path.endsWith("/revision-head")) return response(head);
     if (path.endsWith("/draft")) return response({ base: source, draft: null });
     return response({
       stages: [{ name: "explanation", result: { items: originals } }],
@@ -283,6 +289,11 @@ it("after reload can query the original key without retaining or replaying plain
     await screen.findByRole("button", { name: "查询原保存结果" }),
   );
   await screen.findByText(/人工 v1 已保存/);
+  await screen.findByText(/当前草稿基于较早版本/);
+  expect(
+    (screen.getByRole("button", { name: "保存版本" }) as HTMLButtonElement)
+      .disabled,
+  ).toBe(true);
   expect(posts).toBe(1);
   expect(screen.queryByRole("button", { name: "用原操作重发" })).toBeNull();
 });
@@ -511,7 +522,7 @@ it.each(["换账号", "换运行"])(
   },
 );
 
-it("reaches and saves a review through the authenticated Run page", async () => {
+it("saves v1 then v2 directly through the authenticated Run page", async () => {
   const evidence = originals.map(({ reference, label, score }) => ({
     reference,
     label,
@@ -536,16 +547,26 @@ it("reaches and saves a review through the authenticated Run page", async () => 
       { name: "check", status: "succeeded", result: { issues: [] } },
     ],
   };
+  let head: unknown = { latest: null, content: null, source_digest: source };
+  let sequence = 0;
   const fetchMock = vi.fn((path: string, options?: RequestInit) => {
-    if (options?.method === "POST" && path.endsWith("/revisions"))
+    if (options?.method === "POST" && path.endsWith("/revisions")) {
+      const body = JSON.parse(String(options.body));
+      const revision = {
+        id: `v${++sequence}`,
+        number: sequence,
+        saved_at: "now",
+      };
+      head = {
+        latest: revision,
+        content: { items: body.items, note: body.note },
+        source_digest: source,
+      };
       return response(
-        {
-          outcome: "created",
-          revision: { id: "v1", number: 1, saved_at: "now" },
-          initial_check: { status: "queued" },
-        },
+        { outcome: "created", revision, initial_check: { status: "queued" } },
         201,
       );
+    }
     if (path === "/api/auth/me")
       return response({
         id: "owner-a",
@@ -553,8 +574,7 @@ it("reaches and saves a review through the authenticated Run page", async () => 
         role: "user",
         expires_at: "2099-01-01T00:00:00Z",
       });
-    if (path.endsWith("/revision-head"))
-      return response({ latest: null, content: null, source_digest: source });
+    if (path.endsWith("/revision-head")) return response(head);
     if (path.endsWith("/draft")) return response({ base: source, draft: null });
     if (path.endsWith("/research-runs/run-a")) return response(run);
     return response({}, 404);
@@ -582,6 +602,29 @@ it("reaches and saves a review through the authenticated Run page", async () => 
       path.endsWith("/revisions") && options?.method === "POST",
   );
   expect(JSON.parse(String(saved?.[1]?.body)).items.E1.text).toBe("人工解释");
+  await waitFor(() =>
+    expect(
+      (screen.getByRole("button", { name: "保存版本" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(false),
+  );
+  expect(screen.queryByText(/当前草稿基于较早版本/)).toBeNull();
+  fireEvent.change(screen.getByLabelText("肺不张的人工解释"), {
+    target: { value: "第二次输入" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "保存版本" }));
+  await screen.findByText(/人工 v2 已保存/);
+  const saves = fetchMock.mock.calls.filter(
+    ([path, options]) =>
+      path.endsWith("/revisions") && options?.method === "POST",
+  );
+  expect(saves).toHaveLength(2);
+  expect(JSON.parse(String(saves[1][1]?.body)).base_revision_id).toBe("v1");
+  expect(
+    fetchMock.mock.calls.some(
+      ([path, options]) => path.endsWith("/draft") && options?.method === "PUT",
+    ),
+  ).toBe(false);
 });
 
 it.each(["原稿不一致", "摘要不一致"])(
@@ -812,4 +855,202 @@ it("does not send a save if freezing the operation fails", async () => {
   } finally {
     spy.mockRestore();
   }
+});
+
+it.each([
+  "edit then revert",
+  "newer head",
+  "head unavailable",
+  "source changed",
+])(
+  "does not advance the local base when %s follows the send",
+  async (scenario) => {
+    const pending = deferred<Response>();
+    let phase = "initial";
+    const head1 = {
+      latest: { id: "v1", number: 1, saved_at: "now" },
+      content: blank(),
+      source_digest: source,
+    };
+    const fetchMock = vi.fn((path: string, options?: RequestInit) => {
+      if (path.endsWith("/revisions") && options?.method === "POST")
+        return pending.promise;
+      if (path.endsWith("/revision-head")) {
+        if (phase === "initial")
+          return response({
+            latest: null,
+            content: null,
+            source_digest: source,
+          });
+        if (scenario === "head unavailable") return response({}, 503);
+        if (scenario === "source changed")
+          return response({ ...head1, source_digest: "b".repeat(64) });
+        if (scenario === "newer head")
+          return response({
+            ...head1,
+            latest: { id: "v2", number: 2, saved_at: "later" },
+          });
+        return response(head1);
+      }
+      if (path.endsWith("/draft"))
+        return response({ base: source, draft: null });
+      return response({
+        stages: [{ name: "explanation", result: { items: originals } }],
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    mount();
+    const input = await screen.findByLabelText("肺不张的人工解释");
+    fireEvent.change(input, { target: { value: "原输入" } });
+    await waitFor(() =>
+      expect(
+        (screen.getByRole("button", { name: "保存版本" }) as HTMLButtonElement)
+          .disabled,
+      ).toBe(false),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "保存版本" }));
+    if (scenario === "edit then revert") {
+      fireEvent.change(input, { target: { value: "后续输入" } });
+      fireEvent.change(input, { target: { value: "原输入" } });
+    }
+    phase = "after";
+    pending.resolve(
+      new Response(
+        JSON.stringify({
+          outcome: "created",
+          revision: head1.latest,
+          initial_check: { status: "queued" },
+        }),
+        { status: 201 },
+      ),
+    );
+    if (scenario === "head unavailable")
+      await screen.findByText(/正式版本服务暂不可用/);
+    else await screen.findByText(/当前草稿基于较早版本/);
+    expect((input as HTMLTextAreaElement).value).toBe("原输入");
+    expect(
+      (screen.getByRole("button", { name: "保存版本" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+  },
+);
+
+it("keeps a synchronized draft revision and migrates its base only on explicit sync", async () => {
+  const savedDraft = blank();
+  savedDraft.items.E1.text = "同步内容";
+  let head: unknown = { latest: null, content: null, source_digest: source };
+  const fetchMock = vi.fn((path: string, options?: RequestInit) => {
+    if (path.endsWith("/revisions") && options?.method === "POST") {
+      const body = JSON.parse(String(options.body));
+      const revision = { id: "v1", number: 1, saved_at: "now" };
+      head = {
+        latest: revision,
+        content: { items: body.items, note: body.note },
+        source_digest: source,
+      };
+      return response({ outcome: "created", revision }, 201);
+    }
+    if (path.endsWith("/draft") && options?.method === "PUT")
+      return response({ outcome: "applied", revision: 8 });
+    if (path.endsWith("/revision-head")) return response(head);
+    if (path.endsWith("/draft"))
+      return response({
+        base: source,
+        draft: {
+          base_token: source,
+          base_revision_id: null,
+          revision: 7,
+          content: savedDraft,
+        },
+      });
+    return response({
+      stages: [{ name: "explanation", result: { items: originals } }],
+    });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  mount();
+  expect(
+    ((await screen.findByLabelText("肺不张的人工解释")) as HTMLTextAreaElement)
+      .value,
+  ).toBe("同步内容");
+  await waitFor(() =>
+    expect(
+      (screen.getByRole("button", { name: "保存版本" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(false),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "保存版本" }));
+  await screen.findByText(/人工 v1 已保存/);
+  await waitFor(() =>
+    expect(
+      (screen.getByRole("button", { name: "保存版本" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(false),
+  );
+  expect(
+    fetchMock.mock.calls.filter(
+      ([path, options]) => path.endsWith("/draft") && options?.method === "PUT",
+    ),
+  ).toHaveLength(0);
+  fireEvent.change(screen.getByLabelText("肺不张的人工解释"), {
+    target: { value: "随后修改" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "同步草稿" }));
+  await waitFor(() =>
+    expect(
+      fetchMock.mock.calls.filter(
+        ([path, options]) =>
+          path.endsWith("/draft") && options?.method === "PUT",
+      ),
+    ).toHaveLength(1),
+  );
+  const call = fetchMock.mock.calls.find(
+    ([path, options]) => path.endsWith("/draft") && options?.method === "PUT",
+  )!;
+  const body = JSON.parse(String(call[1]?.body));
+  expect(body.expected_revision).toBe(7);
+  expect(body.base_revision_id).toBe("v1");
+  expect(body.adopt_revision).toBe(true);
+});
+
+it("does not advance when an intervening draft sync completes before the save receipt", async () => {
+  const pending = deferred<Response>();
+  let head: unknown = { latest: null, content: null, source_digest: source };
+  const fetchMock = vi.fn((path: string, options?: RequestInit) => {
+    if (path.endsWith("/revisions") && options?.method === "POST")
+      return pending.promise;
+    if (path.endsWith("/draft") && options?.method === "PUT")
+      return response({ outcome: "applied", revision: 5 });
+    if (path.endsWith("/draft")) return response({ base: source, draft: null });
+    if (path.endsWith("/revision-head")) return response(head);
+    return response({
+      stages: [{ name: "explanation", result: { items: originals } }],
+    });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  mount();
+  fireEvent.change(await screen.findByLabelText("肺不张的人工解释"), {
+    target: { value: "输入" },
+  });
+  await waitFor(() =>
+    expect(
+      (screen.getByRole("button", { name: "保存版本" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(false),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "同步草稿" }));
+  fireEvent.click(screen.getByRole("button", { name: "保存版本" }));
+  await screen.findByText("草稿已同步。");
+  const revision = { id: "v1", number: 1, saved_at: "now" };
+  head = { latest: revision, content: blank(), source_digest: source };
+  pending.resolve(
+    new Response(JSON.stringify({ outcome: "created", revision }), {
+      status: 201,
+    }),
+  );
+  await screen.findByText(/当前草稿基于较早版本/);
+  expect(
+    (screen.getByRole("button", { name: "保存版本" }) as HTMLButtonElement)
+      .disabled,
+  ).toBe(true);
 });

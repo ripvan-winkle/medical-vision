@@ -82,7 +82,22 @@ function DraftReview({
   const saveRef = useRef<FormalSaveHandle>(null);
   const historyDialogRef = useRef<HTMLDivElement>(null);
   const generation = useRef(0);
+  const saveOperation = useRef(0);
+  const sourceGeneration = useRef({
+    value: JSON.stringify(originals),
+    number: 0,
+  });
+  const sourceValue = JSON.stringify(originals);
+  if (sourceGeneration.current.value !== sourceValue) {
+    sourceGeneration.current = {
+      value: sourceValue,
+      number: sourceGeneration.current.number + 1,
+    };
+  }
+  const saveInstance = useRef(Symbol("draft-review"));
   const historySaveGeneration = useRef<number | null>(null);
+  const historySaveOperation = useRef<number | null>(null);
+  const historySourceGeneration = useRef<number | null>(null);
   const navigate = useNavigate();
   const life = useRef<AbortController | null>(null);
   const busy = useRef(false);
@@ -423,6 +438,8 @@ function DraftReview({
     if (
       !active ||
       historySaveGeneration.current !== generation.current ||
+      historySaveOperation.current !== saveOperation.current ||
+      historySourceGeneration.current !== sourceGeneration.current.number ||
       !current ||
       current.owner !== owner ||
       !same(current.content, content) ||
@@ -440,6 +457,71 @@ function DraftReview({
     });
     setHistoryPrompt(false);
     navigate(`/runs/${runId}/history`);
+  }
+  function captureSaveProof() {
+    saveOperation.current++;
+    const current = entryRef.current;
+    if (
+      !active ||
+      !owner ||
+      !current ||
+      current.owner !== owner ||
+      !originalsCurrent ||
+      latest?.base !== current.base ||
+      busy.current ||
+      current.pending ||
+      readMarker(runId)
+    )
+      return undefined;
+    return {
+      instance: saveInstance.current,
+      generation: generation.current,
+      operation: saveOperation.current,
+      sourceGeneration: sourceGeneration.current.number,
+      owner,
+      epoch,
+      snapshot: JSON.stringify(current),
+    };
+  }
+  function confirmedSave(
+    frozen: import("./DraftMemory").FrozenSave,
+    revision: { id: string },
+    sourceDigest: string,
+  ) {
+    const current = entryRef.current,
+      proof = frozen.proof;
+    if (
+      !proof ||
+      !current ||
+      !active ||
+      !owner ||
+      proof.instance !== saveInstance.current ||
+      proof.owner !== owner ||
+      proof.epoch !== epoch ||
+      current.owner !== owner ||
+      proof.generation !== generation.current ||
+      proof.operation !== saveOperation.current ||
+      proof.sourceGeneration !== sourceGeneration.current.number ||
+      proof.snapshot !== JSON.stringify(current) ||
+      !originalsCurrent ||
+      latest?.base !== current.base ||
+      current.base !== sourceDigest ||
+      frozen.body.source_digest !== sourceDigest ||
+      frozen.body.base_revision_id !== current.formalBase ||
+      busy.current ||
+      current.pending ||
+      readMarker(runId) ||
+      readSaveMarker(runId)
+    )
+      return;
+    setCurrent({
+      ...current,
+      formalBase: revision.id,
+      adoptRevision:
+        current.adoptRevision ||
+        (current.revision > 0 &&
+          (current.persistedFormalBase ?? null) !== revision.id),
+    });
   }
   async function discardForHistory() {
     const current = entryRef.current,
@@ -631,6 +713,8 @@ function DraftReview({
             draftBusy={busy.current}
             sourceVerified={originalsCurrent && latest?.base === entry.base}
             onHistorySaved={historySaved}
+            captureSaveProof={captureSaveProof}
+            onConfirmedSave={confirmedSave}
           />
           <Button id="history-open" onClick={openHistory}>
             查看正式版本历史
@@ -655,7 +739,10 @@ function DraftReview({
                 }
                 onClick={() => {
                   historySaveGeneration.current = generation.current;
+                  historySourceGeneration.current =
+                    sourceGeneration.current.number;
                   saveRef.current?.saveForHistory();
+                  historySaveOperation.current = saveOperation.current;
                 }}
               >
                 保存后查看历史
@@ -671,6 +758,8 @@ function DraftReview({
                 onClick={() => {
                   saveRef.current?.cancelHistory();
                   historySaveGeneration.current = null;
+                  historySaveOperation.current = null;
+                  historySourceGeneration.current = null;
                   setHistoryPrompt(false);
                   document.getElementById("history-open")?.focus();
                 }}
