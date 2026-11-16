@@ -154,3 +154,18 @@ node docs/acceptance/v0.8-b/proxy.mjs
 - 丢回执和阶段失败都要保留故障前后的证据。原操作键配合同一次创建的 201 回执能区分找回既有 v1 与误建新版本。重启后的 Run 标识和 Evidence 用于核对数据库恢复结果。
 - 下载授权 200 只证明后端允许当前选择。两次真实下载、文件散列和各自后端快照才能验证用户带走的是所选 Check。浏览器拦截时保留现场并交由用户处理该测试站点设置。
 - 将合成故障放在独立数据库和代理，首批 PDF 与浏览器现场仍可复查。真实鉴权、打印失败和模型资源门各留独立证据，延期的断网专项和已移除的工作台 Enter 不计本批阻断。
+
+## v0.8 当前候选：真实本机 CV 七格与外发阻断（2026-11-16）
+
+Owner 暂停全部键盘专项；本批不做键盘、真机或断网专项。依据 EXP-002/004/006/007/008，在独立库及私有文件根执行真实本机 CV；解释服务外发尚未获平台审批，**不代表 G2 完成**。执行开始时 HEAD `9a51af6` 加既有 C 回修三文件，Lead 随后将同一修复提交为 `9d4a433187fc3a436588d1a597e4aead8cf00b73`；检查时 apps 工作区相对该 HEAD 无差异。新构建 JS `index-BZeBN0th.js` SHA-256 `7b20d863b4027a0bd70ede76b86de99de057a9c66ed7dcc6dc6d8d9c2d42c01e`；CSS `index-4mdcQX-A.css` `26e2ce8969409e39eb0fda9aaaab6de4ba5c43c6f051072e71043be1bc72dcbb`。
+
+- 本次新建 `medicalvision-v08-real-pg` / `medicalvision-v08-real-data`，独立 PostgreSQL `127.0.0.1:15455`、API `18255`、本机隔离 Web/代理 `15155`、私有根 `storage/local/v08-real/images`，新建专用账号，源库迁移版本 1–6。代理将独立 `.localhost` 来源映射为 API 本地可信来源，仅为测试装配。未使用 A/B/C/D 库或端口。
+- 五张获准私有样例、清单和 v0.15 CV manifest/权重散列重新匹配 A 及样例登记。样例 1–4 的本地来源链与人工去标识初查、样例 5 官方归档来源及限制仍见 v0.2 登记；人工初查不保证绝对去标识。按 v0.4 方法从样例 2 派生 PNG、样例 3 派生 JPEG；不提交图像或凭据。
+- 通过专用账号及真实 API 对五样例和两个派生上传分别暂存、确认、启动一次 Run；七格 `prepare`、真实本机 `cv`、`evidence` 均成功，`is_synthetic=false`，模型 `v0.15-five-label-cnn-v2`、预处理 `grayscale-bilinear-224-div255-v1`。每格核对输入散列、私有保存图片字节散列、Evidence 绑定及五项原始数值；本次 35 项均有值，无 null。样例 2 和派生 PNG 原值相同，JPEG 归一化后保存散列与输入不同，详见私有证据。默认未注入外部解释服务，七格解释均为 `failed/explanation_unavailable`，Check 为 queued；没有把它们记成五阶段成功。
+- 停止并重启本包 API 和 PostgreSQL 后，专用账号逐条读回七个相同 Run：Evidence、五项原值、状态及阶段与重启前一致。Ego Lite 独立空间 49 使用常规点击从记录列表进入样例 1 记录及其运行，看到真实模型、E1–E5 原始证据、解释不可用和已完成证据保留的提示；不把页面失败误记为真实解释通过。
+- 本地 MockTransport 使用当前 `explainer.py` 逐格拦截七份实际 Evidence 的组包，逐项匹配 `reference`、`label`、`score`，用户消息无其他业务字段；另核对固定系统提示、`qwen3.8-flash`、关闭思考、JSON、512 tokens 和非流式参数。此为本地拦截，外部调用数 **0**；HTTP 真实服务另含认证及通常网络元数据。
+- 为样例 1 准备了绑定 Run 与 Evidence 指纹的单次外部调用脚本和不可重复预留标记。平台自动审批拒绝了向百炼 Qwen 发送医学影像衍生标签和研究分数的动作，理由为未认定当前可信用户指令明确授权该载荷与目的地；未执行调用、未生成 attempt 标记、未绕过审批。需获得适用的明确授权并通过平台审批，才能继续首格；首格真实正文、引用和工程 Check 通过后才可逐一考虑余六格，每格至多一次、失败算一次。真实回包与语义正确性当前均未知。
+
+本地忽略证据：`storage/local/v08-real/evidence/local-cv.json` SHA-256 `67f7f734f649b7ab7e2570c2a3f2a14ce37d8ea9db068678785fa17e3ccca022`；`intercept.json` `be2999243ce2760f8d1be909a9ee98fd615b89d8170eee2d8f830ff2a5fae7b6`；`readback.json` `3b63bc020efbab906a6e72076a25dbdaf3b3b9a3b184657a8c127c4852b7d275`；`sample-1-browser.txt` `cc4e4e3c0aa84650b07bf3d343ea35e1d80894cf51672fce8a3d4923c8ea5477`。前者含原始分数和本机 ID，不应公开。专用库、API、代理和 Ego 空间 49 保留供 Lead 复核；未停止或修改既有环境，未提交、推送或发布。
+
+Lead 独立复核四份文件的散列、七条唯一 Run、模型输出为非合成、35 个原值、阶段状态、重启前后绑定以及本地组包零外发标记。七格 CV 与 Evidence 可签收，百炼真回包及后续工程 Check 仍为空缺。应用打印异常的反馈和重试已由 C 当前候选补验。 [C 当前候选补验](../v0.8-c/REPORT.md#lead-当前候选安全与打印补验)
