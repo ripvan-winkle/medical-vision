@@ -59,6 +59,12 @@
   .report-print-content .surface-card > div {
     padding: 1mm 0 !important;
   }
+  .report-print-content > .surface-card:last-child {
+    margin-bottom: 0;
+  }
+  .report-print-content > .surface-card:last-child > div > p:last-child {
+    margin-bottom: 0;
+  }
   .report-print-content p {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
