@@ -183,8 +183,29 @@ Lead/Owner 随后要求本批仅做无外发最小回修：
 
 私有证据：`external-sample-1.json` SHA-256 `7741941450c46a0c5290ea74ad2948fed4e19e727e05957e0f1db90ebda8c6b5`；`readback-after-first.json` `d1230289b93fa55b98083c4a3c1c9e14e797104a16fb8441eab4a37ac6c8c804`；`sample-1-external-browser.txt` `5583821e424b86052bd731a1493f12fb38938585f3df04e4a4273f5089a8a42c`；`replay-first.json` `c78f2f89b53ca1165b181e0f88d044dcc2443b2f0299527eb15bd05fe80c4eac`；`replay-recovery.json` `a28a5dd54243ddeabf8057a81578c1552735aafaae0d9cf468308fcb8310ca7c`。真实正文及原始分数留 Git 忽略目录。回修后真实服务是否能稳定遵循严格格式、产品解释的可用性及余六格仍待后续明确安排；本批未再调用 Qwen、未做键盘专项、未提交或推送。
 
-### Lead 独立复核
+### v4 七格真实解释复验
+
+Owner 明确额外授权修复版样例 1 一次，成功后按原授权执行其他六格，发送字段和目的地不变；适用平台审批分别通过首格与其余六格。候选 HEAD `f4c5a8d57984b4d5ed751fec5c1951e675819eb9`，apps 无工作区差异；API 使用该候选重启，独立 Web 使用 `index-CkgROzOo.js` SHA-256 `86fa534762326f14bca55a43c93bf6faa59397be3bb95389ab51c03177372404` 和 `index-4mdcQX-A.css` `26e2ce8969409e39eb0fda9aaaab6de4ba5c43c6f051072e71043be1bc72dcbb`，15155 代理仍仅为本机测试来源映射。
+
+- 保留旧首格和其风险正文；新建样例 1 的独立输入、记录、Run `5290781f-76ab-4a80-b07e-f8412d8daf25`，重新运行真实 CV，其输入/保存散列与五项原值均与旧首格一致。其余六格使用原本已由真实 CV 生成的各自 Run 与 Evidence。所有本地 Evidence 经当前 v4 adapter 的 MockTransport 拦截，核对仅发送各自五项 `reference/label/score`、固定系统提示、关闭思考、JSON、非流式及 512 tokens；没有在该拦截步骤外发。
+- 首格绑定新 Run 及 Evidence 指纹、独立一次性许可并实际请求一次。五阶段成功，真实来源 `external`、provider `aliyun-bailian-beijing`、模型 `qwen3.8-flash`、提示词 `v03-evidence-explanation-v4`；E1–E5 顺序、标签与未改原值相等，五条正文均为有值固定研究句，工程 Check 无已定义冲突，真实 API 读回与保存回包相等。通过上述首格门禁后，其余样例 2–5、样例 2 派生 PNG 和样例 3 派生 JPEG 串行各一次；每格使用各自 Run/Evidence 的许可和不可重复标记，无失败、超时或重试。七格本次各一次，共 7 次；加上先前保留的 v3 风险首格，累计 8 次。服务商 token/费用明细本批未取得，不据此估算。
+- 再次停止并重启本专用 API 与 PostgreSQL 后，通过实际 API 逐格核对：七格均为五阶段成功，provider/model/提示词正确，五项引用、标签、原值和对应固定研究正文完全相等，Check issues 为空，读回与各自请求后的持久化结果一致；旧 v3 首格读回也与旧证据相等，未被覆盖。所有 35 个分数在本矩阵有值，缺失句式由上节本地测试覆盖，不能说真实矩阵覆盖了 null。
+- Ego 空间 49 在此构建展示记录列表后，普通点击新样例 1 的记录入口两次未完成导航，保留为本次交互未通过证据，不推定产品原因，未继续重复。改用直接 URL 打开样例 1 新 Run 和 JPEG Run：两页实际加载上述 v4 前端 JS，均显示 5 条固定研究句、外部解释来源及工程核对；样例 1 还观察到 E1–E5。该抽查是直接导航读回，**不能记为常规点按链通过**。没有执行键盘专项。
+
+私有证据（不含密钥，实际结果文件包含分数与本机 ID，不公开）：`sample-1-v4-cv.json` SHA-256 `0a908fb96707728fdca4a4531d3bb992ab6988c7cb6422492bf701c011d0447a`；`intercept-v4.json` `0b6f5b3d6b14bac83ae094ae311dbc8b30d35ffda751d8bb310ce9631598fb67`；`external-v4-sample-1-v4.json` `8756fd98c0da1b3f3d47fc1be4daa3aba1f0c717d67160a7d02493d68d4af9c9`；`gate-v4.json` `2947633ce976084c542d4b29271ab1073db0e76b86ed5806658b6c0ca21afa0f`；`matrix-v4-verified.json` `1cc675c79f7ceb9233e0df63eb5c1881ec5cebd81964e7322c0b15c4ea1b95ae`；`v4-sample1-browser.txt` `ceec56d4a33f525dfa3156a879db112f33c5e1f4117feeca93ab99d077a1013d`；`v4-jpeg-browser.txt` `d9e67f3578191aed83d9188e812c953d024911f30625d854854af80fb29c5b46`。`external-v4-once.py` SHA-256 `f6df762b5352640a91e8aca2aeec9993d6f20cf0b2a61f07dba1524aea10d044`；`verify-v4-matrix.py` `b06024d246b497d24cb0202330474276fb5bd7514119ff56730e9b46524ff5d1`。
+
+该批验证了有限固定句式下的七次真实提供方响应、结构和本机持久化，不证明医学正确、广泛语言表达质量、生产环境性能或 G2/G3 整体验收。常规点按抽查、打印失败及既有其他缺口保留给 Lead 判断。专用源服务、库及私有证据保留供复核，未提交、推送或发布。
+
+### Lead 首格风险与回修复核
 
 七格 CV 和 Evidence 的历史复核覆盖四份证据散列、七条唯一 Run、35 个原值、阶段状态与重启读回。应用打印异常后的反馈和重试已由 C 补验。 [C 当前候选补验](../v0.8-c/REPORT.md#lead-当前候选安全与打印补验)
 
 本轮独立核对真实首格、重启、页面与离线回放五份证据散列，核准唯一真实调用标记和余六格零调用。真实首格的工程 Check 成功，正文越界，首格仍未通过产品验收。回修独立复跑后端定向 38 项、全量 81 项通过（85 项隔离集成跳过）、Ruff，前端 161 项、Lint 及构建通过，JS/CSS 与 Dev 回修构建逐字节相同。按 EXP-008 验收接收侧防护及无外发失败恢复。新候选按研究范围的两句固定文本生成解释，字段或正文偏离即保留 Evidence 并提示解释失败。历史首格证据保留。原首格一次额度已用完，重新开启首格实测需额外明确授权及平台审批。余六格仅在新首格通过后继续。
+
+### Lead 最终 v4 复核
+
+独立通过真实 API 比对七个已保存的 Run、Evidence 和回包。全部五阶段成功，35 项引用、标签和原始分数逐一相等，正文符合固定研究句，工程 Check 无已定义冲突。比对七个 v4 一次性标记，旧 v3 首格及其唯一标记原样保留。Lead 未发起新外部请求。
+
+Dev 的 Ego Lite 点按未跳转保留为历史记录。Lead 在独立 Chromium 149 的 1440px 浏览器内用可信点击进入同一条真实样例 1 记录，页面跳转成功，再用「查看研究运行」打开原 Run，观察到五条固定研究文本和工程 Check。证据留 `storage/local/v08-real/evidence/lead-v4-sample1-click.json`。当前候选 G2 通过。真机及最终视觉留 Owner 验收。 [候选收口](../../versions/v0.8-retrospective.md)
+
+15155 代理、18255 API 和 15455 专用容器已停止，隔离卷及私有证据保留。
