@@ -26,6 +26,7 @@ import {
 import { RouteButton } from "./RouteButton";
 import { Workspace, Confirm, Records, RecordDetail } from "./Images";
 import { RevisionHistory } from "./RevisionHistory";
+import { Help } from "./Help";
 import { request, type User } from "./identity";
 
 type ListedUser = {
@@ -266,10 +267,12 @@ export function Shell({
         initials: [...user.username].slice(0, 2).join("").toUpperCase(),
         badges: <StatusTag status="neutral">{user.role}</StatusTag>,
         actions: [
+          { key: "help", label: "使用指南" },
           { key: "logout", label: busy ? "退出中…" : "退出", disabled: busy },
         ],
-        onAction: () => {
-          if (!busy) void logout();
+        onAction: (key) => {
+          if (key === "help") nav("/help");
+          else if (key === "logout" && !busy) void logout();
         },
       }}
     >
@@ -279,6 +282,7 @@ export function Shell({
         </div>
       )}
       <Routes>
+        <Route path="/help" element={<Help />} />
         <Route
           path="/"
           element={<Workspace onIdentityFailure={onIdentityFailure} />}
