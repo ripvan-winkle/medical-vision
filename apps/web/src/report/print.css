@@ -1,0 +1,68 @@
+@media print {
+  @page vision-report {
+    size: A4;
+    margin: 14mm;
+  }
+  html:has(.report-print-content) {
+    page: vision-report;
+  }
+  html:has(.report-print-content),
+  body:has(.report-print-content),
+  body:has(.report-print-content) #root,
+  .vision-session:has(.report-print-content),
+  .app-shell:has(.report-print-content),
+  .app-main-layout:has(.report-print-content),
+  .app-content:has(.report-print-content),
+  .app-content-inner:has(.report-print-content),
+  .report-layout:has(.report-print-content),
+  .report-layout .ui-page:has(.report-print-content) {
+    display: block !important;
+    position: static !important;
+    width: auto !important;
+    max-width: none !important;
+    height: auto !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    background: white !important;
+  }
+  .app-shell:has(.report-print-content) .app-header,
+  .app-shell:has(.report-print-content) .app-sider,
+  .app-shell:has(.report-print-content) .app-mobile-nav-drawer,
+  .report-layout .studio-page-head,
+  .report-layout .report-controls,
+  .report-layout .report-screen-feedback,
+  .report-layout .report-output-actions {
+    display: none !important;
+  }
+  .report-print-content {
+    display: block;
+    color: #000;
+    overflow-wrap: anywhere;
+  }
+  .report-print-content .surface-card {
+    display: block;
+    overflow: visible !important;
+    box-shadow: none !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    margin: 0 0 5mm;
+    break-inside: auto;
+  }
+  .report-print-content .surface-card > header {
+    break-after: avoid;
+    padding: 2mm 0 !important;
+    background: white !important;
+    border-bottom: 0.3mm solid #777 !important;
+  }
+  .report-print-content .surface-card > div {
+    padding: 1mm 0 !important;
+  }
+  .report-print-content p {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    orphans: 3;
+    widows: 3;
+  }
+}

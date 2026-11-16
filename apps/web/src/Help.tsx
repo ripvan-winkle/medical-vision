@@ -48,6 +48,16 @@ export function Help() {
             Evidence 和机器原稿自行核对。
           </p>
         </section>
+        <section aria-labelledby="help-report">
+          <h2 id="help-report">报告与导出</h2>
+          <p>
+            在只读历史版本中点击「选择检查并预览报告」，明确选择一次检查并打开报告。预览固定当前版本和所选检查；更改选择后需点击「切换报告预览」才会更新。
+          </p>
+          <p>
+            点击「下载 JSON」获取当前预览的数据；点击「打印 / 另存
+            PDF」打开浏览器打印对话框。取消后可继续查看预览；浏览器打开对话框不代表文件已保存。
+          </p>
+        </section>
         <section aria-labelledby="help-errors">
           <h2 id="help-errors">遇到问题</h2>
           <p>

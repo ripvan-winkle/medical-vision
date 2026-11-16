@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import "./report/print.css";
 import { useParams } from "react-router";
 import { useDraftMemory, readMarker, readSaveMarker } from "./DraftMemory";
 import { request } from "./identity";
@@ -91,9 +92,11 @@ function ReportView({
   const root = `/api/research-runs/${runId}/revisions/${revisionId}/report`;
   useEffect(() => {
     setAttempts(null);
-    if (reportOwner.current !== owner) setReport(null);
+    if (reportOwner.current !== owner) {
+      setReport(null);
+      setSelected("");
+    }
     reportOwner.current = owner;
-    setSelected("");
     setMessage("");
     setBusy(false);
     if (!active || !owner || blocked) return;
@@ -120,6 +123,9 @@ function ReportView({
           throw new Error("invalid attempts");
         if (!controller.signal.aborted) {
           setAttempts(value.items);
+          setSelected((previous) =>
+            value.items.some((item) => item.id === previous) ? previous : "",
+          );
           setAttemptScope(JSON.stringify([owner, epoch]));
         }
       })
@@ -188,7 +194,7 @@ function ReportView({
       if (!signal.aborted && generation.current === n) setBusy(false);
     }
   }
-  async function download() {
+  async function exportReport(action: "json" | "print") {
     const signal = life.current?.signal,
       frozen = reportRef.current;
     if (
@@ -216,22 +222,26 @@ function ReportView({
         return;
       if (!access.authorized || access.userId !== owner)
         throw new Error("access");
-      const blob = new Blob([JSON.stringify(frozen.data, null, 2)], {
-        type: "application/json;charset=utf-8",
-      });
-      const url = URL.createObjectURL(blob);
-      try {
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = `medical-vision-report-v${frozen.data.revision.number}.json`;
-        document.body.append(link);
+      if (action === "print") {
+        window.print();
+      } else {
+        const blob = new Blob([JSON.stringify(frozen.data, null, 2)], {
+          type: "application/json;charset=utf-8",
+        });
+        const url = URL.createObjectURL(blob);
         try {
-          link.click();
+          const link = document.createElement("a");
+          link.href = url;
+          link.download = `medical-vision-report-v${frozen.data.revision.number}.json`;
+          document.body.append(link);
+          try {
+            link.click();
+          } finally {
+            link.remove();
+          }
         } finally {
-          link.remove();
+          window.setTimeout(() => URL.revokeObjectURL(url), 1000);
         }
-      } finally {
-        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
       }
     } catch (e) {
       if (!signal.aborted && generation.current === n) {
@@ -242,7 +252,12 @@ function ReportView({
         ) {
           setReport(null);
           setMessage("访问权限已变化，请返回历史重新核对。");
-        } else setMessage("下载未完成，请检查访问权限后重试。");
+        } else
+          setMessage(
+            action === "print"
+              ? "无法打开打印对话框，请重试。"
+              : "下载未完成，请检查访问权限后重试。",
+          );
       }
     } finally {
       if (inFlight.current === n) inFlight.current = null;
@@ -295,8 +310,12 @@ function ReportView({
             </RouteButton>
           }
         />
-        {message && <Alert type="error" showIcon title={message} />}
-        <SurfaceCard title="选择版本检查">
+        {message && (
+          <div className="report-screen-feedback">
+            <Alert type="error" showIcon title={message} />
+          </div>
+        )}
+        <SurfaceCard title="选择版本检查" className="report-controls">
           {!scopedAttempts ? (
             <>
               <p role="status">
@@ -332,7 +351,7 @@ function ReportView({
                 ))}
               </select>{" "}
               <Button
-                disabled={!selected || busy}
+                disabled={!selectedAttempt || busy}
                 onClick={() => void openReport()}
               >
                 {visible ? "切换报告预览" : "打开报告预览"}
@@ -344,11 +363,19 @@ function ReportView({
           )}
         </SurfaceCard>
         {visible && (
-          <>
+          <div className="report-print-content">
             <SurfaceCard title={`固定报告 · 人工 v${visible.revision.number}`}>
               <p>
                 保存于：{visible.revision.savedAt}；报告绑定检查尝试{" "}
                 {visible.check?.attempt}（{visible.check?.id}）。
+              </p>
+              <p>
+                记录：{visible.binding.recordId}；运行：{visible.binding.runId}
+                ；版本 ID：{visible.binding.revisionId}。
+              </p>
+              <p>
+                正文摘要：{visible.binding.contentDigest}；来源摘要：
+                {visible.binding.sourceDigest}。
               </p>
               <p>影像预览未提供；以下保留版本保存时的来源信息。</p>
               <p>
@@ -372,13 +399,21 @@ function ReportView({
               {visible.limitations.map((x) => (
                 <p key={x}>{x}</p>
               ))}
-              <Button
-                type="primary"
-                disabled={busy}
-                onClick={() => void download()}
-              >
-                下载 JSON
-              </Button>
+              <div className="report-output-actions">
+                <Button
+                  type="primary"
+                  disabled={busy}
+                  onClick={() => void exportReport("json")}
+                >
+                  下载 JSON
+                </Button>{" "}
+                <Button
+                  disabled={busy}
+                  onClick={() => void exportReport("print")}
+                >
+                  打印 / 另存 PDF
+                </Button>
+              </div>
             </SurfaceCard>
             {visible.items.map((item) => (
               <SurfaceCard
@@ -431,7 +466,7 @@ function ReportView({
                 ))
               )}
             </SurfaceCard>
-          </>
+          </div>
         )}
       </PageFrame>
     </div>

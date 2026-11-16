@@ -366,8 +366,14 @@ it("preserves the frozen report across successful same-account revalidation", as
   });
   fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
   await screen.findByText(/固定报告 · 人工 v1/);
+  fireEvent.change(screen.getByLabelText("检查尝试"), {
+    target: { value: "check-1-1" },
+  });
   fireEvent.focus(window);
   expect(await screen.findByText(/固定报告 · 人工 v1/)).toBeTruthy();
+  expect(
+    ((await screen.findByLabelText("检查尝试")) as HTMLSelectElement).value,
+  ).toBe("check-1-1");
   expect(screen.getByText(/状态：已完成/)).toBeTruthy();
   expect(snapshots).toBe(1);
 });
@@ -504,4 +510,71 @@ it("constrains report and history content while retaining full selected time and
   expect(reportLayout.textContent).toContain(input.revision.content.note);
   expect(screen.getByRole("button", { name: "下载 JSON" })).toBeTruthy();
   expect(screen.getByRole("link", { name: "返回历史版本" })).toBeTruthy();
+});
+
+it("prints only the open snapshot after a read-only authorization check, even when another attempt is selected", async () => {
+  const printer = vi.spyOn(window, "print").mockImplementation(() => {});
+  const mock = vi.fn((path: string, options?: RequestInit) => {
+    if (path === "/api/auth/me") return ok(user("owner-a"));
+    if (path.endsWith("/report/attempts")) return ok(attempts);
+    if (path.endsWith("/check-1-2/snapshot")) return ok(fixture());
+    if (path.endsWith("/check-1-2/access"))
+      return ok({ authorized: true, userId: "owner-a" });
+    if (options?.method && options.method !== "GET") return ok({}, 405);
+    return ok({}, 404);
+  });
+  vi.stubGlobal("fetch", mock);
+  render(
+    <MemoryRouter initialEntries={["/runs/run-a/history/revision-1/report"]}>
+      <App />
+    </MemoryRouter>,
+  );
+  const select = await screen.findByLabelText("检查尝试");
+  fireEvent.change(select, { target: { value: "check-1-2" } });
+  fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
+  await screen.findByText(/状态：已完成/);
+  fireEvent.change(select, { target: { value: "check-1-1" } });
+  fireEvent.click(screen.getByRole("button", { name: "打印 / 另存 PDF" }));
+  await waitFor(() => expect(printer).toHaveBeenCalledTimes(1));
+  expect(
+    mock.mock.calls.some(([path]) => path.endsWith("/check-1-2/access")),
+  ).toBe(true);
+  expect(
+    mock.mock.calls.filter(([path]) => path.endsWith("/snapshot")),
+  ).toHaveLength(1);
+  expect(screen.getByText(/状态：已完成/)).toBeTruthy();
+  expect(screen.queryByText(/已保存.*PDF/)).toBeNull();
+  expect(
+    mock.mock.calls.every(
+      ([, options]) => !options?.method || options.method === "GET",
+    ),
+  ).toBe(true);
+});
+
+it("does not print if report access is revoked and clears the preview", async () => {
+  const printer = vi.spyOn(window, "print").mockImplementation(() => {});
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((path: string) => {
+      if (path === "/api/auth/me") return ok(user("owner-a"));
+      if (path.endsWith("/report/attempts")) return ok(attempts);
+      if (path.endsWith("/snapshot")) return ok(fixture());
+      if (path.endsWith("/access")) return ok({}, 404);
+      return ok({}, 404);
+    }),
+  );
+  render(
+    <MemoryRouter initialEntries={["/runs/run-a/history/revision-1/report"]}>
+      <App />
+    </MemoryRouter>,
+  );
+  fireEvent.change(await screen.findByLabelText("检查尝试"), {
+    target: { value: "check-1-2" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
+  await screen.findByText(/固定报告 · 人工 v1/);
+  fireEvent.click(screen.getByRole("button", { name: "打印 / 另存 PDF" }));
+  expect(await screen.findByText(/访问权限已变化/)).toBeTruthy();
+  expect(printer).not.toHaveBeenCalled();
+  expect(screen.queryByRole("button", { name: "打印 / 另存 PDF" })).toBeNull();
 });
