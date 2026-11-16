@@ -222,6 +222,7 @@ def run_stage(
                     prior["evidence"]["items"],
                     authorized=explanation_service.authorized,
                     transport=explanation_service.transport,
+                    strict_text=explanation_service.source == "external",
                 )
             except ExplainerError as exc:
                 code = str(exc)
@@ -233,6 +234,8 @@ def run_stage(
                     "content_structure",
                     "items_count",
                     "item_shape",
+                    "content_unsafe",
+                    "content_mismatch",
                 }
                 raise StageFailure(
                     "explanation_" + code

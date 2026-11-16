@@ -172,3 +172,104 @@ def test_content_failure_is_sanitized_and_classified_in_stage(inputs):
     with pytest.raises(StageFailure, match="explanation_items_count") as error:
         run_stage("explanation", {}, inputs, explanation_service=service(handler))
     assert "{" not in str(error.value)
+
+
+def test_test_transport_retains_existing_engineering_check_for_mismatch(inputs):
+    from medical_vision_api.run_contract import check_explanations
+
+    def handler(request):
+        items = json.loads(json.loads(request.content)["messages"][1]["content"])[
+            "evidence"
+        ]
+        output = [{**item, "text": "合成解释"} for item in items]
+        output[0]["label"] = "模拟冲突"
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "finish_reason": "stop",
+                        "message": {
+                            "content": json.dumps({"items": output}, ensure_ascii=False)
+                        },
+                    }
+                ]
+            },
+        )
+
+    result = run_stage("explanation", {}, inputs, explanation_service=service(handler))
+    issues = check_explanations(inputs["evidence"]["items"], result["items"])
+    assert any(x["code"] == "label_mismatch" and x["reference"] == "E1" for x in issues)
+
+
+def test_external_text_rejection_preserves_evidence_and_allows_new_permit(
+    inputs, monkeypatch
+):
+    from medical_vision_api import research
+    from medical_vision_api.explainer import (
+        SCORE_MISSING_TEXT,
+        SCORE_PRESENT_TEXT,
+        explain,
+    )
+
+    original = json.loads(json.dumps(inputs, ensure_ascii=False))
+    mode = {"unsafe": True}
+
+    def mock(request):
+        items = json.loads(json.loads(request.content)["messages"][1]["content"])[
+            "evidence"
+        ]
+        for item in items:
+            item["text"] = (
+                SCORE_MISSING_TEXT if item["score"] is None else SCORE_PRESENT_TEXT
+            )
+        if mode["unsafe"]:
+            items[0]["text"] = "证据显示存在肺不张迹象"
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "finish_reason": "stop",
+                        "message": {
+                            "content": json.dumps({"items": items}, ensure_ascii=False)
+                        },
+                    }
+                ]
+            },
+        )
+
+    def replay(*args, **kwargs):
+        kwargs["transport"] = httpx.MockTransport(mock)
+        return explain(*args, **kwargs)
+
+    monkeypatch.setattr(research, "explain", replay)
+    run_id = uuid.uuid4()
+    config = ExplainerConfig(
+        "https://example.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
+        "qwen3.8-flash",
+        "fake",
+    )
+
+    def external():
+        return ExplanationService(
+            config,
+            authorized=True,
+            source="external",
+            permit=research.OneShotExternalPermit(
+                run_id, research.evidence_fingerprint(inputs["evidence"]["items"])
+            ),
+        )
+
+    with pytest.raises(StageFailure, match="^explanation_content_unsafe$"):
+        run_stage(
+            "explanation", {}, inputs, explanation_service=external(), run_id=run_id
+        )
+    assert inputs == original
+    mode["unsafe"] = False
+    recovered = run_stage(
+        "explanation", {}, inputs, explanation_service=external(), run_id=run_id
+    )
+    assert recovered["items"][1]["score"] is None
+    assert recovered["items"][0]["text"] == SCORE_PRESENT_TEXT
+    assert inputs == original

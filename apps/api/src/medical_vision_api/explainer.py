@@ -23,15 +23,20 @@ class ExplainerConfig:
     api_key: str = field(repr=False)
 
 
-PROMPT_VERSION = "v03-evidence-explanation-v3"
+PROMPT_VERSION = "v03-evidence-explanation-v4"
 PROVIDER = "aliyun-bailian-beijing"
+SCORE_PRESENT_TEXT = "该项为未校准的研究模型输出，仅供研究。"
+SCORE_MISSING_TEXT = "该项分数缺失，仅供研究。"
 
 SYSTEM_PROMPT = (
     "只返回一个 JSON 对象，不要代码围栏或额外文字。顶层只有 items 数组，"
     "按输入 E1 至 E5 原顺序恰好返回五项。每项只有 reference、label、score、text 字段；"
     "reference、label 和 score 必须逐字照抄输入，不舍入，缺失 score 保持 null。"
-    "每项 text 用一句简短中文，不得包含任何数字或数值；仅描述证据范围，"
-    "不可诊断、推断部位、编造证据或将研究分数称为患病概率。"
+    "每项 text 必须严格使用以下对应句子，不得增删或改写："
+    f"score 非 null 时为「{SCORE_PRESENT_TEXT}」；"
+    f"score 为 null 时为「{SCORE_MISSING_TEXT}」。"
+    "不得依据分数宣称影像迹象、病变存在或不存在、支持或排除疾病，"
+    "不得推断部位、严重程度、概率或医学结论。"
 )
 
 
@@ -61,6 +66,7 @@ def explain(
     *,
     authorized: bool = False,
     transport: httpx.BaseTransport | None = None,
+    strict_text: bool = False,
 ) -> list[dict[str, Any]]:
     if not authorized:
         raise ExplainerError("not_authorized")
@@ -133,7 +139,7 @@ def explain(
         result = output["items"]
         if len(result) != 5:
             raise ExplainerError("items_count")
-        for item in result:
+        for index, item in enumerate(result):
             if not isinstance(item, dict) or set(item) != {
                 "reference",
                 "label",
@@ -157,6 +163,19 @@ def explain(
                 )
             ):
                 raise ExplainerError("item_shape")
+            if strict_text:
+                if any(
+                    item[key] != clean[index][key]
+                    for key in ("reference", "label", "score")
+                ):
+                    raise ExplainerError("content_mismatch")
+                expected_text = (
+                    SCORE_MISSING_TEXT
+                    if clean[index]["score"] is None
+                    else SCORE_PRESENT_TEXT
+                )
+                if item["text"] != expected_text:
+                    raise ExplainerError("content_unsafe")
 
         return result
     except ExplainerError:

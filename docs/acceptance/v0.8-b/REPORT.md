@@ -168,4 +168,23 @@ Owner 暂停全部键盘专项；本批不做键盘、真机或断网专项。�
 
 本地忽略证据：`storage/local/v08-real/evidence/local-cv.json` SHA-256 `67f7f734f649b7ab7e2570c2a3f2a14ce37d8ea9db068678785fa17e3ccca022`；`intercept.json` `be2999243ce2760f8d1be909a9ee98fd615b89d8170eee2d8f830ff2a5fae7b6`；`readback.json` `3b63bc020efbab906a6e72076a25dbdaf3b3b9a3b184657a8c127c4852b7d275`；`sample-1-browser.txt` `cc4e4e3c0aa84650b07bf3d343ea35e1d80894cf51672fce8a3d4923c8ea5477`。前者含原始分数和本机 ID，不应公开。专用库、API、代理和 Ego 空间 49 保留供 Lead 复核；未停止或修改既有环境，未提交、推送或发布。
 
-Lead 独立复核四份文件的散列、七条唯一 Run、模型输出为非合成、35 个原值、阶段状态、重启前后绑定以及本地组包零外发标记。七格 CV 与 Evidence 可签收，百炼真回包及后续工程 Check 仍为空缺。应用打印异常的反馈和重试已由 C 当前候选补验。 [C 当前候选补验](../v0.8-c/REPORT.md#lead-当前候选安全与打印补验)
+### 样例 1 单次真实解释与无外发回修
+
+Owner 在 Lead 对话明确授权本轮七格仅发送各自五项引用、标签、原始分数或 null 至百炼 `qwen3.8-flash`，先样例 1、通过后余六格；随后平台批准样例 1 的单次调用。该调用使用原 Run 和 Evidence 绑定的一次性许可，结果五阶段均 succeeded，E1–E5 顺序、标签和原始数值一致，正文无数字字符，工程 Check 无已定义冲突。
+
+**内容未通过人工核对，停止其余六格外发。** 实际正文含“证据显示存在肺不张迹象”“证据强烈支持气胸可能性”“证据显著指向肿块存在”，将未校准的研究分数表述成影像迹象、存在或强烈支持，违反本次只凭分数不能判定影像事实的边界；结构检查通过不代表语义正确。该单次回包已持久化，API/专用 PG 重启后整条 Run 与 Evidence、真实回包完全一致；Ego 空间 49 普通点按回看能看到对应风险正文、模型及 E1–E5。**历史结果不会因下面的新接收规则自动改变或删除**，需以此作为既有有风险的本机证据处理。样例 1 调用预留标记 1 个，其余六格标记 0 个；本轮没有重复或并行请求。
+
+Lead/Owner 随后要求本批仅做无外发最小回修：
+
+- 提示词版本升级为 `v03-evidence-explanation-v4`。外部返回只接受两句可判定的研究范围文本：分数有值时“该项为未校准的研究模型输出，仅供研究。”；缺失时“该项分数缺失，仅供研究。”任何其他文本以 `explanation_content_unsafe` 失败，不保存为新解释结果；UI 明示内容超出研究范围且证据已保留。这是有意收窄的输出契约，会拒绝其他即使语义看似安全的句子，不代表一般自然语言语义审查。
+- 同一 external 严格模式还在持久化前按 Evidence 顺序核对每项 reference、label 和 score，延续数值非 bool 及有限值检查，不一致以 `explanation_content_mismatch` 失败并提示。保留原始值和 null，不改历史；`test_transport` 与本地 synthetic stub 不套用此新契约，原工程 Check 冲突提示流程保留。
+- 将本机保存的首格真实返回作为 MockTransport 回放，结果为 `content_unsafe`，无外发。另在同一专用 PostgreSQL 的独立空库 `vision_replay` 和独立 `replay-images` 根使用合成图与 MockTransport 验证实际 API：模拟越界正文时解释阶段 `explanation_content_unsafe`、CV/Evidence 不变且结果不落盘；使用新的本地模拟许可和安全文本显式重试后成功、Check 完成。该测试有 2 次本地 mock，外部请求 0 次；不复用真实首格许可或标记。
+- 后端全量 `pytest -q apps/api/tests`：81 passed、85 skipped（跳过不计通过）；定向 adapter/service 38 passed；Ruff 通过。前端全量 161 passed、lint/typecheck 通过；构建通过，保留原有大包提示。回修构建为另存的 `index-CkgROzOo.js` SHA-256 `86fa534762326f14bca55a43c93bf6faa59397be3bb95389ab51c03177372404`，不是现有 15155 首格旧构建；该构建验证先于最终测试文件的新增，业务源码未再变化。
+
+私有证据：`external-sample-1.json` SHA-256 `7741941450c46a0c5290ea74ad2948fed4e19e727e05957e0f1db90ebda8c6b5`；`readback-after-first.json` `d1230289b93fa55b98083c4a3c1c9e14e797104a16fb8441eab4a37ac6c8c804`；`sample-1-external-browser.txt` `5583821e424b86052bd731a1493f12fb38938585f3df04e4a4273f5089a8a42c`；`replay-first.json` `c78f2f89b53ca1165b181e0f88d044dcc2443b2f0299527eb15bd05fe80c4eac`；`replay-recovery.json` `a28a5dd54243ddeabf8057a81578c1552735aafaae0d9cf468308fcb8310ca7c`。真实正文及原始分数留 Git 忽略目录。回修后真实服务是否能稳定遵循严格格式、产品解释的可用性及余六格仍待后续明确安排；本批未再调用 Qwen、未做键盘专项、未提交或推送。
+
+### Lead 独立复核
+
+七格 CV 和 Evidence 的历史复核覆盖四份证据散列、七条唯一 Run、35 个原值、阶段状态与重启读回。应用打印异常后的反馈和重试已由 C 补验。 [C 当前候选补验](../v0.8-c/REPORT.md#lead-当前候选安全与打印补验)
+
+本轮独立核对真实首格、重启、页面与离线回放五份证据散列，核准唯一真实调用标记和余六格零调用。真实首格的工程 Check 成功，正文越界，首格仍未通过产品验收。回修独立复跑后端定向 38 项、全量 81 项通过（85 项隔离集成跳过）、Ruff，前端 161 项、Lint 及构建通过，JS/CSS 与 Dev 回修构建逐字节相同。按 EXP-008 验收接收侧防护及无外发失败恢复。新候选按研究范围的两句固定文本生成解释，字段或正文偏离即保留 Evidence 并提示解释失败。历史首格证据保留。原首格一次额度已用完，重新开启首格实测需额外明确授权及平台审批。余六格仅在新首格通过后继续。

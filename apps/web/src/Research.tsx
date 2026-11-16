@@ -68,6 +68,8 @@ const errors: Record<string, string> = {
   explanation_content_structure: "解释内容结构不符合要求，证据已保留。",
   explanation_items_count: "解释项目数量不符合要求，证据已保留。",
   explanation_item_shape: "解释项目字段不符合要求，证据已保留。",
+  explanation_content_unsafe: "解释内容超出研究范围，已完成的证据仍保留。",
+  explanation_content_mismatch: "解释与原始证据不一致，已完成的证据仍保留。",
   image_unavailable: "输入图片不可用，请返回记录检查。",
   synthetic_test_failure: "合成测试阶段失败，可重试。",
   timeout: "处理超时，可重试。",

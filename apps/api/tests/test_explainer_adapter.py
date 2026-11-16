@@ -3,7 +3,13 @@ import json
 import httpx
 import pytest
 
-from medical_vision_api.explainer import ExplainerConfig, ExplainerError, explain
+from medical_vision_api.explainer import (
+    SCORE_MISSING_TEXT,
+    SCORE_PRESENT_TEXT,
+    ExplainerConfig,
+    ExplainerError,
+    explain,
+)
 from medical_vision_api.run_contract import evidence_items
 
 
@@ -196,6 +202,142 @@ def test_qwen_json_mode_and_prompt_contract_do_not_change_other_models():
     assert bodies[0]["response_format"] == {"type": "json_object"}
     assert "JSON" in bodies[0]["messages"][0]["content"]
     assert "response_format" not in bodies[1]
+
+
+def test_strict_external_text_contract_accepts_present_and_missing_scores():
+    def mock(request):
+        body = json.loads(request.content)
+        assert SCORE_PRESENT_TEXT in body["messages"][0]["content"]
+        assert SCORE_MISSING_TEXT in body["messages"][0]["content"]
+        items = json.loads(body["messages"][1]["content"])["evidence"]
+        for item in items:
+            item["text"] = (
+                SCORE_MISSING_TEXT if item["score"] is None else SCORE_PRESENT_TEXT
+            )
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "finish_reason": "stop",
+                        "message": {
+                            "content": json.dumps({"items": items}, ensure_ascii=False)
+                        },
+                    }
+                ]
+            },
+        )
+
+    items = evidence_items([0.1, None, 0.3, 0.4, 0.5])
+    output = explain(
+        ExplainerConfig(
+            "https://example.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
+            "qwen3.8-flash",
+            "fake",
+        ),
+        items,
+        authorized=True,
+        transport=httpx.MockTransport(mock),
+        strict_text=True,
+    )
+    assert [item["score"] for item in output] == [0.1, None, 0.3, 0.4, 0.5]
+    assert output[1]["text"] == SCORE_MISSING_TEXT
+
+
+@pytest.mark.parametrize(
+    "unsafe",
+    [
+        "证据显示存在肺不张迹象",
+        "证据强烈支持气胸可能性",
+        "未见病变",
+        "不能排除疾病",
+        "病情严重",
+        "患病概率较高",
+        "左肺发现异常",
+        SCORE_PRESENT_TEXT + "存在异常。",
+    ],
+)
+def test_strict_external_text_rejects_unapproved_claims_without_exposing_them(unsafe):
+    items = evidence_items([0.1, None, 0.3, 0.4, 0.5])
+    output = [
+        {
+            **item,
+            "text": SCORE_MISSING_TEXT if item["score"] is None else SCORE_PRESENT_TEXT,
+        }
+        for item in items
+    ]
+    output[0]["text"] = unsafe
+    response = httpx.Response(
+        200,
+        json={
+            "choices": [
+                {
+                    "finish_reason": "stop",
+                    "message": {
+                        "content": json.dumps({"items": output}, ensure_ascii=False)
+                    },
+                }
+            ]
+        },
+    )
+    with pytest.raises(ExplainerError, match="^content_unsafe$") as error:
+        explain(
+            ExplainerConfig(
+                "https://example.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
+                "qwen3.8-flash",
+                "fake",
+            ),
+            items,
+            authorized=True,
+            transport=httpx.MockTransport(lambda _: response),
+            strict_text=True,
+        )
+    assert unsafe not in str(error.value)
+
+
+@pytest.mark.parametrize("change", ["reference", "label", "score", "order"])
+def test_strict_external_rejects_reference_label_score_or_order_mismatch(change):
+    items = evidence_items([0.1, None, 0.3, 0.4, 0.5])
+    output = [
+        {
+            **item,
+            "text": SCORE_MISSING_TEXT if item["score"] is None else SCORE_PRESENT_TEXT,
+        }
+        for item in items
+    ]
+    if change == "reference":
+        output[0]["reference"] = "E1 存在病变"
+    elif change == "label":
+        output[0]["label"] = "已发现肺不张"
+    elif change == "score":
+        output[0]["score"] = 0.9
+    else:
+        output[0], output[2] = output[2], output[0]
+    response = httpx.Response(
+        200,
+        json={
+            "choices": [
+                {
+                    "finish_reason": "stop",
+                    "message": {
+                        "content": json.dumps({"items": output}, ensure_ascii=False)
+                    },
+                }
+            ]
+        },
+    )
+    with pytest.raises(ExplainerError, match="^content_mismatch$"):
+        explain(
+            ExplainerConfig(
+                "https://example.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
+                "qwen3.8-flash",
+                "fake",
+            ),
+            items,
+            authorized=True,
+            transport=httpx.MockTransport(lambda _: response),
+            strict_text=True,
+        )
 
 
 @pytest.mark.parametrize(

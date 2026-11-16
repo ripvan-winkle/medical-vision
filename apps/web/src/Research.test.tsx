@@ -90,6 +90,61 @@ it("shows fixed evidence including missing values and warns about synthetic outp
   expect(screen.getByRole("button", { name: "重试未完成阶段" })).toBeTruthy();
 });
 
+it.each([
+  ["explanation_content_unsafe", "解释内容超出研究范围，已完成的证据仍保留。"],
+  [
+    "explanation_content_mismatch",
+    "解释与原始证据不一致，已完成的证据仍保留。",
+  ],
+])(
+  "shows diagnostic failure and retained evidence for %s",
+  async (code, message) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() =>
+        Promise.resolve(
+          new Response(
+            JSON.stringify({
+              id: "r",
+              record_id: "a",
+              status: "failed",
+              stages: [
+                {
+                  name: "explanation",
+                  status: "failed",
+                  error_code: code,
+                  result: null,
+                },
+              ],
+              evidence: {
+                is_synthetic: false,
+                model_version: "test",
+                preprocessing_version: "test",
+                items: [
+                  { reference: "E1", label: "肺不张", score: 0.123456789 },
+                ],
+              },
+            }),
+          ),
+        ),
+      ),
+    );
+    render(
+      <MemoryRouter initialEntries={["/runs/r"]}>
+        <Routes>
+          <Route
+            path="/runs/:id"
+            element={<RunResult onIdentityFailure={() => {}} />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText(message)).toBeTruthy();
+    expect(screen.getByText(/0\.1235/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "重试未完成阶段" })).toBeTruthy();
+  },
+);
+
 it("reconciles an unknown start response before allowing another start", async () => {
   let reads = 0;
   const f = vi.fn((_path: string, options?: RequestInit) => {
