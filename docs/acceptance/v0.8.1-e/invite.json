@@ -1,0 +1,8 @@
+{
+  "adminList": 200,
+  "ordinaryListAndInvite": 403,
+  "setup": 200,
+  "duplicateSetup": 400,
+  "invitedLogin": 200,
+  "invitedUserList": 403
+}

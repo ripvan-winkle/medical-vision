@@ -1,0 +1,15 @@
+{
+  "draft": {
+    "upstreamCommitted": 200,
+    "displayedFailure": 503,
+    "reconciledExactOriginalOperation": true
+  },
+  "save": {
+    "upstreamCommitted": 201,
+    "displayedFailure": 503,
+    "reconciledExactOriginalOperation": true
+  },
+  "refreshRestoredSyncedDraft": true,
+  "realTwoTabWinningAndLosingValues": true,
+  "formalVersionCountAfterRecovery": 1
+}

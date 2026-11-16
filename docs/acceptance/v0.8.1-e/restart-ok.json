@@ -1,0 +1,11 @@
+{
+  "stable": [
+    "run",
+    "history",
+    "v1-snapshot",
+    "v1-image",
+    "v2-snapshot",
+    "v2-image"
+  ],
+  "equalAfterAppAndPGRestart": true
+}
