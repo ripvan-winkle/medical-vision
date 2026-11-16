@@ -94,7 +94,16 @@ export function Workspace({ onIdentityFailure }: Props) {
     [pending, setPending] = useState<"file" | "sample" | null>(null),
     [loading, setLoading] = useState(true);
   const lifetime = useRef<AbortController | null>(null);
+  const pickerRef = useRef<HTMLButtonElement>(null);
+  const submitRef = useRef<HTMLButtonElement>(null);
+  const restoreFileFocus = useRef(false);
   const nav = useNavigate();
+  useEffect(() => {
+    if (pending || !fileError || !restoreFileFocus.current) return;
+    restoreFileFocus.current = false;
+    if (document.hasFocus() && document.activeElement === document.body)
+      pickerRef.current?.focus();
+  }, [fileError, pending]);
   useEffect(() => {
     const c = new AbortController();
     lifetime.current = c;
@@ -127,6 +136,7 @@ export function Workspace({ onIdentityFailure }: Props) {
     const signal = lifetime.current?.signal;
     if (!signal || signal.aborted || pending) return;
     const setError = sample ? setSampleError : setFileError;
+    const restoreFocus = !sample && document.activeElement === submitRef.current;
     setError("");
     const form = new FormData();
     if (sample) form.append("sample_id", sample);
@@ -140,7 +150,11 @@ export function Workspace({ onIdentityFailure }: Props) {
       const item = await stage(form, signal);
       if (!signal.aborted) nav(`/confirm/${item.id}`);
     } catch (e) {
-      if (!signal.aborted) failure(e, onIdentityFailure, setError);
+      if (!signal.aborted) {
+        if (restoreFocus && !(e instanceof Error && e.message === "401"))
+          restoreFileFocus.current = true;
+        failure(e, onIdentityFailure, setError);
+      }
     } finally {
       if (!signal.aborted) setPending(null);
     }
@@ -163,6 +177,7 @@ export function Workspace({ onIdentityFailure }: Props) {
       >
         <UploadZone
           label="选择影像文件"
+          pickerRef={pickerRef}
           pickerOnly
           accept="image/png,image/jpeg"
           hint="点击选择一张 PNG 或 JPEG 图片"
@@ -182,6 +197,7 @@ export function Workspace({ onIdentityFailure }: Props) {
         {fileError && <Alert type="error" showIcon title={fileError} />}
         <div>
           <Button
+            ref={submitRef}
             type="primary"
             disabled={!!pending}
             loading={pending === "file"}

@@ -9,7 +9,7 @@ import {
   within,
 } from "@testing-library/react";
 import { Link, MemoryRouter, Route, Routes } from "react-router";
-import { Confirm, RecordDetail, Records } from "./Images";
+import { Confirm, RecordDetail, Records, Workspace } from "./Images";
 
 afterEach(() => {
   cleanup();
@@ -27,6 +27,57 @@ const detail = (label: string) =>
       saved_sha256: "y",
     }),
   );
+it("restores file picker focus after an asynchronous upload error without stealing moved focus", async () => {
+  const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  let finishUpload!: (response: Response) => void;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((path: string) =>
+      path === "/api/samples"
+        ? Promise.resolve(new Response("[]"))
+        : new Promise<Response>((resolve) => {
+            finishUpload = resolve;
+          }),
+    ),
+  );
+  const { container } = render(
+    <MemoryRouter>
+      <Workspace onIdentityFailure={() => {}} />
+    </MemoryRouter>,
+  );
+  const input = container.querySelector('input[type="file"]')!;
+  const picker = screen.getByRole("button", { name: "选择影像文件" });
+  const submit = screen.getByRole("button", { name: "查看并确认" });
+  const selectFile = () =>
+    fireEvent.change(input, {
+      target: { files: [new File(["bad"], "bad.png", { type: "image/png" })] },
+    });
+  const rejectUpload = () =>
+    finishUpload(
+      new Response(JSON.stringify({ detail: "图片损坏或超过像素限制" }), {
+        status: 400,
+      }),
+    );
+
+  selectFile();
+  submit.focus();
+  fireEvent.click(submit);
+  expect((submit as HTMLButtonElement).disabled).toBe(true);
+  submit.blur(); // jsdom does not blur a focused control when it becomes disabled.
+  rejectUpload();
+  await screen.findByText("图片损坏或超过像素限制");
+  await waitFor(() => expect(document.activeElement).toBe(picker));
+
+  selectFile();
+  submit.focus();
+  fireEvent.click(submit);
+  const other = screen.getByRole("link", { name: "NIH 下载入口" });
+  other.focus();
+  rejectUpload();
+  await screen.findByText("图片损坏或超过像素限制");
+  expect(document.activeElement).toBe(other);
+  hasFocus.mockRestore();
+});
 it("switching input immediately discards previous source and confirmation", async () => {
   let resolveB!: (value: Response) => void;
   const fetchMock = vi.fn((path: string) =>

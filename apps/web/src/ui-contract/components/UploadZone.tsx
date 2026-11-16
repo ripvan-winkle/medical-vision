@@ -1,5 +1,5 @@
 import { useRef } from 'react'
-import type { DragEvent, ReactNode } from 'react'
+import type { DragEvent, ReactNode, Ref } from 'react'
 import { Upload } from 'antd'
 import type { UploadRef } from 'antd/es/upload'
 import { LoaderCircle, UploadCloud } from 'lucide-react'
@@ -12,6 +12,7 @@ interface UploadZoneProps {
   pending?: boolean
   disabled?: boolean
   pickerOnly?: boolean
+  pickerRef?: Ref<HTMLButtonElement>
   onFile: (file: File) => void
 }
 
@@ -22,7 +23,7 @@ function blockDrop(event: DragEvent) {
 }
 
 export function UploadZone({
-  accept, label, hint, pendingHint, pending, disabled, pickerOnly, onFile,
+  accept, label, hint, pendingHint, pending, disabled, pickerOnly, pickerRef, onFile,
 }: UploadZoneProps) {
   const uploadRef = useRef<UploadRef>(null)
   const unavailable = disabled || pending
@@ -46,7 +47,7 @@ export function UploadZone({
         </p>
       </Upload.Dragger>
       {pickerOnly && (
-        <button type="button" className="ui-upload-picker" aria-label={label} disabled={unavailable}
+        <button ref={pickerRef} type="button" className="ui-upload-picker" aria-label={label} disabled={unavailable}
           onClick={() => uploadRef.current?.nativeElement?.querySelector<HTMLInputElement>('input[type="file"]')?.click()} />
       )}
     </div>
