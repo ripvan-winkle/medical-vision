@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -92,6 +93,233 @@ afterEach(() => {
   sessionStorage.clear();
 });
 
+it("binds the private image to the chosen check and waits for decoding before printing", async () => {
+  const imageResponse = deferred<Response>();
+  const print = vi.spyOn(window, "print").mockImplementation(() => {});
+  const makeUrl = vi.fn(() => "blob:report-image");
+  vi.stubGlobal(
+    "URL",
+    class extends URL {
+      static createObjectURL = makeUrl;
+      static revokeObjectURL = vi.fn();
+    },
+  );
+  const fetchMock = vi.fn((path: string) => {
+    if (path === "/api/auth/me") return ok(user("owner-a"));
+    if (path.endsWith("/report/attempts")) return ok(attempts);
+    if (path.endsWith("/check-1-2/snapshot")) return ok(fixture());
+    if (path.endsWith("/check-1-2/image")) return imageResponse.promise;
+    if (path.endsWith("/check-1-2/access"))
+      return ok({ authorized: true, userId: "owner-a" });
+    return ok({}, 404);
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  render(
+    <MemoryRouter initialEntries={["/runs/run-a/history/revision-1/report"]}>
+      <App />
+    </MemoryRouter>,
+  );
+  fireEvent.change(await screen.findByLabelText("检查尝试"), {
+    target: { value: "check-1-2" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
+  const button = await screen.findByRole("button", { name: "打印 / 另存 PDF" });
+  expect((button as HTMLButtonElement).disabled).toBe(true);
+  imageResponse.resolve(
+    new Response(new Uint8Array([137, 80, 78, 71]), {
+      headers: { "Content-Type": "image/png" },
+    }),
+  );
+  const image = await screen.findByAltText("所选报告的保存影像");
+  expect((button as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.load(image);
+  await waitFor(() =>
+    expect((button as HTMLButtonElement).disabled).toBe(false),
+  );
+  fireEvent.click(button);
+  await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
+  expect(
+    fetchMock.mock.calls.some(([path]) => path.endsWith("/check-1-2/image")),
+  ).toBe(true);
+});
+
+it("discards a late private image when the session changes", async () => {
+  let account = "owner-a";
+  const pending = deferred<Response>();
+  const makeUrl = vi.fn(() => "blob:late");
+  vi.stubGlobal(
+    "URL",
+    class extends URL {
+      static createObjectURL = makeUrl;
+      static revokeObjectURL = vi.fn();
+    },
+  );
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((path: string) => {
+      if (path === "/api/auth/me") return ok(user(account));
+      if (path.endsWith("/report/attempts")) return ok(attempts);
+      if (path.endsWith("/snapshot")) return ok(fixture());
+      if (path.endsWith("/image")) return pending.promise;
+      return ok({}, 404);
+    }),
+  );
+  render(
+    <MemoryRouter initialEntries={["/runs/run-a/history/revision-1/report"]}>
+      <App />
+    </MemoryRouter>,
+  );
+  fireEvent.change(await screen.findByLabelText("检查尝试"), {
+    target: { value: "check-1-2" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
+  await screen.findByText(/固定报告 · 人工 v1/);
+  account = "owner-b";
+  fireEvent.focus(window);
+  await screen.findByRole("button", { name: "owner-b的用户菜单" });
+  pending.resolve(
+    new Response(new Uint8Array([137, 80, 78, 71]), {
+      headers: { "Content-Type": "image/png" },
+    }),
+  );
+  await waitFor(() =>
+    expect(screen.queryByText(/固定报告 · 人工 v1/)).toBeNull(),
+  );
+  expect(screen.queryByAltText("所选报告的保存影像")).toBeNull();
+  expect(makeUrl).not.toHaveBeenCalled();
+});
+
+it("does not show a late image from a previously opened check", async () => {
+  const firstImage = deferred<Response>();
+  const makeUrl = vi.fn(() => "blob:second");
+  vi.stubGlobal(
+    "URL",
+    class extends URL {
+      static createObjectURL = makeUrl;
+      static revokeObjectURL = vi.fn();
+    },
+  );
+  const first = reportFixture(1, 1),
+    second = fixture();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((path: string) => {
+      if (path === "/api/auth/me") return ok(user("owner-a"));
+      if (path.endsWith("/report/attempts")) return ok(attempts);
+      if (path.endsWith("/check-1-1/snapshot")) return ok(first);
+      if (path.endsWith("/check-1-2/snapshot")) return ok(second);
+      if (path.endsWith("/check-1-1/image")) return firstImage.promise;
+      if (path.endsWith("/check-1-2/image"))
+        return Promise.resolve(
+          new Response(new Uint8Array([137, 80, 78, 71]), {
+            headers: { "Content-Type": "image/png" },
+          }),
+        );
+      return ok({}, 404);
+    }),
+  );
+  render(
+    <MemoryRouter initialEntries={["/runs/run-a/history/revision-1/report"]}>
+      <App />
+    </MemoryRouter>,
+  );
+  const select = await screen.findByLabelText("检查尝试");
+  fireEvent.change(select, { target: { value: "check-1-1" } });
+  fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
+  await screen.findByText(/状态：失败/);
+  fireEvent.change(select, { target: { value: "check-1-2" } });
+  fireEvent.click(screen.getByRole("button", { name: "切换报告预览" }));
+  await screen.findByText(/状态：已完成/);
+  const image = await screen.findByAltText("所选报告的保存影像");
+  expect(image.getAttribute("src")).toBe("blob:second");
+  await act(async () => {
+    firstImage.resolve(
+      new Response(new Uint8Array([137, 80, 78, 71]), {
+        headers: { "Content-Type": "image/png" },
+      }),
+    );
+    await Promise.resolve();
+  });
+  await waitFor(() => expect(makeUrl).toHaveBeenCalledTimes(1));
+  expect(screen.getByAltText("所选报告的保存影像").getAttribute("src")).toBe(
+    "blob:second",
+  );
+});
+
+it("keeps the authorized report printable when its image is missing", async () => {
+  const print = vi.spyOn(window, "print").mockImplementation(() => {});
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((path: string) => {
+      if (path === "/api/auth/me") return ok(user("owner-a"));
+      if (path.endsWith("/report/attempts")) return ok(attempts);
+      if (path.endsWith("/snapshot")) return ok(fixture());
+      if (path.endsWith("/image")) return ok({}, 410);
+      if (path.endsWith("/access"))
+        return ok({ authorized: true, userId: "owner-a" });
+      return ok({}, 404);
+    }),
+  );
+  render(
+    <MemoryRouter initialEntries={["/runs/run-a/history/revision-1/report"]}>
+      <App />
+    </MemoryRouter>,
+  );
+  fireEvent.change(await screen.findByLabelText("检查尝试"), {
+    target: { value: "check-1-2" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
+  await screen.findByText(/报告影像不可用/);
+  expect(screen.getByText(/固定报告 · 人工 v1/)).toBeTruthy();
+  const button = screen.getByRole("button", { name: "打印 / 另存 PDF" });
+  expect((button as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(button);
+  await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
+});
+
+it("shows an unavailable image state when the browser cannot decode it", async () => {
+  vi.stubGlobal(
+    "URL",
+    class extends URL {
+      static createObjectURL = vi.fn(() => "blob:corrupt");
+      static revokeObjectURL = vi.fn();
+    },
+  );
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((path: string) => {
+      if (path === "/api/auth/me") return ok(user("owner-a"));
+      if (path.endsWith("/report/attempts")) return ok(attempts);
+      if (path.endsWith("/snapshot")) return ok(fixture());
+      if (path.endsWith("/image"))
+        return Promise.resolve(
+          new Response("bad", { headers: { "Content-Type": "image/png" } }),
+        );
+      return ok({}, 404);
+    }),
+  );
+  render(
+    <MemoryRouter initialEntries={["/runs/run-a/history/revision-1/report"]}>
+      <App />
+    </MemoryRouter>,
+  );
+  fireEvent.change(await screen.findByLabelText("检查尝试"), {
+    target: { value: "check-1-2" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
+  const image = await screen.findByAltText("所选报告的保存影像");
+  fireEvent.error(image);
+  expect(await screen.findByText(/报告影像不可用/)).toBeTruthy();
+  expect(screen.getByText(/固定报告 · 人工 v1/)).toBeTruthy();
+  expect(
+    (
+      screen.getByRole("button", {
+        name: "打印 / 另存 PDF",
+      }) as HTMLButtonElement
+    ).disabled,
+  ).toBe(false);
+});
+
 it("opens from owned history, requires explicit choice and downloads the frozen preview as JSON", async () => {
   const input = fixture();
   let blob: Blob | undefined;
@@ -119,7 +347,7 @@ it("opens from owned history, requires explicit choice and downloads the frozen 
     if (path.endsWith("/check-1-2/access"))
       return ok({ authorized: true, userId: "owner-a" });
     if (options?.method && options.method !== "GET") return ok({}, 405);
-    return ok({}, 404);
+    return path.endsWith("/image") ? ok({}, 410) : ok({}, 404);
   });
   vi.stubGlobal("fetch", mock);
   render(
@@ -175,7 +403,7 @@ it("retries a failed snapshot while keeping the selected attempt", async () => {
       if (path.endsWith("/report/attempts")) return ok(attempts);
       if (path.endsWith("/check-1-2/snapshot"))
         return ++calls === 1 ? ok({}, 503) : ok(fixture());
-      return ok({}, 404);
+      return path.endsWith("/image") ? ok({}, 410) : ok({}, 404);
     }),
   );
   render(
@@ -202,7 +430,7 @@ it("clears the old account report and ignores a late snapshot after account chan
       if (path === "/api/auth/me") return ok(user(account));
       if (path.endsWith("/report/attempts")) return ok(attempts);
       if (path.endsWith("/snapshot")) return pending.promise;
-      return ok({}, 404);
+      return path.endsWith("/image") ? ok({}, 410) : ok({}, 404);
     }),
   );
   render(
@@ -250,7 +478,7 @@ it("keeps the opened report when another attempt is selected and switches only o
       if (path.endsWith("/report/attempts")) return ok(attempts);
       if (path.endsWith("/check-1-1/snapshot")) return ok(first);
       if (path.endsWith("/check-1-2/snapshot")) return ok(second);
-      return ok({}, 404);
+      return path.endsWith("/image") ? ok({}, 410) : ok({}, 404);
     }),
   );
   render(
@@ -289,7 +517,7 @@ it("surfaces an access failure without producing JSON and allows retry", async (
         return ++accessCalls === 1
           ? ok({}, 503)
           : ok({ authorized: true, userId: "owner-a" });
-      return ok({}, 404);
+      return path.endsWith("/image") ? ok({}, 410) : ok({}, 404);
     }),
   );
   render(
@@ -323,7 +551,7 @@ it("clears private preview after explicit logout", async () => {
       }
       if (path.endsWith("/report/attempts")) return ok(attempts);
       if (path.endsWith("/snapshot")) return ok(fixture());
-      return ok({}, 404);
+      return path.endsWith("/image") ? ok({}, 410) : ok({}, 404);
     }),
   );
   render(
@@ -353,7 +581,7 @@ it("preserves the frozen report across successful same-account revalidation", as
         snapshots++;
         return ok(fixture());
       }
-      return ok({}, 404);
+      return path.endsWith("/image") ? ok({}, 410) : ok({}, 404);
     }),
   );
   render(
@@ -396,7 +624,7 @@ it("keeps the report entry available for an older history with missing source fi
           check: null,
         });
       if (path.endsWith("/report/attempts")) return ok({ items: [] });
-      return ok({}, 404);
+      return path.endsWith("/image") ? ok({}, 410) : ok({}, 404);
     }),
   );
   render(
@@ -418,7 +646,7 @@ it("clears the snapshot if report access is revoked during same-account revalida
       if (path.endsWith("/report/attempts"))
         return ++attemptRequests === 1 ? ok(attempts) : ok({}, 404);
       if (path.endsWith("/snapshot")) return ok(fixture());
-      return ok({}, 404);
+      return path.endsWith("/image") ? ok({}, 410) : ok({}, 404);
     }),
   );
   render(
@@ -473,7 +701,7 @@ it("constrains report and history content while retaining full selected time and
           ],
         });
       if (path.endsWith("/snapshot")) return ok(input);
-      return ok({}, 404);
+      return path.endsWith("/image") ? ok({}, 410) : ok({}, 404);
     }),
   );
   const { container } = render(
@@ -521,7 +749,7 @@ it("prints only the open snapshot after a read-only authorization check, even wh
     if (path.endsWith("/check-1-2/access"))
       return ok({ authorized: true, userId: "owner-a" });
     if (options?.method && options.method !== "GET") return ok({}, 405);
-    return ok({}, 404);
+    return path.endsWith("/image") ? ok({}, 410) : ok({}, 404);
   });
   vi.stubGlobal("fetch", mock);
   render(
@@ -560,7 +788,7 @@ it("does not print if report access is revoked and clears the preview", async ()
       if (path.endsWith("/report/attempts")) return ok(attempts);
       if (path.endsWith("/snapshot")) return ok(fixture());
       if (path.endsWith("/access")) return ok({}, 404);
-      return ok({}, 404);
+      return path.endsWith("/image") ? ok({}, 410) : ok({}, 404);
     }),
   );
   render(

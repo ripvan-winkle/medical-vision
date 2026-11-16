@@ -52,6 +52,8 @@ type Memory = {
   authorize: (owner: string) => void;
   clear: () => void;
   track: (controller: AbortController) => () => void;
+  registerNavigationGuard: (guard: (path: string) => boolean) => () => void;
+  guardNavigation: (path: string) => boolean;
 };
 const Context = createContext<Memory | null>(null);
 const PREFIX = "vision-review-pending:";
@@ -162,6 +164,20 @@ export function DraftMemoryProvider({ children }: { children: ReactNode }) {
     new Map<string, { owner: string; content: string; revision: number }>(),
   );
   const ownerRef = useRef<string | null>(null);
+  const navigationGuard = useRef<((path: string) => boolean) | null>(null);
+  const registerNavigationGuard = useCallback(
+    (guard: (path: string) => boolean) => {
+      navigationGuard.current = guard;
+      return () => {
+        if (navigationGuard.current === guard) navigationGuard.current = null;
+      };
+    },
+    [],
+  );
+  const guardNavigation = useCallback(
+    (path: string) => navigationGuard.current?.(path) ?? false,
+    [],
+  );
   const controllers = useRef(new Set<AbortController>());
   const [state, setState] = useState({
     owner: null as string | null,
@@ -208,8 +224,18 @@ export function DraftMemoryProvider({ children }: { children: ReactNode }) {
       authorize,
       clear,
       track,
+      registerNavigationGuard,
+      guardNavigation,
     }),
-    [state, suspend, authorize, clear, track],
+    [
+      state,
+      suspend,
+      authorize,
+      clear,
+      track,
+      registerNavigationGuard,
+      guardNavigation,
+    ],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

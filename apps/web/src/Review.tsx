@@ -132,27 +132,19 @@ export function Review({
         const reasonId = `review-reason-${original.reference}`;
         const editId = `review-edit-${original.reference}`;
         return (
-          <SurfaceCard
-            key={original.reference}
-            title={`${original.label}（${original.reference}）`}
-            description={
-              item.opinion === "未复核" || missing ? "未完成" : "本项已填写"
-            }
-          >
+          <section className="review-finding" key={original.reference}>
+            <div className="review-row-heading">
+              <strong>
+                {original.label}（{original.reference}）
+              </strong>
+              <span>
+                {item.opinion === "未复核" || missing ? "未完成" : "本项已填写"}
+              </span>
+            </div>
             <p>
               模型分数原值（未经校准）：
               {original.score === null ? "缺失" : String(original.score)}
             </p>
-            <p>
-              <strong>机器原稿（只读）：</strong>
-              {original.text}
-            </p>
-            <Button
-              onClick={() => onLocate(original.reference)}
-              aria-label={`定位${original.label}的原始证据（${original.reference}）`}
-            >
-              定位原始证据
-            </Button>
             <fieldset className="review-opinions">
               <legend>{original.label}的复核意见</legend>
               {(["未复核", "认可", "存疑", "不同意"] as const).map(
@@ -198,19 +190,36 @@ export function Review({
                 请填写此意见的理由；输入会保留在本页面。
               </p>
             )}
-            <label className="review-label" htmlFor={editId}>
-              {original.label}的人工解释
-            </label>
-            <Input.TextArea
-              id={editId}
-              maxLength={8192}
-              value={item.text}
-              onChange={(e) =>
-                update(original.reference, { text: e.target.value })
-              }
-              autoSize={{ minRows: 3 }}
-            />
-          </SurfaceCard>
+            <details className="review-compare">
+              <summary>机器原稿与人工稿对照</summary>
+              <div className="review-compare-columns">
+                <div>
+                  <strong>机器原稿（只读）：</strong>
+                  <p>{original.text}</p>
+                  <Button
+                    onClick={() => onLocate(original.reference)}
+                    aria-label={`定位${original.label}的原始证据（${original.reference}）`}
+                  >
+                    定位原始证据
+                  </Button>
+                </div>
+                <div>
+                  <label className="review-label" htmlFor={editId}>
+                    {original.label}的人工解释
+                  </label>
+                  <Input.TextArea
+                    id={editId}
+                    maxLength={8192}
+                    value={item.text}
+                    onChange={(e) =>
+                      update(original.reference, { text: e.target.value })
+                    }
+                    autoSize={{ minRows: 3 }}
+                  />
+                </div>
+              </div>
+            </details>
+          </section>
         );
       })}
       <SurfaceCard title="总体备注">

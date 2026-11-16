@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { Alert, Button } from "./ui-contract/components";
 import { Review, type ReviewOriginal } from "./Review";
@@ -19,6 +19,9 @@ type Props = {
   onLocate: (reference: string) => void;
   onIdentityFailure: (reason: "401" | "503") => void;
   onRefreshOriginal: () => void;
+  onRequestAttention?: () => void;
+  onDraftStatusChange?: (status: string) => void;
+  onFormalStatusChange?: (status: string) => void;
 };
 type ServerDraft = {
   base_token: string;
@@ -68,8 +71,16 @@ function DraftReview({
   onLocate,
   onIdentityFailure,
   onRefreshOriginal,
+  onRequestAttention,
+  onDraftStatusChange,
+  onFormalStatusChange,
 }: Props) {
   const memory = useDraftMemory()!;
+  const sourceKey = JSON.stringify(originals);
+  const stableOriginals = useMemo(
+    () => JSON.parse(sourceKey) as ReviewOriginal[],
+    [sourceKey],
+  );
   const { owner, active, epoch, drafts, track, historyGrants } = memory;
   const [entry, setEntry] = useState<MemoryDraft | null>(null);
   const [mode, setMode] = useState<Mode>("loading");
@@ -77,10 +88,13 @@ function DraftReview({
   const [originalsCurrent, setOriginalsCurrent] = useState(false);
   const [resetKey, setResetKey] = useState(0);
   const [historyPrompt, setHistoryPrompt] = useState(false);
+  const [emptyExit, setEmptyExit] = useState(false);
   const [historyBusy, setHistoryBusy] = useState(false);
   const [historyError, setHistoryError] = useState("");
   const saveRef = useRef<FormalSaveHandle>(null);
   const historyDialogRef = useRef<HTMLDivElement>(null);
+  const destination = useRef(`/runs/${runId}/history`);
+  const navigationHandler = useRef<(path: string) => boolean>(() => false);
   const generation = useRef(0);
   const saveOperation = useRef(0);
   const sourceGeneration = useRef({
@@ -191,7 +205,7 @@ function DraftReview({
             .sort((a, b) => a.reference.localeCompare(b.reference));
         const originalMatches =
           Array.isArray(sourceItems) &&
-          same(normalize(sourceItems), normalize(originals));
+          same(normalize(sourceItems), normalize(stableOriginals));
         if (signal.aborted) return;
         setLatest(server);
         setOriginalsCurrent(originalMatches);
@@ -206,7 +220,7 @@ function DraftReview({
               formalBase: server.draft?.base_revision_id ?? null,
               persistedBase: server.draft?.base_token,
               persistedFormalBase: server.draft?.base_revision_id ?? null,
-              content: server.draft?.content ?? blank(originals),
+              content: server.draft?.content ?? blank(stableOriginals),
               dirty: false,
             },
           );
@@ -267,7 +281,7 @@ function DraftReview({
             formalBase: server.draft?.base_revision_id ?? null,
             persistedBase: server.draft?.base_token,
             persistedFormalBase: server.draft?.base_revision_id ?? null,
-            content: server.draft?.content ?? blank(originals),
+            content: server.draft?.content ?? blank(stableOriginals),
             dirty: false,
           });
           setMode(
@@ -286,7 +300,7 @@ function DraftReview({
           setMode("unavailable");
       }
     },
-    [baseUrl, drafts, fetchJson, originals, owner, runId, setCurrent],
+    [baseUrl, drafts, fetchJson, stableOriginals, owner, runId, setCurrent],
   );
   useEffect(() => {
     if (!active || !owner) return;
@@ -419,9 +433,42 @@ function DraftReview({
     if (mode === "clean" || mode === "dirty" || mode === "rejected")
       setMode("dirty");
   }
-  function openHistory() {
+  useEffect(() => {
+    const status =
+      mode === "loading"
+        ? "草稿状态核对中"
+        : mode === "clean" && entry
+          ? entry.revision
+            ? "草稿已同步，未代表正式保存"
+            : "无已同步草稿"
+          : mode === "dirty" || mode === "rejected"
+            ? "人工草稿未同步"
+            : mode === "saving"
+              ? "草稿同步中"
+              : mode === "conflict"
+                ? "草稿存在冲突"
+                : "草稿状态待处理";
+    onDraftStatusChange?.(status);
+  }, [mode, entry, onDraftStatusChange]);
+  navigationHandler.current = (path: string) => {
     const current = entryRef.current;
-    if (!current || !active || !owner) return;
+    if (!current || !active || !owner) {
+      const retained = drafts.get(runId);
+      if (
+        active &&
+        owner &&
+        mode === "unavailable" &&
+        !current &&
+        !retained &&
+        !readMarker(runId) &&
+        !readSaveMarker(runId)
+      ) {
+        destination.current = path;
+        setEmptyExit(true);
+      }
+      onRequestAttention?.();
+      return true;
+    }
     if (
       current.dirty ||
       current.revision ||
@@ -429,9 +476,22 @@ function DraftReview({
       readMarker(runId) ||
       readSaveMarker(runId)
     ) {
+      destination.current = path;
       setHistoryError("");
       setHistoryPrompt(true);
-    } else navigate(`/runs/${runId}/history`);
+      onRequestAttention?.();
+      return true;
+    }
+    return false;
+  };
+  useEffect(
+    () =>
+      memory.registerNavigationGuard((path) => navigationHandler.current(path)),
+    [memory.registerNavigationGuard],
+  );
+  function openHistory() {
+    const path = `/runs/${runId}/history`;
+    if (!navigationHandler.current(path)) navigate(path);
   }
   function historySaved(content: DraftContent) {
     const current = entryRef.current;
@@ -456,7 +516,7 @@ function DraftReview({
       revision: current.revision,
     });
     setHistoryPrompt(false);
-    navigate(`/runs/${runId}/history`);
+    navigate(destination.current);
   }
   function captureSaveProof() {
     saveOperation.current++;
@@ -588,7 +648,7 @@ function DraftReview({
       }
       drafts.delete(runId);
       setHistoryPrompt(false);
-      navigate(`/runs/${runId}/history`);
+      navigate(destination.current);
     } catch {
       if (!signal.aborted)
         setHistoryError("无法确认放弃草稿，输入已保留；请重新核对后重试。");
@@ -682,6 +742,22 @@ function DraftReview({
         <Button onClick={queryAgain}>
           {mode === "unknown_suspended" ? "查询原操作" : "重新查询草稿"}
         </Button>
+        {emptyExit && (
+          <div role="dialog" aria-label="草稿服务不可用时离开">
+            <p>
+              尚未读取到草稿，本页没有本地输入或待确认操作。可以离开，或留在此处重试；服务端是否存在草稿尚未确认。
+            </p>
+            <Button
+              onClick={() => {
+                setEmptyExit(false);
+                navigate(destination.current);
+              }}
+            >
+              确认离开
+            </Button>
+            <Button onClick={() => setEmptyExit(false)}>留在此处</Button>
+          </div>
+        )}
       </div>
     );
   if (
@@ -715,6 +791,7 @@ function DraftReview({
             onHistorySaved={historySaved}
             captureSaveProof={captureSaveProof}
             onConfirmedSave={confirmedSave}
+            onStatusChange={onFormalStatusChange}
           />
           <Button id="history-open" onClick={openHistory}>
             查看正式版本历史
@@ -724,10 +801,14 @@ function DraftReview({
               ref={historyDialogRef}
               tabIndex={-1}
               role="dialog"
-              aria-label="切换历史前处理草稿"
+              aria-label={
+                destination.current.includes(`/runs/${runId}/history`)
+                  ? "切换历史前处理草稿"
+                  : "离开前处理草稿"
+              }
             >
               <p>
-                当前草稿可能包含未保存或已同步内容。保存后查看历史，或明确放弃当前草稿；其他标签的新草稿不会被覆盖。
+                当前草稿可能包含未保存或已同步内容。保存后继续，或明确放弃当前草稿；其他标签的新草稿不会被覆盖。
               </p>
               {historyError && <p role="alert">{historyError}</p>}
               <Button
@@ -745,13 +826,17 @@ function DraftReview({
                   historySaveOperation.current = saveOperation.current;
                 }}
               >
-                保存后查看历史
+                {destination.current.includes(`/runs/${runId}/history`)
+                  ? "保存后查看历史"
+                  : "保存后继续"}
               </Button>
               <Button
                 disabled={historyBusy}
                 onClick={() => void discardForHistory()}
               >
-                放弃草稿并查看历史
+                {destination.current.includes(`/runs/${runId}/history`)
+                  ? "放弃草稿并查看历史"
+                  : "放弃草稿并继续"}
               </Button>
               <Button
                 disabled={historyBusy}

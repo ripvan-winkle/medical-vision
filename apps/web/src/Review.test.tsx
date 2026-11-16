@@ -110,10 +110,13 @@ it("edits five local opinions, preserves reasons and original evidence, and loca
   });
   expect(screen.getAllByText(/a的肺不张机器原稿/).length).toBeGreaterThan(0);
   expect(screen.getByText(/E3 · 缺失/)).toBeTruthy();
+  fireEvent.click(screen.getAllByText("机器原稿与人工稿对照")[0]);
   fireEvent.click(
     screen.getByRole("button", { name: "定位肺不张的原始证据（E1）" }),
   );
-  expect(document.activeElement).toBe(screen.getByLabelText("肺不张的证据 E1"));
+  expect(
+    await screen.findByRole("dialog", { name: "证据详情（只读）" }),
+  ).toBeTruthy();
   expect(
     fetchMock.mock.calls.every(([path]) =>
       path.startsWith("/api/research-runs/"),
@@ -189,7 +192,11 @@ it("marks all five opinions complete without turning a missing score into zero",
   renderRun();
   fireEvent.click(await screen.findByRole("button", { name: "开始人工复核" }));
   for (const label of labels) {
-    fireEvent.click(within(screen.getByRole("group", { name: `${label}的复核意见` })).getByLabelText("认可"));
+    fireEvent.click(
+      within(
+        screen.getByRole("group", { name: `${label}的复核意见` }),
+      ).getByLabelText("认可"),
+    );
   }
   expect(screen.getByText(/五项意见均已填写；内容仍仅在本页面/)).toBeTruthy();
   expect(screen.getByText("模型分数原值（未经校准）：缺失")).toBeTruthy();

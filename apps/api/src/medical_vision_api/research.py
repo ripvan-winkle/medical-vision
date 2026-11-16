@@ -439,7 +439,7 @@ def serialize(conn, row):
     evidence = (
         conn.execute(
             text(
-                "SELECT input_sha256,saved_sha256,model_version,preprocessing_version,is_synthetic,items FROM vision_research_evidence WHERE run_id=:id"
+                "SELECT input_sha256,saved_sha256,model_version,preprocessing_version,is_synthetic,items,created_at FROM vision_research_evidence WHERE run_id=:id"
             ),
             {"id": run_id},
         )

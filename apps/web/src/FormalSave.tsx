@@ -40,6 +40,7 @@ type Props = {
   draftBusy: boolean;
   sourceVerified: boolean;
   onHistorySaved: (content: DraftContent) => void;
+  onStatusChange?: (status: string) => void;
   captureSaveProof: () => FrozenSave["proof"];
   onConfirmedSave: (
     frozen: FrozenSave,
@@ -65,6 +66,7 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
       draftBusy,
       sourceVerified,
       onHistorySaved,
+      onStatusChange,
       captureSaveProof,
       onConfirmedSave,
     },
@@ -92,6 +94,23 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
     const confirmedCallback = useRef(onConfirmedSave);
     confirmedCallback.current = onConfirmedSave;
     const root = `/api/research-runs/${runId}`;
+    useEffect(() => {
+      const label =
+        state === "ready" && head
+          ? head.latest
+            ? `正式版本 v${head.latest.number} 已保存`
+            : "尚无正式版本"
+          : state === "sending"
+            ? "正式版本保存中"
+            : state === "unknown"
+              ? "正式保存结果未知"
+              : state === "conflict"
+                ? "正式版本存在冲突"
+                : state === "unavailable"
+                  ? "正式版本状态不可用"
+                  : "正式版本状态核对中";
+      onStatusChange?.(label);
+    }, [state, head, onStatusChange]);
 
     async function request(
       path: string,

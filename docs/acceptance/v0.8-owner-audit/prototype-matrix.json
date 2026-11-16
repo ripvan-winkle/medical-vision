@@ -1,0 +1,650 @@
+[
+  {
+    "name": "01-login.png",
+    "scope": "替换",
+    "requirement": "R01，L01/A01",
+    "result": "已替换，非原样",
+    "note": "独立受邀身份、首次设置和admin列表替代旧共用身份；左右登录页替代居中卡。",
+    "sha256": "a5a25901a46d19af3dfc5cd56329afcbc0206655d2f374222aace55c14356c5a"
+  },
+  {
+    "name": "01b-login-loading.png",
+    "scope": "替换",
+    "requirement": "R01，L01/A01",
+    "result": "已替换，非原样",
+    "note": "独立受邀身份、首次设置和admin列表替代旧共用身份；左右登录页替代居中卡。",
+    "sha256": "059a6eed8e0a0eedd69d29b814926f09800aff5de06c9e10c1c568a74f37618b"
+  },
+  {
+    "name": "01c-login-error.png",
+    "scope": "替换",
+    "requirement": "R01，L01/A01",
+    "result": "已替换，非原样",
+    "note": "独立受邀身份、首次设置和admin列表替代旧共用身份；左右登录页替代居中卡。",
+    "sha256": "2f1731cf0ec88e369c02b429839566f6d453a28626c497b0a1c74f2e5e4dd1d7"
+  },
+  {
+    "name": "01d-login-expired.png",
+    "scope": "替换",
+    "requirement": "R01，L01/A01",
+    "result": "已替换，非原样",
+    "note": "独立受邀身份、首次设置和admin列表替代旧共用身份；左右登录页替代居中卡。",
+    "sha256": "be7e80f2a1c0eb695955badf43d8a5c9d35c8415f5253bd659c12eb7bf27d75c"
+  },
+  {
+    "name": "01e-account-menu.png",
+    "scope": "替换",
+    "requirement": "R01，L01/A01",
+    "result": "已替换，非原样",
+    "note": "独立受邀身份、首次设置和admin列表替代旧共用身份；左右登录页替代居中卡。",
+    "sha256": "30dee93c3fa372300750bc493b100d0350120e6bc639fb60b3ab0898488b23af"
+  },
+  {
+    "name": "01f-account-settings.png",
+    "scope": "替换",
+    "requirement": "R01，MVP",
+    "result": "已替换，非原样",
+    "note": "独立受邀身份、首次设置和admin列表替代旧共用身份；左右登录页替代居中卡。",
+    "sha256": "fb8dd6dce94fbd4cac6784768cdb0234bf399f6fd8ee4d4d3c45b34a3cc9a3f6"
+  },
+  {
+    "name": "02-workspace.png",
+    "scope": "改绘",
+    "requirement": "R02/R03/R06，U01/U02",
+    "result": "有对应能力，结构有差异",
+    "note": "上传/五样例→确认→待分析记录→手动启动；来源在确认页，非样例来源浮层/放大弹窗；无最近研究表(P1)。",
+    "sha256": "29084d57089f857e536f658e99a017c7e7883b4f6eac142367d477b90505ae82"
+  },
+  {
+    "name": "02b-sample-source.png",
+    "scope": "改绘",
+    "requirement": "R02/R03/R06，U01/U02",
+    "result": "有对应能力，结构有差异",
+    "note": "上传/五样例→确认→待分析记录→手动启动；来源在确认页，非样例来源浮层/放大弹窗；无最近研究表(P1)。",
+    "sha256": "eeb33765efcddeb4712723e676ed4f211b22678a379667018a8e8f20132d68ed"
+  },
+  {
+    "name": "02c-sample-zoom.png",
+    "scope": "改绘",
+    "requirement": "R02/R03/R06，U01/U02",
+    "result": "有对应能力，结构有差异",
+    "note": "上传/五样例→确认→待分析记录→手动启动；来源在确认页，非样例来源浮层/放大弹窗；无最近研究表(P1)。",
+    "sha256": "6e524d26f01853a14c35e053ab30348eee56d27009d8369f25df1acf8e6ef5aa"
+  },
+  {
+    "name": "03-confirm.png",
+    "scope": "改绘",
+    "requirement": "R02/R03/R06，U01/U02",
+    "result": "有对应能力，结构有差异",
+    "note": "上传/五样例→确认→待分析记录→手动启动；来源在确认页，非样例来源浮层/放大弹窗；无最近研究表(P1)。",
+    "sha256": "e88965480d3942dc34d0038e20e52e36ab9ca58334ac5c3e570b5202a1ada0f7"
+  },
+  {
+    "name": "03b-confirm-checked.png",
+    "scope": "改绘",
+    "requirement": "R02/R03/R06，U01/U02",
+    "result": "有对应能力，结构有差异",
+    "note": "上传/五样例→确认→待分析记录→手动启动；来源在确认页，非样例来源浮层/放大弹窗；无最近研究表(P1)。",
+    "sha256": "b0e93c1c44364567885ded8f7e35d135d738f2e928975b7e273754c243c51550"
+  },
+  {
+    "name": "03c-confirm-payload.png",
+    "scope": "改绘",
+    "requirement": "R02/R03/R06，U01/U02",
+    "result": "有对应能力，结构有差异",
+    "note": "上传/五样例→确认→待分析记录→手动启动；来源在确认页，非样例来源浮层/放大弹窗；无最近研究表(P1)。",
+    "sha256": "700b2d8e404b32211997a6eabfc57b05717190ba0dfb5ce71e0af9fe3c30b8f3"
+  },
+  {
+    "name": "04-analyzing.png",
+    "scope": "视觉沿用",
+    "requirement": "R04–R08/R14/R15/R18，U03/U04/U06",
+    "result": "有对应能力，结构有差异",
+    "note": "结果为纵向卡片；左图右五项仍在，但前置说明/阶段挤占首屏；无原Evidence抽屉/标签工作区/句下定位。",
+    "sha256": "38338f6d4c3c744694b4fa96d983468aea2e42f31a0fad21db9937c42aa0f2a5"
+  },
+  {
+    "name": "04b-partial-vision-ready.png",
+    "scope": "视觉沿用",
+    "requirement": "R04–R08/R14/R15/R18，U03/U04/U06",
+    "result": "有对应能力，结构有差异",
+    "note": "结果为纵向卡片；左图右五项仍在，但前置说明/阶段挤占首屏；无原Evidence抽屉/标签工作区/句下定位。",
+    "sha256": "68398acf1918d11409629dcb748583f800dac95a8a4b5ab43616d919a8bfffd3"
+  },
+  {
+    "name": "05-result.png",
+    "scope": "视觉沿用",
+    "requirement": "R04–R08/R14/R15/R18，U03/U04/U06",
+    "result": "有对应能力，结构有差异",
+    "note": "结果为纵向卡片；左图右五项仍在，但前置说明/阶段挤占首屏；无原Evidence抽屉/标签工作区/句下定位。",
+    "sha256": "9481bd1a6dc4c5fa6862189c9b3c5c2ae5763c06536440a0d730b5e598c10ebe"
+  },
+  {
+    "name": "05b-overlay-all.png",
+    "scope": "后置",
+    "requirement": "R06，P1",
+    "result": "不纳入P0",
+    "note": "按现行PRD排除；缺少本图能力不计P0漏项。",
+    "sha256": "aa1eb0ca78ff31e0635ab54f4b12d8f8c8008aae60591c21bbde235e75a5b9f7"
+  },
+  {
+    "name": "05c-overlay-selected.png",
+    "scope": "后置",
+    "requirement": "R06，P1",
+    "result": "不纳入P0",
+    "note": "按现行PRD排除；缺少本图能力不计P0漏项。",
+    "sha256": "f3956326231e9bd6be2f4ca77caa581a97798b1294a3e758c22f1a15912878d8"
+  },
+  {
+    "name": "05d-evaluation.png",
+    "scope": "视觉沿用",
+    "requirement": "R04–R08/R14/R15/R18，U03/U04/U06",
+    "result": "有对应能力，结构有差异",
+    "note": "结果为纵向卡片；左图右五项仍在，但前置说明/阶段挤占首屏；无原Evidence抽屉/标签工作区/句下定位。",
+    "sha256": "695e2177424a11294f7bba9b0a08e9ff1ca64e552943d6885cf29e9bc674b472"
+  },
+  {
+    "name": "05e-tooltip.png",
+    "scope": "视觉沿用",
+    "requirement": "R04–R08/R14/R15/R18，U03/U04/U06",
+    "result": "有对应能力，结构有差异",
+    "note": "结果为纵向卡片；左图右五项仍在，但前置说明/阶段挤占首屏；无原Evidence抽屉/标签工作区/句下定位。",
+    "sha256": "5494b6adddd15ce3a884d38655dd9d41fd5775a1cee86daacd197573c16d999d"
+  },
+  {
+    "name": "06-evidence.png",
+    "scope": "视觉沿用",
+    "requirement": "R04–R08/R14/R15/R18，U03/U04/U06",
+    "result": "有对应能力，结构有差异",
+    "note": "结果为纵向卡片；左图右五项仍在，但前置说明/阶段挤占首屏；无原Evidence抽屉/标签工作区/句下定位。",
+    "sha256": "b6e3be659238aa53540a6b0e66975b1822978bffa4da5a380486b66bf078e1fa"
+  },
+  {
+    "name": "06b-knowledge-drawer.png",
+    "scope": "后置",
+    "requirement": "R11，P1",
+    "result": "不纳入P0",
+    "note": "按现行PRD排除；缺少本图能力不计P0漏项。",
+    "sha256": "7c73348a5bc98b5dd8c8b007612e8ce4c28e7e1bbe895b074656b5ca9dfe5659"
+  },
+  {
+    "name": "06c-evidence-source.png",
+    "scope": "视觉沿用",
+    "requirement": "R04–R08/R14/R15/R18，U03/U04/U06",
+    "result": "有对应能力，结构有差异",
+    "note": "结果为纵向卡片；左图右五项仍在，但前置说明/阶段挤占首屏；无原Evidence抽屉/标签工作区/句下定位。",
+    "sha256": "e5f3c7c01327ef419288bbd4bbf4c62fb7f64f31193f72fb1355a357695567c0"
+  },
+  {
+    "name": "06d-knowledge-empty.png",
+    "scope": "后置",
+    "requirement": "R11，P1",
+    "result": "不纳入P0",
+    "note": "按现行PRD排除；缺少本图能力不计P0漏项。",
+    "sha256": "77eea5382c88be1eaf33707b250ceb7d2a24f06ed6857e3b1216e721c9eb00d2"
+  },
+  {
+    "name": "06e-knowledge-failed.png",
+    "scope": "后置",
+    "requirement": "R11，P1",
+    "result": "不纳入P0",
+    "note": "按现行PRD排除；缺少本图能力不计P0漏项。",
+    "sha256": "b6071902c066e4831168bc4c10790b165a0080284af8b8250292c4802840a6bc"
+  },
+  {
+    "name": "07-checks.png",
+    "scope": "视觉沿用",
+    "requirement": "R04–R08/R14/R15/R18，U03/U04/U06",
+    "result": "有对应能力，结构有差异",
+    "note": "结果为纵向卡片；左图右五项仍在，但前置说明/阶段挤占首屏；无原Evidence抽屉/标签工作区/句下定位。",
+    "sha256": "7e9cdd3db1fb3faafc576871ba797982fb024c84be024c07ad0490bcf52e85d8"
+  },
+  {
+    "name": "07b-checks-located.png",
+    "scope": "视觉沿用",
+    "requirement": "R04–R08/R14/R15/R18，U03/U04/U06",
+    "result": "有对应能力，结构有差异",
+    "note": "结果为纵向卡片；左图右五项仍在，但前置说明/阶段挤占首屏；无原Evidence抽屉/标签工作区/句下定位。",
+    "sha256": "4bb247eb35c941a93846863021299b7ba230a77d71246f233e1d0dd68b707db3"
+  },
+  {
+    "name": "08-review.png",
+    "scope": "改绘",
+    "requirement": "R09/R12/R13/R18，U05/S01",
+    "result": "有对应能力，结构有差异",
+    "note": "五项四态/理由/正文/备注/同步与保存存在；复核卡片插入影像上方，非影像下方五行工作区；句级差异为P1。",
+    "sha256": "1b44270740ba624ffd76e2ff81c0b3a8ff2bc62aeabf185471cea2b4a7111336"
+  },
+  {
+    "name": "08b-review-doubt.png",
+    "scope": "改绘",
+    "requirement": "R09/R12/R13/R18，U05/S01",
+    "result": "有对应能力，结构有差异",
+    "note": "五项四态/理由/正文/备注/同步与保存存在；复核卡片插入影像上方，非影像下方五行工作区；句级差异为P1。",
+    "sha256": "9253d8fe6356f987ec4b1b7656cead46d300d4e0939c5dc11c151647a7839ad6"
+  },
+  {
+    "name": "08c-compare.png",
+    "scope": "改绘",
+    "requirement": "R09/R12，U05",
+    "result": "有对应能力，结构有差异",
+    "note": "五项四态/理由/正文/备注/同步与保存存在；复核卡片插入影像上方，非影像下方五行工作区；句级差异为P1。",
+    "sha256": "465a151b8d2d484ae5bfa8360bffd439f90b8b9738418f25010057699160f1f7"
+  },
+  {
+    "name": "08d-interp-editing.png",
+    "scope": "改绘",
+    "requirement": "R09/R12，U05",
+    "result": "有对应能力，结构有差异",
+    "note": "五项四态/理由/正文/备注/同步与保存存在；复核卡片插入影像上方，非影像下方五行工作区；句级差异为P1。",
+    "sha256": "6ef45d319bb0bc0b2a0e9885a6a47afaeecebcdc1ab1f4478ee05157b16741c9"
+  },
+  {
+    "name": "08e-interp-edited.png",
+    "scope": "改绘",
+    "requirement": "R09/R12，U05",
+    "result": "有对应能力，结构有差异",
+    "note": "五项四态/理由/正文/备注/同步与保存存在；复核卡片插入影像上方，非影像下方五行工作区；句级差异为P1。",
+    "sha256": "c1d4e44764b328bce563d935e0de70bf1ede41c40886f770b806a034142ebea9"
+  },
+  {
+    "name": "08f-checks-stale.png",
+    "scope": "改绘",
+    "requirement": "R09/R12/R13/R18，U05/S01",
+    "result": "有对应能力，结构有差异",
+    "note": "五项四态/理由/正文/备注/同步与保存存在；复核卡片插入影像上方，非影像下方五行工作区；句级差异为P1。",
+    "sha256": "9b87881886827dec1d0fef1532434e268cb1f3393a4c1cd74fd2ceaef790a968"
+  },
+  {
+    "name": "08g-review-reason-error.png",
+    "scope": "改绘",
+    "requirement": "R09/R12/R13/R18，U05/S01",
+    "result": "有对应能力，结构有差异",
+    "note": "五项四态/理由/正文/备注/同步与保存存在；复核卡片插入影像上方，非影像下方五行工作区；句级差异为P1。",
+    "sha256": "72e337d9f94695f6b44058a9ef8d514b61aea62cb6f1c6dc3cfba1021a96a96d"
+  },
+  {
+    "name": "08h-leave-unsaved.png",
+    "scope": "改绘",
+    "requirement": "R09/R12/R13/R18，U05/S01",
+    "result": "有对应能力，结构有差异",
+    "note": "五项四态/理由/正文/备注/同步与保存存在；复核卡片插入影像上方，非影像下方五行工作区；句级差异为P1。",
+    "sha256": "96259ac57c87f31873b3b3a74e42e19027949eb3863349f192bcd1e9e4f18446"
+  },
+  {
+    "name": "09-chat-empty.png",
+    "scope": "后置",
+    "requirement": "R10/R11/R13，P1/P2；MVP不带入口",
+    "result": "不纳入P0",
+    "note": "按现行PRD排除；缺少本图能力不计P0漏项。",
+    "sha256": "10010c78120a771178258e3c997c2d298c5b8e30b112a0a6ff35819e29948a11"
+  },
+  {
+    "name": "09b-chat-round1.png",
+    "scope": "后置",
+    "requirement": "R10/R11/R13，P1/P2；MVP不带入口",
+    "result": "不纳入P0",
+    "note": "按现行PRD排除；缺少本图能力不计P0漏项。",
+    "sha256": "b2f0010a5c4507569bb0406f3a0f5c370cef3d4c1e12b4a75e2feebaae56e162"
+  },
+  {
+    "name": "09c-chat-knowledge.png",
+    "scope": "后置",
+    "requirement": "R10/R11/R13，P1/P2；MVP不带入口",
+    "result": "不纳入P0",
+    "note": "按现行PRD排除；缺少本图能力不计P0漏项。",
+    "sha256": "cf979577066142c9cbb56c1d12764bbe26b5e877d7420ca63d2ba35eaf0fea48"
+  },
+  {
+    "name": "09d-chat-summary.png",
+    "scope": "后置",
+    "requirement": "R10/R11/R13，P1/P2；MVP不带入口",
+    "result": "不纳入P0",
+    "note": "按现行PRD排除；缺少本图能力不计P0漏项。",
+    "sha256": "8d6e6d50fb6175fb16fbcca8b6684336a188671cfcda4a56c47bb228430e004d"
+  },
+  {
+    "name": "09e-persistent-ask.png",
+    "scope": "后置",
+    "requirement": "R10/R11/R13，P1/P2；MVP不带入口",
+    "result": "不纳入P0",
+    "note": "按现行PRD排除；缺少本图能力不计P0漏项。",
+    "sha256": "a2634b005cde53de93b6cead0c649832137fe62d5b0a9fc7c0c573a940edd7cf"
+  },
+  {
+    "name": "09f-persistent-answer.png",
+    "scope": "后置",
+    "requirement": "R10/R11/R13，P1/P2；MVP不带入口",
+    "result": "不纳入P0",
+    "note": "按现行PRD排除；缺少本图能力不计P0漏项。",
+    "sha256": "9d332d5343a9be174b6d3196e7e973cd690ed24dd991c063494fd8cecdacce39"
+  },
+  {
+    "name": "09g-chat-others.png",
+    "scope": "后置",
+    "requirement": "R10/R11/R13，P1/P2；MVP不带入口",
+    "result": "不纳入P0",
+    "note": "按现行PRD排除；缺少本图能力不计P0漏项。",
+    "sha256": "9107c1f9f72b8230b4ffb35f4a359d51edbdbb8bd23ad90496d9f3595ded10e8"
+  },
+  {
+    "name": "09h-summary-list.png",
+    "scope": "后置",
+    "requirement": "R10/R11/R13，P1/P2；MVP不带入口",
+    "result": "不纳入P0",
+    "note": "按现行PRD排除；缺少本图能力不计P0漏项。",
+    "sha256": "d223d8f84d2ba7295e5fe81af184ddb9306db0b020933a96496a4ebe5a6c0219"
+  },
+  {
+    "name": "09i-chat-others-expanded.png",
+    "scope": "后置",
+    "requirement": "R10/R11/R13，P1/P2；MVP不带入口",
+    "result": "不纳入P0",
+    "note": "按现行PRD排除；缺少本图能力不计P0漏项。",
+    "sha256": "4325c27bf71438999eb87e280dfdcd5acaed929cf9d8f5337920a41dec9e33aa"
+  },
+  {
+    "name": "09j-chat-pending.png",
+    "scope": "后置",
+    "requirement": "R10/R11/R13，P1/P2；MVP不带入口",
+    "result": "不纳入P0",
+    "note": "按现行PRD排除；缺少本图能力不计P0漏项。",
+    "sha256": "770430b6c5ada5ebd0bd54a6ce386e1f70e95cedac9ca4b6b049407296449831"
+  },
+  {
+    "name": "09k-chat-send-failed.png",
+    "scope": "后置",
+    "requirement": "R10/R11/R13，P1/P2；MVP不带入口",
+    "result": "不纳入P0",
+    "note": "按现行PRD排除；缺少本图能力不计P0漏项。",
+    "sha256": "d06b4577e812ee1e8b5b173a9d72ced00372d918d83e1f6aa058727a8b026ba5"
+  },
+  {
+    "name": "09l-chat-retry-ok.png",
+    "scope": "后置",
+    "requirement": "R10/R11/R13，P1/P2；MVP不带入口",
+    "result": "不纳入P0",
+    "note": "按现行PRD排除；缺少本图能力不计P0漏项。",
+    "sha256": "a2018f0058b4d28ab04c96a3378de94805e951563d1e083845b8a9a249b4f379"
+  },
+  {
+    "name": "10-save-checking.png",
+    "scope": "改绘",
+    "requirement": "R09/R12/R13/R18，U05/S01",
+    "result": "有对应能力，结构有差异",
+    "note": "五项四态/理由/正文/备注/同步与保存存在；复核卡片插入影像上方，非影像下方五行工作区；句级差异为P1。",
+    "sha256": "0a66605451aeb52c3658f5293d12f11b6bbb6bd333193399963cc3892b1ba038"
+  },
+  {
+    "name": "10b-save-saved.png",
+    "scope": "改绘",
+    "requirement": "R09/R12/R13/R18，U05/S01",
+    "result": "有对应能力，结构有差异",
+    "note": "五项四态/理由/正文/备注/同步与保存存在；复核卡片插入影像上方，非影像下方五行工作区；句级差异为P1。",
+    "sha256": "7c7bdc8f284ed37c4b5d21564bad72f4bfe1b3ed1afffe76cd7b3b1fa7d1182b"
+  },
+  {
+    "name": "11-export.png",
+    "scope": "改绘",
+    "requirement": "R14/R16，U07/U08",
+    "result": "有对应能力，结构有差异",
+    "note": "历史及固定报告采用独立路由，非菜单/弹窗；固定Check及JSON存在；报告缺图片(O08-01)。",
+    "sha256": "64b6d795bac39d851894ac0480660bdb4b530cfcc8399bf31ecaef9d6ef1e303"
+  },
+  {
+    "name": "11b-history-menu.png",
+    "scope": "改绘",
+    "requirement": "R14/R16，U07/U08",
+    "result": "有对应能力，结构有差异",
+    "note": "历史及固定报告采用独立路由，非菜单/弹窗；固定Check及JSON存在；报告缺图片(O08-01)。",
+    "sha256": "f52c2e2e88175470223cdf4dab2c23414233801eb60dca228602b0152abf7c78"
+  },
+  {
+    "name": "11c-history-banner.png",
+    "scope": "改绘",
+    "requirement": "R14/R16，U07/U08",
+    "result": "有对应能力，结构有差异",
+    "note": "历史及固定报告采用独立路由，非菜单/弹窗；固定Check及JSON存在；报告缺图片(O08-01)。",
+    "sha256": "4689c79e1c40ba53cbbdfe4b5c96eade0af6048042f496e22ee6ff52887a6ea9"
+  },
+  {
+    "name": "11d-export-scrolled.png",
+    "scope": "改绘",
+    "requirement": "R14/R16，U07/U08",
+    "result": "有对应能力，结构有差异",
+    "note": "历史及固定报告采用独立路由，非菜单/弹窗；固定Check及JSON存在；报告缺图片(O08-01)。",
+    "sha256": "e5d298311254b5be8d85b9d06543c330bea489e95d7cc24600d6cce2f227228e"
+  },
+  {
+    "name": "11e-export-draft.png",
+    "scope": "改绘",
+    "requirement": "R14/R16，U07/U08",
+    "result": "有对应能力，结构有差异",
+    "note": "历史及固定报告采用独立路由，非菜单/弹窗；固定Check及JSON存在；报告缺图片(O08-01)。",
+    "sha256": "53f96dddd3294bb9bd7493d1a0857cb2e295d9dfc77b2a20247b43a4158353a2"
+  },
+  {
+    "name": "11f-rerun-modal.png",
+    "scope": "后置",
+    "requirement": "R04/R14，P1",
+    "result": "不纳入P0",
+    "note": "按现行PRD排除；缺少本图能力不计P0漏项。",
+    "sha256": "85e26e139ff4429c35b74659783eeb1f711ab0f2911ac19cd92ef1c986803868"
+  },
+  {
+    "name": "11g-run-b-analyzing.png",
+    "scope": "后置",
+    "requirement": "R04/R14，P1",
+    "result": "不纳入P0",
+    "note": "按现行PRD排除；缺少本图能力不计P0漏项。",
+    "sha256": "68158d3074efbbf291de7da78ebab938ef7fa65e403cc35d2064bce316d826cb"
+  },
+  {
+    "name": "11h-run-b-result.png",
+    "scope": "后置",
+    "requirement": "R04/R14，P1",
+    "result": "不纳入P0",
+    "note": "按现行PRD排除；缺少本图能力不计P0漏项。",
+    "sha256": "43619d3874de57d547e1af6627a79757f72e215a0f92bb85f9db0dde4456d8ee"
+  },
+  {
+    "name": "11i-history-two-runs.png",
+    "scope": "后置",
+    "requirement": "R04/R14，P1",
+    "result": "不纳入P0",
+    "note": "按现行PRD排除；缺少本图能力不计P0漏项。",
+    "sha256": "824b866457b3e471d6bb98f854fb7cdcc7d056a8f2a9d399976d60b480f46402"
+  },
+  {
+    "name": "11j-export-print.png",
+    "scope": "改绘",
+    "requirement": "R14/R16，U07/U08",
+    "result": "有对应能力，结构有差异",
+    "note": "历史及固定报告采用独立路由，非菜单/弹窗；固定Check及JSON存在；报告缺图片(O08-01)。",
+    "sha256": "e82bf745122c42804ba25885910f0433e155740dd314473cc2ce49dbb0493a50"
+  },
+  {
+    "name": "11k-export-json.png",
+    "scope": "改绘",
+    "requirement": "R14/R16，U07/U08",
+    "result": "有对应能力，结构有差异",
+    "note": "历史及固定报告采用独立路由，非菜单/弹窗；固定Check及JSON存在；报告缺图片(O08-01)。",
+    "sha256": "3624ccb0a61a6413cf074c876f678f2a9dddcd1b943f020e48dd8de583f65032"
+  },
+  {
+    "name": "11l-export-failed.png",
+    "scope": "改绘",
+    "requirement": "R14/R16，U07/U08",
+    "result": "有对应能力，结构有差异",
+    "note": "历史及固定报告采用独立路由，非菜单/弹窗；固定Check及JSON存在；报告缺图片(O08-01)。",
+    "sha256": "656d36ad30a3a13c251b88a4bf49cf5bb6fed9c7cb238230b32d2820d996f552"
+  },
+  {
+    "name": "12-records.png",
+    "scope": "视觉沿用",
+    "requirement": "R04–R08/R14/R15/R18，U03/U04/U06",
+    "result": "有对应能力，简化",
+    "note": "独立列表含来源/状态/版本/时间/分页；无缩略图列；筛选/归档等为P1/P2。",
+    "sha256": "fbe1535937a3e518ff29ebd16d6bb13fffc517bf899566a696c89c0ece805774"
+  },
+  {
+    "name": "12a-records-after-archive.png",
+    "scope": "后置",
+    "requirement": "R15，P1/P2",
+    "result": "不纳入P0",
+    "note": "按现行PRD排除；缺少本图能力不计P0漏项。",
+    "sha256": "7f7d5fb50b81cafc61d3a045e3f828143bdc20bb8794e86411763231ca2c76db"
+  },
+  {
+    "name": "12b-records-archived.png",
+    "scope": "后置",
+    "requirement": "R15，P1/P2",
+    "result": "不纳入P0",
+    "note": "按现行PRD排除；缺少本图能力不计P0漏项。",
+    "sha256": "96b9e0aba431ed6b23af250ece3da1a59ca3e0c80b0a31a82b4be12338a95a83"
+  },
+  {
+    "name": "12c-records-filter.png",
+    "scope": "后置",
+    "requirement": "R15，P1/P2",
+    "result": "不纳入P0",
+    "note": "按现行PRD排除；缺少本图能力不计P0漏项。",
+    "sha256": "ce41c97402b89a67511711ec50e05558c58fc953c77270cff7b162d0e2cec975"
+  },
+  {
+    "name": "12d-records-empty.png",
+    "scope": "视觉沿用",
+    "requirement": "R04–R08/R14/R15/R18，U03/U04/U06",
+    "result": "有对应能力，简化",
+    "note": "独立列表含来源/状态/版本/时间/分页；无缩略图列；筛选/归档等为P1/P2。",
+    "sha256": "ada28a85bdb95f0c2f82d9c635e9361b15ab8b6bbbd5cf8410dbe2644c07e84f"
+  },
+  {
+    "name": "12e-rename.png",
+    "scope": "后置",
+    "requirement": "R15，P1/P2",
+    "result": "不纳入P0",
+    "note": "按现行PRD排除；缺少本图能力不计P0漏项。",
+    "sha256": "72cb84cba1a1a18e029776ce4e5090a1f1370cbc4715a31bb611c7b4ef333430"
+  },
+  {
+    "name": "12f-rename-error.png",
+    "scope": "后置",
+    "requirement": "R15，P1/P2",
+    "result": "不纳入P0",
+    "note": "按现行PRD排除；缺少本图能力不计P0漏项。",
+    "sha256": "a659c168bc1171b260f09d31d54c6155e1581fe54343f06574004539f5195ae1"
+  },
+  {
+    "name": "12g-records-restored.png",
+    "scope": "后置",
+    "requirement": "R15，P1/P2",
+    "result": "不纳入P0",
+    "note": "按现行PRD排除；缺少本图能力不计P0漏项。",
+    "sha256": "2c2697e45637b2fa3018fa0283dcf838274e087b820dfe78f952c9b1783f74fb"
+  },
+  {
+    "name": "12h-records-unarchived.png",
+    "scope": "后置",
+    "requirement": "R15，P1/P2",
+    "result": "不纳入P0",
+    "note": "按现行PRD排除；缺少本图能力不计P0漏项。",
+    "sha256": "9ae58c52b4681cb745b0a7915c73d7464014efd01286e9f53cb8e7da16ba1338"
+  },
+  {
+    "name": "12i-records-load-failed.png",
+    "scope": "视觉沿用",
+    "requirement": "R04–R08/R14/R15/R18，U03/U04/U06",
+    "result": "有对应能力，简化",
+    "note": "独立列表含来源/状态/版本/时间/分页；无缩略图列；筛选/归档等为P1/P2。",
+    "sha256": "0822d2e58cb96f8d7c324906a3f4e41756f81143cdbd286afceee617a3d544ea"
+  },
+  {
+    "name": "13-knowledge.png",
+    "scope": "后置",
+    "requirement": "R10/R11/R13，P1/P2；MVP不带入口",
+    "result": "不纳入P0",
+    "note": "按现行PRD排除；缺少本图能力不计P0漏项。",
+    "sha256": "44982bac2315bfb6a1feccc8e7c644d7b381a998b8882f92e6960b8a597eab2d"
+  },
+  {
+    "name": "13b-knowledge-history.png",
+    "scope": "后置",
+    "requirement": "R10/R11/R13，P1/P2；MVP不带入口",
+    "result": "不纳入P0",
+    "note": "按现行PRD排除；缺少本图能力不计P0漏项。",
+    "sha256": "c9014b7ff9d67d6d75c0352deb62b095d6d946d5db8768e27e81f3a797feb7e6"
+  },
+  {
+    "name": "14-guide.png",
+    "scope": "简化",
+    "requirement": "R17，MVP短指南",
+    "result": "有对应能力，简化",
+    "note": "帮助页短指南，完整FAQ及独立知识能力非P0。",
+    "sha256": "f0ee748a70ab58001805b57d4336993e91e7668c4a8ee45cf41cf4b5a9022369"
+  },
+  {
+    "name": "14b-guide-lower.png",
+    "scope": "简化",
+    "requirement": "R17，MVP短指南",
+    "result": "有对应能力，简化",
+    "note": "帮助页短指南，完整FAQ及独立知识能力非P0。",
+    "sha256": "bb34311f13f61e531c9cac5a9320eeb524bba335863d46c1479861d40f7e0b90"
+  },
+  {
+    "name": "15-upload-error.png",
+    "scope": "改绘",
+    "requirement": "R02/R03/R06，U01/U02",
+    "result": "有对应能力，结构有差异",
+    "note": "上传/五样例→确认→待分析记录→手动启动；来源在确认页，非样例来源浮层/放大弹窗；无最近研究表(P1)。",
+    "sha256": "a4b5c4ac15ca82dc778ce73013106694de48d26ec32b5f2b957b2c3f34be6842"
+  },
+  {
+    "name": "15b-upload-confirm.png",
+    "scope": "改绘",
+    "requirement": "R02/R03/R06，U01/U02",
+    "result": "有对应能力，结构有差异",
+    "note": "上传/五样例→确认→待分析记录→手动启动；来源在确认页，非样例来源浮层/放大弹窗；无最近研究表(P1)。",
+    "sha256": "678df76e28d99158253867c061abb01a2afbfba701dda7b8fd38b3234b57f69b"
+  },
+  {
+    "name": "16-missing.png",
+    "scope": "视觉沿用",
+    "requirement": "R04–R08/R14/R15/R18，U03/U04/U06",
+    "result": "有对应能力，结构有差异",
+    "note": "结果为纵向卡片；左图右五项仍在，但前置说明/阶段挤占首屏；无原Evidence抽屉/标签工作区/句下定位。",
+    "sha256": "8f8a0dbb51aef70977e4790e18e98db5b5c9badcb0cda4a5a9fbc9d5eb1d21fb"
+  },
+  {
+    "name": "17-interp-failed.png",
+    "scope": "视觉沿用",
+    "requirement": "R04–R08/R14/R15/R18，U03/U04/U06",
+    "result": "有对应能力，结构有差异",
+    "note": "结果为纵向卡片；左图右五项仍在，但前置说明/阶段挤占首屏；无原Evidence抽屉/标签工作区/句下定位。",
+    "sha256": "b4d78e0145cb1d8ad841380172394a8dbd72c122ecde05b2b75af042c53ec17d"
+  },
+  {
+    "name": "18-check-failed.png",
+    "scope": "视觉沿用",
+    "requirement": "R04–R08/R14/R15/R18，U03/U04/U06",
+    "result": "功能差异已复现",
+    "note": "解释成功、Check失败时开始复核消失，draft接口409；原图允许继续复核保存。",
+    "sha256": "cab3abf93b08ecba128bf097ef3a5dc72951a30d59de6c1c2ca2230b21bc9d2b"
+  },
+  {
+    "name": "19-vision-failed.png",
+    "scope": "视觉沿用",
+    "requirement": "R04–R08/R14/R15/R18，U03/U04/U06",
+    "result": "有对应能力，结构有差异",
+    "note": "结果为纵向卡片；左图右五项仍在，但前置说明/阶段挤占首屏；无原Evidence抽屉/标签工作区/句下定位。",
+    "sha256": "46abce6828b6f965d66c86717beeb3bc66c1ad283cafabda860dadfa66591dee"
+  },
+  {
+    "name": "19b-vision-failed-detail.png",
+    "scope": "视觉沿用",
+    "requirement": "R04–R08/R14/R15/R18，U03/U04/U06",
+    "result": "有对应能力，结构有差异",
+    "note": "结果为纵向卡片；左图右五项仍在，但前置说明/阶段挤占首屏；无原Evidence抽屉/标签工作区/句下定位。",
+    "sha256": "52f3315e73bbf0e0e737ee89241369717270c0d62f23d53d504305a49fa739b1"
+  }
+]

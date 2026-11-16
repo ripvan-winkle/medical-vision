@@ -83,6 +83,12 @@ function ReportView({
   const [message, setMessage] = useState("");
   const [reload, setReload] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [image, setImage] = useState<{
+    report: NonNullable<typeof report>;
+    epoch: number;
+    state: "loading" | "decoding" | "ready" | "unavailable";
+    url?: string;
+  } | null>(null);
   const life = useRef<AbortController | null>(null);
   const generation = useRef(0);
   const inFlight = useRef<number | null>(null);
@@ -150,6 +156,49 @@ function ReportView({
       inFlight.current = null;
     };
   }, [active, owner, epoch, blocked, root, reload, track, onIdentityFailure]);
+  useEffect(() => {
+    if (!active || !owner || blocked || !report || report.owner !== owner)
+      return;
+    const frozen = report;
+    const controller = new AbortController();
+    const untrack = track(controller);
+    let url: string | undefined;
+    setImage({ report: frozen, epoch, state: "loading" });
+    void (async () => {
+      try {
+        const response = await fetch(
+          `${root}/attempts/${encodeURIComponent(frozen.data.binding.attemptId!)}/image`,
+          {
+            signal: controller.signal,
+            credentials: "same-origin",
+            cache: "no-store",
+          },
+        );
+        if (!response.ok) throw new Error(String(response.status));
+        const blob = await response.blob();
+        if (blob.type !== "image/png" || !blob.size) throw new Error("image");
+        if (controller.signal.aborted || reportRef.current !== frozen) return;
+        url = URL.createObjectURL(blob);
+        setImage({ report: frozen, epoch, state: "decoding", url });
+      } catch (error) {
+        if (controller.signal.aborted || reportRef.current !== frozen) return;
+        if (error instanceof Error && error.message === "401")
+          onIdentityFailure("401");
+        else if (
+          error instanceof Error &&
+          (error.message === "403" || error.message === "404")
+        ) {
+          setReport(null);
+          setMessage("访问权限已变化，请返回历史重新核对。");
+        } else setImage({ report: frozen, epoch, state: "unavailable" });
+      }
+    })();
+    return () => {
+      controller.abort();
+      untrack();
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [active, owner, epoch, blocked, report, root, track, onIdentityFailure]);
   async function openReport() {
     const signal = life.current?.signal;
     if (
@@ -202,6 +251,7 @@ function ReportView({
       signal.aborted ||
       !frozen ||
       frozen.owner !== owner ||
+      (action === "print" && imagePending) ||
       inFlight.current !== null
     )
       return;
@@ -270,6 +320,12 @@ function ReportView({
     active && owner && scopedAttempts !== null && report?.owner === owner
       ? report.data
       : null;
+  const visibleImage =
+    visible && image?.report === report && image.epoch === epoch ? image : null;
+  const imagePending =
+    !visibleImage ||
+    visibleImage.state === "loading" ||
+    visibleImage.state === "decoding";
   const selectedAttempt = scopedAttempts?.find((x) => x.id === selected);
   if (blocked)
     return (
@@ -377,7 +433,31 @@ function ReportView({
                 正文摘要：{visible.binding.contentDigest}；来源摘要：
                 {visible.binding.sourceDigest}。
               </p>
-              <p>影像预览未提供；以下保留版本保存时的来源信息。</p>
+              {imagePending && <p role="status">正在读取报告影像…</p>}
+              {visibleImage?.state === "unavailable" && (
+                <p role="status">报告影像不可用；来源和报告内容仍可核对。</p>
+              )}
+              {visibleImage?.url && (
+                <img
+                  className="report-image"
+                  src={visibleImage.url}
+                  alt="所选报告的保存影像"
+                  onLoad={() =>
+                    setImage((current) =>
+                      current && current.url === visibleImage.url
+                        ? { ...current, state: "ready" }
+                        : current,
+                    )
+                  }
+                  onError={() =>
+                    setImage((current) =>
+                      current && current.url === visibleImage.url
+                        ? { ...current, state: "unavailable", url: undefined }
+                        : current,
+                    )
+                  }
+                />
+              )}
               <p>
                 来源：{show(visible.source.label)}（{show(visible.source.kind)}
                 ）；视位：{show(visible.source.viewEvidence)}；模型：
@@ -408,7 +488,7 @@ function ReportView({
                   下载 JSON
                 </Button>{" "}
                 <Button
-                  disabled={busy}
+                  disabled={busy || imagePending}
                   onClick={() => void exportReport("print")}
                 >
                   打印 / 另存 PDF

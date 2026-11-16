@@ -1,12 +1,15 @@
 """Read-only, owner-bound report inputs for an explicitly selected attempt."""
 
+import hashlib
 import uuid
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import Response
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from .identity import current
+from .image_routes import private_file
 from .review_drafts import digest, owned_record
 
 router = APIRouter(prefix="/api/research-runs/{run_id}/revisions/{revision_id}/report")
@@ -236,5 +239,62 @@ def access(
             ):
                 raise HTTPException(409, "保存版本与检查绑定不一致")
             return {"authorized": True, "userId": str(user["id"])}
+    except SQLAlchemyError as exc:
+        raise HTTPException(503, "报告服务暂不可用") from exc
+
+
+@router.get("/attempts/{attempt_id}/image")
+def image(
+    run_id: uuid.UUID, revision_id: uuid.UUID, attempt_id: uuid.UUID, request: Request
+):
+    user = current(request)
+    try:
+        with request.app.state.engine.connect().execution_options(
+            isolation_level="REPEATABLE READ"
+        ) as conn:
+            revision = owned_revision(conn, run_id, revision_id, user["id"])
+            attempt = attempt_row(conn, run_id, revision_id, attempt_id)
+            verify_binding(revision, attempt, run_id)
+            source = revision["source_snapshot"]
+            row = (
+                conn.execute(
+                    text(
+                        "SELECT i.id,i.storage_key,i.saved_sha256,e.saved_sha256 AS evidence_sha256 "
+                        "FROM vision_research_runs r "
+                        "JOIN vision_image_records rec ON rec.id=r.record_id AND rec.owner_id=r.owner_id "
+                        "JOIN vision_image_inputs i ON i.id=rec.input_id AND i.owner_id=r.owner_id "
+                        "JOIN vision_research_evidence e ON e.run_id=r.id "
+                        "WHERE r.id=:run AND r.owner_id=:owner AND rec.id=:record"
+                    ),
+                    {
+                        "run": run_id,
+                        "owner": user["id"],
+                        "record": revision["record_id"],
+                    },
+                )
+                .mappings()
+                .first()
+            )
+            if (
+                not row
+                or str(row["id"]) != str(source.get("input_id"))
+                or row["saved_sha256"] != source.get("saved_sha256")
+                or row["evidence_sha256"] != row["saved_sha256"]
+            ):
+                raise HTTPException(410, "报告影像不可用")
+            try:
+                data = private_file(row["storage_key"]).read_bytes()
+                if hashlib.sha256(data).hexdigest() != row["saved_sha256"]:
+                    raise ValueError("image digest mismatch")
+            except (OSError, ValueError, HTTPException) as exc:
+                raise HTTPException(410, "报告影像不可用") from exc
+            return Response(
+                data,
+                media_type="image/png",
+                headers={
+                    "Cache-Control": "private, no-store",
+                    "X-Content-Type-Options": "nosniff",
+                },
+            )
     except SQLAlchemyError as exc:
         raise HTTPException(503, "报告服务暂不可用") from exc

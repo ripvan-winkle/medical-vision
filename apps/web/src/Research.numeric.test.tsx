@@ -155,7 +155,8 @@ it.each([
     </MemoryRouter>,
   );
   expect(
-    await screen.findByText(new RegExp(expected.replace(/[（）]/g, "."))),
+    (await screen.findAllByText(new RegExp(expected.replace(/[（）]/g, "."))))
+      .length,
   ).toBeTruthy();
 });
 

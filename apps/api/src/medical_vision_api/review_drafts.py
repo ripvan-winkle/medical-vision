@@ -76,7 +76,24 @@ def owned_base(conn, run_id, owner):
     )
     if not row:
         raise HTTPException(409, "原稿或证据不可用")
-    if row["status"] != "succeeded" or row["stage_status"] != "succeeded":
+    if row["stage_status"] != "succeeded":
+        raise HTTPException(409, "运行和原稿尚未就绪")
+    if row["status"] == "failed":
+        stages = conn.execute(
+            text(
+                "SELECT name,status FROM vision_research_stages WHERE run_id=:id FOR SHARE"
+            ),
+            {"id": run_id},
+        ).all()
+        if len(stages) != 5 or dict(stages) != {
+            "prepare": "succeeded",
+            "cv": "succeeded",
+            "evidence": "succeeded",
+            "explanation": "succeeded",
+            "check": "failed",
+        }:
+            raise HTTPException(409, "运行和原稿尚未就绪")
+    elif row["status"] != "succeeded":
         raise HTTPException(409, "运行和原稿尚未就绪")
     evidence = row["evidence"]
     result = row["result"]
@@ -100,6 +117,8 @@ def owned_base(conn, run_id, owner):
             original = originals[ref]
             if (
                 original.get("label") != by_ref[ref]["label"]
+                or "score" not in original
+                or isinstance(original["score"], bool)
                 or original.get("score") != by_ref[ref]["score"]
                 or not isinstance(original.get("text"), str)
                 or not original["text"].strip()

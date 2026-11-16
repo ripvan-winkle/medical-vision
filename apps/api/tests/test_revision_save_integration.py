@@ -35,6 +35,67 @@ def post(client, root, data, key=None):
     )
 
 
+def test_check_only_failure_can_draft_and_save_but_incomplete_originals_cannot(context):
+    root, data = setup(context)
+    run = uuid.UUID(root.rsplit("/", 1)[-1])
+    with context["engine"].begin() as conn:
+        conn.execute(
+            text("UPDATE vision_research_runs SET status='failed' WHERE id=:run"),
+            {"run": run},
+        )
+        conn.execute(
+            text(
+                "UPDATE vision_research_stages SET status='failed',result=NULL WHERE run_id=:run AND name='check'"
+            ),
+            {"run": run},
+        )
+    draft = context["a"].get(root + "/draft")
+    assert draft.status_code == 200
+    data["source_digest"] = draft.json()["base"]
+    draft_body = {
+        "base": data["source_digest"],
+        "expected_revision": 0,
+        "items": data["items"],
+        "note": "检查失败仍可复核",
+    }
+    assert (
+        context["a"]
+        .put(
+            root + "/draft",
+            json=draft_body,
+            headers={"Idempotency-Key": str(uuid.uuid4())},
+        )
+        .status_code
+        == 200
+    )
+    assert (
+        context["a"].get(root + "/draft").json()["draft"]["content"]["note"]
+        == draft_body["note"]
+    )
+    for other in (context["b"], context["admin"]):
+        assert other.get(root + "/draft").status_code == 404
+        assert post(other, root, data).status_code == 404
+    with context["engine"].begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE vision_research_stages SET status='failed' WHERE run_id=:run AND name='explanation'"
+            ),
+            {"run": run},
+        )
+    data["note"] = "explicit version"
+    assert context["a"].get(root + "/draft").status_code == 409
+    assert post(context["a"], root, data).status_code == 409
+    with context["engine"].begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE vision_research_stages SET status='succeeded' WHERE run_id=:run AND name='explanation'"
+            ),
+            {"run": run},
+        )
+    saved = post(context["a"], root, data)
+    assert saved.status_code == 201 and saved.json()["outcome"] == "created"
+
+
 def counts(ctx, run):
     with ctx["engine"].connect() as conn:
         return tuple(

@@ -12,6 +12,7 @@ import { MemoryRouter } from "react-router";
 import {
   DraftMemoryProvider,
   useDraftMemory,
+  writeMarker,
   type DraftContent,
 } from "./DraftMemory";
 import { ConnectedReview } from "./ConnectedReview";
@@ -303,59 +304,92 @@ it("requires explicit adoption when an existing draft has an older original base
   await screen.findByText("草稿已同步。");
 });
 
-it("keeps v0.4 result and navigation usable on the default app when draft storage returns 503", async () => {
-  const { App } = await import("./App");
-  const { MemoryRouter } = await import("react-router");
-  const evidence = originals.map(({ reference, label, score }) => ({
-    reference,
-    label,
-    score,
-  }));
-  const run = {
-    id: "run-a",
-    record_id: "record-a",
-    status: "succeeded",
-    evidence: {
-      is_synthetic: true,
-      model_version: "test",
-      preprocessing_version: "test",
-      items: evidence,
-    },
-    stages: [
-      {
-        name: "explanation",
-        status: "succeeded",
-        error_code: null,
-        result: { items: originals, source: "synthetic_stub" },
+it.each([false, true])(
+  "handles navigation on initial draft 503 with unresolved marker=%s",
+  async (unknownMarker) => {
+    if (unknownMarker)
+      writeMarker("run-a", { owner: "owner-a", key: "unknown-operation" });
+    const { App } = await import("./App");
+    const { MemoryRouter, useLocation } = await import("react-router");
+    function LocationProbe() {
+      const location = useLocation();
+      return <output data-testid="location">{location.pathname}</output>;
+    }
+    const evidence = originals.map(({ reference, label, score }) => ({
+      reference,
+      label,
+      score,
+    }));
+    const run = {
+      id: "run-a",
+      record_id: "record-a",
+      status: "succeeded",
+      evidence: {
+        is_synthetic: true,
+        model_version: "test",
+        preprocessing_version: "test",
+        items: evidence,
       },
-    ],
-  };
-  vi.stubGlobal(
-    "fetch",
-    vi.fn((path: string) => {
-      if (path === "/api/auth/me")
-        return response({
-          id: "owner-a",
-          username: "user",
-          role: "user",
-          expires_at: new Date(Date.now() + 3600000).toISOString(),
-        });
-      if (path.endsWith("/draft"))
-        return response({ detail: "草稿服务暂不可用" }, 503);
-      return response(run);
-    }),
-  );
-  render(
-    <MemoryRouter initialEntries={["/runs/run-a"]}>
-      <App />
-    </MemoryRouter>,
-  );
-  fireEvent.click(await screen.findByRole("button", { name: "开始人工复核" }));
-  expect(await screen.findByText(/草稿服务暂不可用，已暂停编辑/)).toBeTruthy();
-  expect(screen.getByText("研究运行结果")).toBeTruthy();
-  expect(screen.getByRole("link", { name: "返回影像记录" })).toBeTruthy();
-  expect(screen.queryByText("身份服务暂不可用。")).toBeNull();
-});
+      stages: [
+        {
+          name: "explanation",
+          status: "succeeded",
+          error_code: null,
+          result: { items: originals, source: "synthetic_stub" },
+        },
+      ],
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((path: string) => {
+        if (path === "/api/auth/me")
+          return response({
+            id: "owner-a",
+            username: "user",
+            role: "user",
+            expires_at: new Date(Date.now() + 3600000).toISOString(),
+          });
+        if (path.endsWith("/draft"))
+          return response({ detail: "草稿服务暂不可用" }, 503);
+        return response(run);
+      }),
+    );
+    render(
+      <MemoryRouter initialEntries={["/runs/run-a"]}>
+        <App />
+        <LocationProbe />
+      </MemoryRouter>,
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "开始人工复核" }),
+    );
+    expect(
+      await screen.findByText(/草稿服务暂不可用，已暂停编辑/),
+    ).toBeTruthy();
+    expect(screen.getByText("研究运行结果")).toBeTruthy();
+    fireEvent.click(screen.getByRole("link", { name: "返回影像记录" }));
+    if (unknownMarker) {
+      expect(
+        screen.queryByRole("dialog", { name: "草稿服务不可用时离开" }),
+      ).toBeNull();
+      expect(screen.getByTestId("location").textContent).toBe("/runs/run-a");
+      return;
+    }
+    expect(
+      screen.getByRole("dialog", { name: "草稿服务不可用时离开" }),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "留在此处" }));
+    expect(screen.getByTestId("location").textContent).toBe("/runs/run-a");
+    fireEvent.click(screen.getByRole("link", { name: "返回影像记录" }));
+    fireEvent.click(screen.getByRole("button", { name: "确认离开" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("location").textContent).toBe(
+        "/records/record-a",
+      ),
+    );
+    expect(screen.queryByText("身份服务暂不可用。")).toBeNull();
+  },
+);
 
 it.each([401, 503])(
   "retains the original operation across %s and same-account revalidation",

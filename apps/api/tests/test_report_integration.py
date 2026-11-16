@@ -132,6 +132,53 @@ def test_mismatched_check_digest_rejected_and_no_attempt_is_explicit(context):
     assert context["a"].get(report + "/attempts").json() == {"items": []}
 
 
+def test_report_image_is_attempt_bound_owned_and_missing_does_not_remove_report(
+    context,
+):
+    root, body = setup(context)
+    body["note"] = "image binding"
+    revision = post(context["a"], root, body).json()["revision"]["id"]
+    report = f"{root}/revisions/{revision}/report"
+    attempt = context["a"].get(report + "/attempts").json()["items"][0]["id"]
+    image_path = report + f"/attempts/{attempt}/image"
+    snapshot_path = report + f"/attempts/{attempt}/snapshot"
+    record = context["a"].get(root).json()["record_id"]
+    original = context["a"].get(f"/api/image-records/{record}/image")
+    response = context["a"].get(image_path)
+    assert response.status_code == 200 and response.content == original.content
+    assert "no-store" in response.headers["cache-control"]
+    for other in (context["b"], context["admin"]):
+        assert other.get(image_path).status_code == 404
+    assert (
+        context["a"].get(report + f"/attempts/{uuid.uuid4()}/image").status_code == 404
+    )
+    with context["engine"].begin() as conn:
+        key = conn.execute(
+            text(
+                "SELECT i.storage_key FROM vision_image_records r JOIN vision_image_inputs i ON i.id=r.input_id WHERE r.id=:id"
+            ),
+            {"id": uuid.UUID(record)},
+        ).scalar_one()
+    image = context["tmp"] / (key + ".png")
+    data = image.read_bytes()
+    image.unlink()
+    try:
+        assert context["a"].get(image_path).status_code == 410
+        assert context["a"].get(snapshot_path).status_code == 200
+        image.write_bytes(b"corrupt")
+        assert context["a"].get(image_path).status_code == 410
+    finally:
+        image.write_bytes(data)
+    with context["engine"].begin() as conn:
+        conn.execute(
+            text("UPDATE vision_revision_checks SET source_digest='bad' WHERE id=:id"),
+            {"id": uuid.UUID(attempt)},
+        )
+    assert context["a"].get(image_path).status_code == 409
+    context["a"].cookies.clear()
+    assert context["a"].get(image_path).status_code == 401
+
+
 def test_internal_fields_are_excluded_from_nested_projection():
     source = report_source(
         {

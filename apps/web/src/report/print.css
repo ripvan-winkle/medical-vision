@@ -1,3 +1,12 @@
+.report-image {
+  display: block;
+  max-width: 100%;
+  max-height: 420px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+}
+
 @media print {
   @page vision-report {
     size: A4;
@@ -40,6 +49,11 @@
     display: block;
     color: #000;
     overflow-wrap: anywhere;
+  }
+  .report-image {
+    max-width: 100%;
+    max-height: 90mm;
+    break-inside: avoid;
   }
   .report-print-content .surface-card {
     display: block;

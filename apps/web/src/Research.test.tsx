@@ -44,6 +44,7 @@ it("requires an explicit action before starting a record run", async () => {
 it("shows fixed evidence including missing values and warns about synthetic output", async () => {
   const evidence = {
     is_synthetic: true,
+    created_at: "2026-11-16T12:34:56+00:00",
     model_version: "synthetic-fixture-v1",
     preprocessing_version: "v1",
     items: [
@@ -87,8 +88,92 @@ it("shows fixed evidence including missing values and warns about synthetic outp
   expect(await screen.findByText(/0\.1235/)).toBeTruthy();
   expect(screen.getByText(/E2 · 缺失/)).toBeTruthy();
   expect(screen.getByText(/合成测试替身结果/)).toBeTruthy();
+  fireEvent.click(
+    screen.getByLabelText("肺不张的证据 E1").querySelector("button")!,
+  );
+  expect(
+    await screen.findByText(/证据快照时间：2026-11-16T12:34:56/),
+  ).toBeTruthy();
   expect(screen.getByRole("button", { name: "重试未完成阶段" })).toBeTruthy();
 });
+
+it.each([
+  ["check-only", "succeeded", "failed", false, true],
+  ["explanation failed", "failed", "failed", false, false],
+  ["check not failed", "succeeded", "queued", false, false],
+  ["mismatched original", "succeeded", "failed", true, false],
+])(
+  "controls review access for %s",
+  async (_case, explanationStatus, checkStatus, mismatch, allowed) => {
+    const labels = ["肺不张", "心影增大", "积液", "气胸", "肿块"];
+    const items = labels.map((label, index) => ({
+      reference: `E${index + 1}`,
+      label,
+      score: index === 1 ? null : 0.1,
+    }));
+    const originals = items.map((item) => ({ ...item, text: "合成解释" }));
+    if (mismatch) originals[0].label = "不匹配";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() =>
+        Promise.resolve(
+          new Response(
+            JSON.stringify({
+              id: "r",
+              record_id: "a",
+              status: "failed",
+              evidence: {
+                is_synthetic: true,
+                model_version: "test",
+                preprocessing_version: "test",
+                items,
+              },
+              stages: [
+                ...["prepare", "cv", "evidence"].map((name) => ({
+                  name,
+                  status: "succeeded",
+                  error_code: null,
+                  result: null,
+                })),
+                {
+                  name: "explanation",
+                  status: explanationStatus,
+                  error_code: null,
+                  result: { items: originals },
+                },
+                {
+                  name: "check",
+                  status: checkStatus,
+                  error_code: null,
+                  result: null,
+                },
+              ],
+            }),
+          ),
+        ),
+      ),
+    );
+    render(
+      <MemoryRouter initialEntries={["/runs/r"]}>
+        <Routes>
+          <Route
+            path="/runs/:id"
+            element={<RunResult onIdentityFailure={() => {}} />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await screen.findAllByText(/0\.1000/);
+    fireEvent.click(screen.getByRole("tab", { name: "人工复核" }));
+    await waitFor(() =>
+      expect(
+        Boolean(screen.queryByRole("button", { name: "开始人工复核" })),
+      ).toBe(allowed),
+    );
+    if (allowed)
+      expect(screen.getByText(/本次运行的工程核对失败/)).toBeTruthy();
+  },
+);
 
 it.each([
   ["explanation_content_unsafe", "解释内容超出研究范围，已完成的证据仍保留。"],
@@ -230,7 +315,7 @@ it("allows an explicit reload when run polling fails", async () => {
   fireEvent.click(
     await screen.findByRole("button", { name: "重新查询运行状态" }),
   );
-  expect(await screen.findByText("运行阶段")).toBeTruthy();
+  expect(await screen.findByText("运行阶段与限制")).toBeTruthy();
 });
 
 it("only permits another explicit start after a successful lookup finds no run", async () => {

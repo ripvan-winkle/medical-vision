@@ -73,9 +73,10 @@ it("uses a keyboard to focus the matching evidence, including a missing score", 
   });
   button.focus();
   await userEvent.keyboard("{Enter}");
-  expect(document.activeElement).toBe(
-    screen.getByLabelText("心影增大的证据 E2"),
-  );
+  expect(
+    await screen.findByRole("dialog", { name: "证据详情（只读）" }),
+  ).toBeTruthy();
+  expect(screen.getByText("原始分数：缺失")).toBeTruthy();
   expect(screen.getByText(/E2 · 缺失/)).toBeTruthy();
   expect(screen.getByText(/未经人工核实/)).toBeTruthy();
   expect(screen.getByText(/没有依据的部位/)).toBeTruthy();
@@ -180,11 +181,37 @@ it("locates the current run after switching runs even if an old response arrives
     ),
   );
   fireEvent.click(button);
-  await waitFor(() =>
-    expect(document.activeElement).toBe(
-      screen.getByLabelText("心影增大的证据 E2"),
-    ),
-  );
+  await waitFor(() => expect(screen.getByText("原始分数：缺失")).toBeTruthy());
   expect(screen.queryByText("旧运行解释")).toBeNull();
   expect(screen.getByText(/新运行解释/)).toBeTruthy();
+});
+
+it("locates a check issue in the matching explanation and exposes its evidence", async () => {
+  const items = evidence.map((item) => ({ ...item, text: "合成解释" }));
+  const run = result("a", items);
+  (
+    run.stages[1].result as { issues: { code: string; reference: string }[] }
+  ).issues = [{ code: "numeric_text_review", reference: "E2" }];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() => Promise.resolve(new Response(JSON.stringify(run)))),
+  );
+  const scroll = vi.fn();
+  const original = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = scroll;
+  try {
+    render(view());
+    fireEvent.click(await screen.findByRole("tab", { name: "待核对" }));
+    fireEvent.click(screen.getByRole("button", { name: "定位解释" }));
+    expect(
+      screen.getByRole("tab", { name: "解释" }).getAttribute("aria-selected"),
+    ).toBe("true");
+    expect(screen.getByText("匹配依据：E2 · 缺失")).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", { name: "定位心影增大的证据（E2）" }),
+    );
+    expect(await screen.findByText("原始分数：缺失")).toBeTruthy();
+  } finally {
+    Element.prototype.scrollIntoView = original;
+  }
 });

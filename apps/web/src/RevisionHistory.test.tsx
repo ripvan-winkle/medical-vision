@@ -16,6 +16,7 @@ import {
 } from "./DraftMemory";
 import { ConnectedReview } from "./ConnectedReview";
 import { RevisionHistory } from "./RevisionHistory";
+import { RouteButton } from "./RouteButton";
 
 const originals = ["肺不张", "心影增大", "积液", "气胸", "肿块"].map(
   (label, i) => ({
@@ -48,13 +49,16 @@ function Editor() {
   const memory = useDraftMemory()!;
   useEffect(() => memory.authorize("owner-a"), [memory.authorize]);
   return (
-    <ConnectedReview
-      runId="run-a"
-      originals={originals}
-      onLocate={() => {}}
-      onIdentityFailure={() => memory.suspend()}
-      onRefreshOriginal={() => {}}
-    />
+    <>
+      <RouteButton to="/records">离开工作区</RouteButton>
+      <ConnectedReview
+        runId="run-a"
+        originals={originals}
+        onLocate={() => {}}
+        onIdentityFailure={() => memory.suspend()}
+        onRefreshOriginal={() => {}}
+      />
+    </>
   );
 }
 function mountEditor() {
@@ -64,6 +68,7 @@ function mountEditor() {
         <Routes>
           <Route path="/" element={<Editor />} />
           <Route path="/runs/run-a/history" element={<p>历史已打开</p>} />
+          <Route path="/records" element={<p>记录页已打开</p>} />
         </Routes>
       </DraftMemoryProvider>
     </MemoryRouter>,
@@ -535,3 +540,96 @@ it("offers the first page when a history cursor expires", async () => {
   fireEvent.click(screen.getByRole("button", { name: "刷新第一页" }));
   expect(await screen.findByText("人工 v21")).toBeTruthy();
 });
+
+it("guards an ordinary page link and preserves the input on cancel", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((path: string) =>
+      path.endsWith("/revision-head")
+        ? reply({ latest: null, content: null, source_digest: base })
+        : path.endsWith("/draft")
+          ? reply({ base, draft: null })
+          : reply({
+              stages: [{ name: "explanation", result: { items: originals } }],
+            }),
+    ),
+  );
+  mountEditor();
+  fireEvent.change(await screen.findByLabelText("肺不张的人工解释"), {
+    target: { value: "待保留" },
+  });
+  fireEvent.click(screen.getByRole("link", { name: "离开工作区" }));
+  expect(screen.getByRole("dialog", { name: "离开前处理草稿" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /取\s*消/ }));
+  expect(
+    (screen.getByLabelText("肺不张的人工解释") as HTMLTextAreaElement).value,
+  ).toBe("待保留");
+  expect(screen.queryByText("记录页已打开")).toBeNull();
+  fireEvent.click(screen.getByRole("link", { name: "离开工作区" }));
+  fireEvent.click(screen.getByRole("button", { name: "放弃草稿并继续" }));
+  expect(await screen.findByText("记录页已打开")).toBeTruthy();
+});
+
+it.each([201, 409, 500])(
+  "ordinary page navigation after save returns %s",
+  async (saveStatus) => {
+    const mock = vi.fn((path: string, options?: RequestInit) => {
+      if (options?.method === "POST")
+        return saveStatus === 201
+          ? reply(
+              {
+                outcome: "created",
+                revision: { id: "v1", number: 1, saved_at: "now" },
+                initial_check: { status: "queued" },
+              },
+              201,
+            )
+          : reply(
+              {
+                code: saveStatus === 409 ? "stale_base" : "error",
+                detail: "save rejected",
+              },
+              saveStatus,
+            );
+      if (path.endsWith("/revision-head"))
+        return reply({ latest: null, content: null, source_digest: base });
+      if (path.endsWith("/draft")) return reply({ base, draft: null });
+      return reply({
+        stages: [{ name: "explanation", result: { items: originals } }],
+      });
+    });
+    vi.stubGlobal("fetch", mock);
+    mountEditor();
+    fireEvent.change(await screen.findByLabelText("肺不张的人工解释"), {
+      target: { value: "待保存" },
+    });
+    fireEvent.click(screen.getByRole("link", { name: "离开工作区" }));
+    await waitFor(() =>
+      expect(
+        (
+          screen.getByRole("button", {
+            name: "保存后继续",
+          }) as HTMLButtonElement
+        ).disabled,
+      ).toBe(false),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "保存后继续" }));
+    if (saveStatus === 201)
+      expect(await screen.findByText("记录页已打开")).toBeTruthy();
+    else {
+      await waitFor(() =>
+        expect(
+          mock.mock.calls.some(([, options]) => options?.method === "POST"),
+        ).toBe(true),
+      );
+      await screen.findByText(
+        saveStatus === 409 ? /正式版本已变化/ : /保存结果未知/,
+      );
+      expect(screen.queryByText("记录页已打开")).toBeNull();
+      expect(
+        (screen.getByLabelText("肺不张的人工解释") as HTMLTextAreaElement)
+          .value,
+      ).toBe("待保存");
+    }
+  },
+);

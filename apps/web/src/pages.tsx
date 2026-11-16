@@ -29,6 +29,7 @@ import { RevisionHistory } from "./RevisionHistory";
 import { Report } from "./Report";
 import { Help } from "./Help";
 import { request, type User } from "./identity";
+import { useDraftMemory } from "./DraftMemory";
 
 type ListedUser = {
   id: string;
@@ -214,6 +215,10 @@ export function Shell({
   const [err, setErr] = useState(""),
     [busy, setBusy] = useState(false);
   const nav = useNavigate();
+  const draftMemory = useDraftMemory();
+  const guardedNavigate = (path: string) => {
+    if (!draftMemory?.guardNavigation(path)) nav(path);
+  };
   async function logout() {
     onExplicitLogout?.();
     setBusy(true);
@@ -255,13 +260,13 @@ export function Shell({
       brand="Medical Vision"
       brandIcon={<ShieldCheck size={18} />}
       title="影像研究工作台"
-      onTitleClick={() => nav("/")}
+      onTitleClick={() => guardedNavigate("/")}
       items={items.map((item) => ({
         ...item,
         "aria-current": selectedKey === item.key ? "page" : undefined,
       }))}
       selectedKey={selectedKey}
-      onNavigate={nav}
+      onNavigate={guardedNavigate}
       contentRef={contentRef}
       user={{
         name: user.username,
@@ -272,7 +277,7 @@ export function Shell({
           { key: "logout", label: busy ? "退出中…" : "退出", disabled: busy },
         ],
         onAction: (key) => {
-          if (key === "help") nav("/help");
+          if (key === "help") guardedNavigate("/help");
           else if (key === "logout" && !busy) void logout();
         },
       }}
