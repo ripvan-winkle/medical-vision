@@ -4,7 +4,12 @@ import { Drawer } from "antd";
 import { request } from "./identity";
 import { Viewer } from "./Images";
 import { RouteButton } from "./RouteButton";
-import { ScoreExplanation, type ReviewOriginal } from "./Review";
+import {
+  canonicalLabels,
+  ScoreExplanation,
+  type ReviewOriginal,
+} from "./Review";
+import { RevisionShortcuts } from "./RevisionShortcuts";
 import { ConnectedReview } from "./ConnectedReview";
 import { useDraftMemory } from "./DraftMemory";
 import {
@@ -296,13 +301,6 @@ function RunResultForId({
       )
     : undefined;
   const evidenceItems = run?.evidence?.items ?? [];
-  const canonicalLabels: Record<string, string> = {
-    E1: "肺不张",
-    E2: "心影增大",
-    E3: "积液",
-    E4: "气胸",
-    E5: "肿块",
-  };
   function canLocate(item: Explanation) {
     if (
       !item ||
@@ -406,10 +404,10 @@ function RunResultForId({
           actions={
             run && (
               <>
-                <RouteButton to={`/runs/${run.id}/history`}>历史</RouteButton>
-                <RouteButton to={`/runs/${run.id}/history`}>
-                  查看报告（选择版本）
-                </RouteButton>
+                <RevisionShortcuts
+                  runId={run.id}
+                  onIdentityFailure={onIdentityFailure}
+                />
                 <RouteButton to={`/records/${run.record_id}`}>
                   返回影像记录
                 </RouteButton>

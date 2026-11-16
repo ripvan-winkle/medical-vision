@@ -6,11 +6,13 @@ import os
 import tempfile
 import uuid
 from datetime import datetime
+from io import BytesIO
 from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, Response
+from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -18,6 +20,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from .cursors import decode_cursor, encode_cursor
 from .identity import COOKIE, current, require_origin
 from .images import MAX_BYTES, ImageInputError, normalize_image
+from .sample_provenance import processing_for_sample
 
 router = APIRouter(prefix="/api")
 QUOTA_BYTES = 1024 * 1024 * 1024
@@ -133,6 +136,10 @@ def samples(request: Request) -> list[dict]:
                 "id": item["id"],
                 "label": item.get("label", item["id"]),
                 "available": available,
+                "view_evidence": str(item.get("view_evidence") or "未记录") if available else None,
+                "sha256": item.get("sha256") if available else None,
+                "input_sha256": item.get("input_sha256") if available else None,
+                "processing": processing_for_sample(item) if available else None,
             }
         )
     return result
@@ -290,7 +297,7 @@ def owned_input(request: Request, uid: uuid.UUID) -> dict:
 @router.get("/image-inputs/{input_id}")
 def input_details(input_id: uuid.UUID, request: Request) -> dict:
     row = owned_input(request, input_id)
-    return {
+    result = {
         key: row[key]
         for key in (
             "source_kind",
@@ -302,6 +309,16 @@ def input_details(input_id: uuid.UUID, request: Request) -> dict:
             "saved_sha256",
         )
     }
+    cv_paths = [os.environ.get(key, "") for key in ("VISION_V03_CV_PYTHON", "VISION_V03_CV_MANIFEST", "VISION_V03_CV_WEIGHTS")]
+    cv_configured = all(value and Path(value).is_absolute() and Path(value).is_file() for value in cv_paths)
+    service = getattr(request.app.state, "explanation_service", None)
+    result["research_settings"] = {
+        "cv_configured": bool(cv_configured),
+        "explanation_source": getattr(service, "source", None),
+        "explanation_provider": "aliyun-bailian-beijing" if getattr(service, "source", None) == "external" else None,
+        "explanation_model": getattr(getattr(service, "config", None), "model", None) if service else None,
+    }
+    return result
 
 
 @router.get("/image-inputs/{input_id}/image")
@@ -464,3 +481,20 @@ def record_detail(record_id: uuid.UUID, request: Request) -> dict:
 def record_image(record_id: uuid.UUID, request: Request) -> FileResponse:
     detail = record_detail(record_id, request)
     return input_image(uuid.UUID(detail["input_id"]), request)
+
+
+@router.get("/image-records/{record_id}/thumbnail")
+def record_thumbnail(record_id: uuid.UUID, request: Request) -> Response:
+    detail = record_detail(record_id, request)
+    row = owned_input(request, uuid.UUID(detail["input_id"]))
+    try:
+        data = private_file(row["storage_key"]).read_bytes()
+        if hashlib.sha256(data).hexdigest() != row["saved_sha256"]:
+            raise HTTPException(404, "图片不可用")
+        with Image.open(BytesIO(data)) as image:
+            image.thumbnail((160, 160))
+            output = BytesIO()
+            image.save(output, format="PNG")
+    except (OSError, ValueError, UnidentifiedImageError) as exc:
+        raise HTTPException(404, "图片不可用") from exc
+    return Response(output.getvalue(), media_type="image/png", headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})

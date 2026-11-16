@@ -1,0 +1,19 @@
+.revision-shortcuts {
+  max-width: min(22rem, calc(100vw - 3rem));
+}
+
+.revision-shortcuts ul {
+  display: grid;
+  gap: var(--space-1);
+  max-height: min(20rem, 45dvh);
+  overflow: auto;
+  padding: 0;
+  list-style: none;
+}
+
+.revision-shortcuts li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}

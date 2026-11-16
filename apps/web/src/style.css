@@ -424,3 +424,25 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.sample-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.sample-zoom-image {
+  display: block;
+  max-width: 100%;
+  max-height: 70vh;
+  margin: auto;
+  object-fit: contain;
+  background: var(--color-slate-900);
+}
+.record-thumbnail {
+  display: block;
+  width: 72px;
+  height: 72px;
+  object-fit: contain;
+  background: var(--color-slate-900);
+  border-radius: var(--radius-md);
+}

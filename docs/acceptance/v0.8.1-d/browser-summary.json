@@ -1,0 +1,15 @@
+{
+  "scroll": {
+    "scroll": 11997.5,
+    "total": 12682,
+    "viewport": 684,
+    "root": 390,
+    "width": 390,
+    "footerBottom": 813.7469482421875,
+    "viewportHeight": 844,
+    "limitations": true
+  },
+  "bothChecksPerVersion": true,
+  "shortAndLongJsonEqualsPreview": true,
+  "closeReturnRefreshAndForward": true
+}

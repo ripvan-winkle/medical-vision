@@ -2,6 +2,14 @@ import { useRef, useState, type ReactNode } from "react";
 import { Alert, Button, Input, SurfaceCard } from "./ui-contract/components";
 import type { DraftContent } from "./DraftMemory";
 
+export const canonicalLabels: Record<string, string> = {
+  E1: "肺不张",
+  E2: "心影增大",
+  E3: "积液",
+  E4: "气胸",
+  E5: "肿块",
+};
+
 export type ReviewEvidence = {
   reference: string;
   label: string;

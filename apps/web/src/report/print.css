@@ -7,6 +7,40 @@
   object-fit: contain;
 }
 
+.report-json-preview pre {
+  max-height: min(22rem, 50vh);
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.vision-report-dialog-wrap .vision-report-dialog {
+  top: 24px;
+  padding-bottom: 24px;
+}
+
+.vision-report-dialog .ant-modal-body {
+  max-height: calc(100dvh - 10rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.vision-report-dialog .report-layout .ui-page {
+  padding: 0;
+}
+
+.report-output-actions,
+.report-route-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.report-output-actions {
+  justify-content: flex-end;
+}
+
 @media print {
   @page vision-report {
     size: A4;
@@ -23,6 +57,12 @@
   .app-main-layout:has(.report-print-content),
   .app-content:has(.report-print-content),
   .app-content-inner:has(.report-print-content),
+  .ant-modal-root:has(.vision-report-dialog),
+  .vision-report-dialog-wrap,
+  .vision-report-dialog,
+  .vision-report-dialog .ant-modal-container,
+  .vision-report-dialog .ant-modal-content,
+  .vision-report-dialog .ant-modal-body,
   .report-layout:has(.report-print-content),
   .report-layout .ui-page:has(.report-print-content) {
     display: block !important;
@@ -36,13 +76,27 @@
     overflow: visible !important;
     background: white !important;
   }
+  .vision-report-dialog-wrap,
+  .vision-report-dialog,
+  .vision-report-dialog .ant-modal-body {
+    inset: auto !important;
+    max-height: none !important;
+    transform: none !important;
+    box-shadow: none !important;
+  }
   .app-shell:has(.report-print-content) .app-header,
   .app-shell:has(.report-print-content) .app-sider,
   .app-shell:has(.report-print-content) .app-mobile-nav-drawer,
+  .app-content-inner:has(.report-print-content) .history-route-content,
+  .ant-modal-root:has(.vision-report-dialog) .ant-modal-mask,
+  .vision-report-dialog .ant-modal-header,
+  .vision-report-dialog .ant-modal-close,
+  .vision-report-dialog .ant-modal-footer,
   .report-layout .studio-page-head,
   .report-layout .report-controls,
   .report-layout .report-screen-feedback,
-  .report-layout .report-output-actions {
+  .report-layout .report-output-actions,
+  .report-layout .report-json-preview {
     display: none !important;
   }
   .report-print-content {

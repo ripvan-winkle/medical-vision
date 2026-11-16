@@ -7,6 +7,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { App } from "./App";
@@ -369,7 +370,17 @@ it("opens from owned history, requires explicit choice and downloads the frozen 
   fireEvent.change(select, { target: { value: "check-1-2" } });
   fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
   expect(await screen.findByText(/固定报告 · 人工 v1/)).toBeTruthy();
-  expect(screen.getByText(/状态：已完成/)).toBeTruthy();
+  const modal = screen.getByRole("dialog", { name: "报告预览" });
+  expect(within(modal).getByText(/状态：已完成/)).toBeTruthy();
+  fireEvent.click(within(modal).getByText("查看 JSON"));
+  const previewText = modal.querySelector(
+    ".report-json-preview pre",
+  )?.textContent;
+  expect(previewText).toContain('"attemptId": "check-1-2"');
+  fireEvent.change(select, { target: { value: "check-1-1" } });
+  expect(modal.querySelector(".report-json-preview pre")?.textContent).toBe(
+    previewText,
+  );
   input.check!.status = "interrupted";
   input.revision.content.note = "changed after preview";
   fireEvent.click(screen.getByRole("button", { name: "下载 JSON" }));
@@ -382,6 +393,7 @@ it("opens from owned history, requires explicit choice and downloads the frozen 
     reader.readAsText(blob!);
   });
   const saved = JSON.parse(raw);
+  expect(raw).toBe(previewText);
   expect(saved.check.status).toBe("completed");
   expect(saved.note).toBe("备注1");
   expect(saved.items[1].score.value).toBe(0.123456789012345);
@@ -419,6 +431,43 @@ it("retries a failed snapshot while keeping the selected attempt", async () => {
   fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
   expect(await screen.findByText(/固定报告 · 人工 v1/)).toBeTruthy();
   expect(calls).toBe(2);
+});
+
+it("closes a direct report to its revision and discards a pending preview", async () => {
+  const pending = deferred<Response>();
+  let snapshotSignal: AbortSignal | null | undefined;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((path: string, options?: RequestInit) => {
+      if (path === "/api/auth/me") return ok(user("owner-a"));
+      if (path.endsWith("/revisions/revision-1")) return ok(history());
+      if (path.endsWith("/report/attempts")) return ok(attempts);
+      if (path.endsWith("/snapshot")) {
+        snapshotSignal = options?.signal;
+        return pending.promise;
+      }
+      return ok({}, 404);
+    }),
+  );
+  render(
+    <MemoryRouter initialEntries={["/runs/run-a/history/revision-1/report"]}>
+      <App />
+    </MemoryRouter>,
+  );
+  const dialog = await screen.findByRole("dialog", { name: "报告预览" });
+  fireEvent.change(await within(dialog).findByLabelText("检查尝试"), {
+    target: { value: "check-1-2" },
+  });
+  fireEvent.click(within(dialog).getByRole("button", { name: "打开报告预览" }));
+  expect(snapshotSignal?.aborted).toBe(false);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+  expect(
+    await screen.findByRole("link", { name: "选择检查并预览报告" }),
+  ).toBeTruthy();
+  expect(snapshotSignal?.aborted).toBe(true);
+  await act(async () => pending.resolve(await ok(fixture())));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByText(/固定报告 · 人工 v1/)).toBeNull();
 });
 
 it("clears the old account report and ignores a late snapshot after account changes", async () => {
@@ -466,6 +515,75 @@ it("reports no available attempts without selecting or producing a report", asyn
   );
   expect(await screen.findByText(/没有可用的检查尝试/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "下载 JSON" })).toBeNull();
+});
+
+it("prompts to save before opening a report from a run with no formal version", async () => {
+  const mock = vi.fn((path: string) => {
+    if (path === "/api/auth/me") return ok(user("owner-a"));
+    if (path === "/api/research-runs/run-a")
+      return ok({
+        id: "run-a",
+        record_id: "record-a",
+        status: "succeeded",
+        stages: [],
+        evidence: null,
+      });
+    if (path === "/api/research-runs/run-a/revisions")
+      return ok({ items: [], next_cursor: null });
+    return ok({}, 404);
+  });
+  vi.stubGlobal("fetch", mock);
+  render(
+    <MemoryRouter initialEntries={["/runs/run-a"]}>
+      <App />
+    </MemoryRouter>,
+  );
+  fireEvent.click(
+    await screen.findByRole("button", { name: "查看报告（选择版本）" }),
+  );
+  expect(
+    await screen.findByText("请先保存正式版本，再打开报告。"),
+  ).toBeTruthy();
+  expect(screen.queryByRole("dialog", { name: "报告预览" })).toBeNull();
+  expect(
+    mock.mock.calls.some(([path]) => path.includes("/report/attempts")),
+  ).toBe(false);
+});
+
+it("retains the fixed report after the print call fails and permits another try", async () => {
+  const print = vi
+    .spyOn(window, "print")
+    .mockImplementationOnce(() => {
+      throw new Error("print failed");
+    })
+    .mockImplementation(() => {});
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((path: string) => {
+      if (path === "/api/auth/me") return ok(user("owner-a"));
+      if (path.endsWith("/report/attempts")) return ok(attempts);
+      if (path.endsWith("/snapshot")) return ok(fixture());
+      if (path.endsWith("/access"))
+        return ok({ authorized: true, userId: "owner-a" });
+      return ok({}, 410);
+    }),
+  );
+  render(
+    <MemoryRouter initialEntries={["/runs/run-a/history/revision-1/report"]}>
+      <App />
+    </MemoryRouter>,
+  );
+  fireEvent.change(await screen.findByLabelText("检查尝试"), {
+    target: { value: "check-1-2" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
+  await screen.findByText(/报告影像不可用/);
+  fireEvent.click(screen.getByRole("button", { name: "打印 / 另存 PDF" }));
+  expect(await screen.findByText("无法打开打印对话框，请重试。")).toBeTruthy();
+  expect(screen.getByText(/固定报告 · 人工 v1/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "打印 / 另存 PDF" }));
+  await waitFor(() => expect(print).toHaveBeenCalledTimes(2));
+  expect(screen.getByText(/固定报告 · 人工 v1/)).toBeTruthy();
 });
 
 it("keeps the opened report when another attempt is selected and switches only on request", async () => {

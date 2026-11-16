@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import { useParams } from "react-router";
+import { Outlet, useMatch, useParams } from "react-router";
 import { request } from "./identity";
 import { RouteButton } from "./RouteButton";
-import { ScoreExplanation } from "./Review";
+import { canonicalLabels, ScoreExplanation } from "./Review";
 import { readMarker, readSaveMarker, useDraftMemory } from "./DraftMemory";
+import { Viewer } from "./Images";
 import {
   Alert,
   Button,
@@ -13,7 +14,7 @@ import {
 } from "./ui-contract/components";
 
 type Item = { id: string; number: number; saved_at: string };
-type List = { items: Item[]; next_cursor: string | null };
+export type RevisionList = { items: Item[]; next_cursor: string | null };
 type Snapshot = {
   revision: Item & { is_latest: boolean };
   content: {
@@ -24,6 +25,7 @@ type Snapshot = {
     note?: string | null;
   };
   source: {
+    input_id?: string | null;
     source_label?: string | null;
     source_kind?: string | null;
     view_evidence?: string | null;
@@ -50,13 +52,19 @@ export function RevisionHistory({
   onIdentityFailure: (reason: "401" | "503") => void;
 }) {
   const { id, revisionId } = useParams();
+  const reportOpen = Boolean(useMatch("/runs/:id/history/:revisionId/report"));
   return (
-    <HistoryView
-      key={id}
-      runId={id!}
-      revisionId={revisionId}
-      onIdentityFailure={onIdentityFailure}
-    />
+    <>
+      <div className="history-route-content" inert={reportOpen || undefined}>
+        <HistoryView
+          key={id}
+          runId={id!}
+          revisionId={revisionId}
+          onIdentityFailure={onIdentityFailure}
+        />
+      </div>
+      <Outlet />
+    </>
   );
 }
 function HistoryView({
@@ -84,7 +92,7 @@ function HistoryView({
     (draft && (draft.dirty || draft.revision || draft.pending) && !granted),
   );
   const [cursors, setCursors] = useState<string[]>([""]);
-  const [list, setList] = useState<List | null>(null);
+  const [list, setList] = useState<RevisionList | null>(null);
   const [detail, setDetail] = useState<Snapshot | null>(null);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
@@ -106,11 +114,25 @@ function HistoryView({
     const url = revisionId
       ? `/api/research-runs/${runId}/revisions/${revisionId}`
       : `/api/research-runs/${runId}/revisions?cursor=${encodeURIComponent(cursors[cursors.length - 1])}`;
-    void request<Snapshot | List>(url, { signal: controller.signal })
+    const untrack = memory.track(controller);
+    void request<Snapshot | RevisionList>(url, { signal: controller.signal })
       .then((data) => {
         if (!controller.signal.aborted) {
-          if (revisionId) setDetail(data as Snapshot);
-          else setList(data as List);
+          if (revisionId) {
+            const snapshot = data as Snapshot;
+            if (
+              snapshot?.revision?.id !== revisionId ||
+              !snapshot.source ||
+              !snapshot.content
+            )
+              throw new Error("invalid revision");
+            setDetail(snapshot);
+          } else {
+            const revisions = data as RevisionList;
+            if (!Array.isArray(revisions?.items))
+              throw new Error("invalid history list");
+            setList(revisions);
+          }
           setLoadedKey(viewKey);
         }
       })
@@ -128,7 +150,10 @@ function HistoryView({
           }
         }
       });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      untrack();
+    };
   }, [
     runId,
     revisionId,
@@ -139,6 +164,7 @@ function HistoryView({
     memory.active,
     memory.owner,
     memory.epoch,
+    memory.track,
     viewKey,
   ]);
   if (blocked)
@@ -160,6 +186,8 @@ function HistoryView({
         <p role="status">正在读取历史…</p>
       </PageFrame>
     );
+  const historyPath = `/runs/${runId}/history`;
+  const versionPath = `${historyPath}/${revisionId}`;
   return (
     <div
       className="report-history-layout"
@@ -172,10 +200,24 @@ function HistoryView({
     >
       <PageFrame kind="workspace">
         <PageHeader
-          title="正式版本历史"
+          title={
+            detail
+              ? `历史版本 · 人工 v${detail.revision.number}`
+              : "正式版本历史"
+          }
           description="仅本人可见；历史版本只读，不重新运行模型。"
           actions={
-            <RouteButton to={`/runs/${runId}`}>返回最新继续复核</RouteButton>
+            <>
+              {detail && (
+                <RouteButton
+                  to={`${versionPath}/report`}
+                  state={{ reportFrom: versionPath }}
+                >
+                  选择检查并预览报告
+                </RouteButton>
+              )}
+              <RouteButton to={`/runs/${runId}`}>返回最新继续复核</RouteButton>
+            </>
           }
         />
         {error && (
@@ -206,6 +248,12 @@ function HistoryView({
                     人工 v{item.number}
                   </RouteButton>
                   {new Date(item.saved_at).toLocaleString()}
+                  <RouteButton
+                    to={`${historyPath}/${item.id}/report`}
+                    state={{ reportFrom: historyPath }}
+                  >
+                    预览 v{item.number} 报告
+                  </RouteButton>
                 </p>
               ))
             )}
@@ -237,7 +285,7 @@ function HistoryView({
         )}
         {detail && (
           <>
-            <SurfaceCard title={`历史版本 · 人工 v${detail.revision.number}`}>
+            <SurfaceCard title="版本来源">
               <p>
                 只读快照；保存于{" "}
                 {new Date(detail.revision.saved_at).toLocaleString()}。
@@ -252,14 +300,44 @@ function HistoryView({
                 模型：{detail.source.model_version ?? "未知"}；预处理：
                 {detail.source.preprocessing_version ?? "未知"}。
               </p>
-              <RouteButton to={`/runs/${runId}/history/${revisionId}/report`}>
-                选择检查并预览报告
-              </RouteButton>
-              <RouteButton to={`/runs/${runId}/history`}>
-                返回版本列表
-              </RouteButton>
+              <RouteButton to={historyPath}>返回版本列表</RouteButton>
             </SurfaceCard>
-            {!detail.source.evidence?.length && <p>历史 Evidence 不可用。</p>}
+            <div className="confirm-layout research-main">
+              {detail.source.input_id ? (
+                <Viewer
+                  key={versionPath}
+                  src={`/api/image-inputs/${encodeURIComponent(detail.source.input_id)}/image`}
+                />
+              ) : (
+                <SurfaceCard title="保存影像">
+                  <p>历史影像不可用。</p>
+                </SurfaceCard>
+              )}
+              <section className="research-five" aria-label="历史固定五项证据">
+                <h2>固定五项结果</h2>
+                {Object.entries(canonicalLabels).map(([reference, label]) => {
+                  const score = detail.source.evidence?.find(
+                    (ev) => ev.reference === reference,
+                  )?.score;
+                  return (
+                    <div className="research-evidence" key={reference}>
+                      <strong>{label}</strong>
+                      <span>
+                        {reference} ·{" "}
+                        {typeof score === "number"
+                          ? score.toFixed(4)
+                          : score === null
+                            ? "缺失"
+                            : "未知"}
+                      </span>
+                    </div>
+                  );
+                })}
+                {!detail.source.evidence?.length && (
+                  <p>历史 Evidence 不可用。</p>
+                )}
+              </section>
+            </div>
             {detail.source.evidence?.map((ev) => {
               const item = detail.content.items?.[ev.reference];
               const original = detail.source.explanation?.items?.find(

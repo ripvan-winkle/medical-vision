@@ -43,7 +43,7 @@ export function Help() {
             的判断把握；分数不代表病情严重程度，低分不能排除疾病。分数缺失表示没有该值，不等于零。
           </p>
           <p>
-            工程 Check
+            医学评价尚未验证。工程 Check
             用于核对引用、标签、分数一致性，以及文本缺失或数字提示；它不能证明医学正确，人工意见也不是医学真值。请结合原始
             Evidence 和机器原稿自行核对。
           </p>
@@ -56,6 +56,12 @@ export function Help() {
           <p>
             点击「下载 JSON」获取当前预览的数据；点击「打印 / 另存
             PDF」打开浏览器打印对话框。取消后可继续查看预览；浏览器打开对话框不代表文件已保存。
+          </p>
+        </section>
+        <section aria-labelledby="help-data">
+          <h2 id="help-data">数据去向</h2>
+          <p>
+            选图与确认仅在本地处理和保存；创建记录后须另行启动研究。后续解释默认不发送图片，只使用必要的结构化证据；外部提供方和发送须另行授权。
           </p>
         </section>
         <section aria-labelledby="help-errors">

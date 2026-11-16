@@ -94,3 +94,39 @@ def test_local_sample_catalog_defaults_to_approved_directory(tmp_path, monkeypat
 
         monkeypatch.setenv("VISION_SAMPLE_MANIFEST", "")
         assert not any(item["available"] for item in client.get("/api/samples").json())
+
+
+def test_sample_metadata_is_allowlisted_and_does_not_stage(tmp_path, monkeypatch):
+    image = tmp_path / "synthetic.png"
+    Image.new("RGB", (4, 3)).save(image)
+    entries = [{"id": f"sample-{n}", "label": f"合成样例 {n}", "approved": True, "path": str(image), "sha256": hashlib.sha256(image.read_bytes()).hexdigest(), "input_sha256": "a" * 64, "view_evidence": "未知（合成）", "internal_secret": "never-return"} for n in range(1, 6)]
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(json.dumps(entries))
+    monkeypatch.setenv("VISION_SAMPLE_MANIFEST", str(manifest))
+    monkeypatch.setattr(image_routes, "current", lambda request: {"id": "owner"})
+    app = FastAPI()
+    app.include_router(image_routes.router)
+    with TestClient(app) as client:
+        response = client.get("/api/samples")
+        assert response.status_code == 200
+        assert len(response.json()) == 5
+        assert response.json()[0]["view_evidence"] == "未知（合成）"
+        assert response.json()[0]["processing"] == "未记录"
+        assert str(image) not in response.text and "never-return" not in response.text
+        assert client.get("/api/samples/sample-1/image").status_code == 200
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["manifest.json", "synthetic.png"]
+
+
+def test_input_configuration_summary_does_not_expose_credentials(monkeypatch):
+    from types import SimpleNamespace
+    row = {"source_kind": "upload", "source_label": "上传图片", "view_evidence": "未知", "width": 2, "height": 2, "input_sha256": "a", "saved_sha256": "b"}
+    monkeypatch.setattr(image_routes, "owned_input", lambda request, uid: row)
+    monkeypatch.delenv("VISION_V03_CV_PYTHON", raising=False)
+    app = FastAPI()
+    app.state.explanation_service = SimpleNamespace(source="external", config=SimpleNamespace(model="test-model", api_key="SECRET", base_url="https://private.invalid"))
+    app.include_router(image_routes.router)
+    with TestClient(app) as client:
+        result = client.get("/api/image-inputs/00000000-0000-0000-0000-000000000001")
+    assert result.status_code == 200
+    assert result.json()["research_settings"] == {"cv_configured": False, "explanation_source": "external", "explanation_provider": "aliyun-bailian-beijing", "explanation_model": "test-model"}
+    assert "SECRET" not in result.text and "private.invalid" not in result.text

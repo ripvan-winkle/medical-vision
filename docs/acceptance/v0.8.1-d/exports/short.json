@@ -1,0 +1,106 @@
+{
+  "schema": "medical-vision-report-snapshot/0.1",
+  "binding": {
+    "recordId": "e65f5516-1817-4559-8e6a-12e0322cb8d6",
+    "runId": "c0bcf720-babc-442d-b7c8-4a7a5cf2f14e",
+    "revisionId": "b756a7c6-d67a-4e7b-b669-0fae000e1ea3",
+    "contentDigest": "3d39c4f80e4e5ea64fa615e5f1900311383fbe21143bc602ec8d2adf33c9e137",
+    "sourceDigest": "7ed7cfdf53fb7774d1f27d932be8f77cf24186c468d8dcdded70947b0a3107f3",
+    "attemptId": "08637734-9484-4f46-b64c-4225400b1dbb"
+  },
+  "revision": {
+    "number": 1,
+    "savedAt": "2026-11-16T16:54:49.665645+00:00"
+  },
+  "source": {
+    "label": "上传图片",
+    "kind": "upload",
+    "viewEvidence": "未知",
+    "modelVersion": "synthetic-report",
+    "preprocessingVersion": "synthetic-report",
+    "isSynthetic": true,
+    "inputSha256": "decad609bca016e903286af2be99af6cfb731fce62d7b7b855d68b7711fa48b7",
+    "savedSha256": "decad609bca016e903286af2be99af6cfb731fce62d7b7b855d68b7711fa48b7",
+    "width": 320,
+    "height": 200
+  },
+  "items": [
+    {
+      "reference": "E1",
+      "label": "肺不张",
+      "score": {
+        "state": "present",
+        "value": 0.123456789012345
+      },
+      "originalText": "合成机器原稿，用于导出一致性验证。",
+      "humanText": "短报告人工解释。",
+      "opinion": "认可",
+      "reason": ""
+    },
+    {
+      "reference": "E2",
+      "label": "心影增大",
+      "score": {
+        "state": "present",
+        "value": 0.23
+      },
+      "originalText": "合成机器原稿，用于导出一致性验证。",
+      "humanText": "短报告人工解释。",
+      "opinion": "认可",
+      "reason": ""
+    },
+    {
+      "reference": "E3",
+      "label": "积液",
+      "score": {
+        "state": "missing",
+        "value": null
+      },
+      "originalText": "合成机器原稿，用于导出一致性验证。",
+      "humanText": "短报告人工解释。",
+      "opinion": "认可",
+      "reason": ""
+    },
+    {
+      "reference": "E4",
+      "label": "气胸",
+      "score": {
+        "state": "present",
+        "value": 0.456789
+      },
+      "originalText": "合成机器原稿，用于导出一致性验证。",
+      "humanText": "短报告人工解释。",
+      "opinion": "认可",
+      "reason": ""
+    },
+    {
+      "reference": "E5",
+      "label": "肿块",
+      "score": {
+        "state": "present",
+        "value": 0.56
+      },
+      "originalText": "合成机器原稿，用于导出一致性验证。",
+      "humanText": "短报告人工解释。",
+      "opinion": "认可",
+      "reason": ""
+    }
+  ],
+  "note": "短报告人工备注。",
+  "check": {
+    "id": "08637734-9484-4f46-b64c-4225400b1dbb",
+    "attempt": 1,
+    "status": "completed",
+    "ruleVersion": "reference-score-check-v1",
+    "createdAt": "2026-11-16T16:54:49.665645+00:00",
+    "finishedAt": "2026-11-16T16:54:49.671735+00:00",
+    "errorCode": null,
+    "issues": [],
+    "coverage": "仅核对引用、标签、分数一致性及文本缺失、数字提示；不验证医学正确性。"
+  },
+  "limitations": [
+    "仅供研究和学习，不构成诊断、治疗或临床决策。",
+    "模型分数未经校准；不是患病概率、判断把握或严重程度，低分不能排除疾病。",
+    "人工意见及工程核对均不代表医学正确。"
+  ]
+}

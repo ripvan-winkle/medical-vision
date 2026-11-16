@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import type { NavigateOptions } from "react-router";
 
 export type DraftItem = {
   text: string | null;
@@ -38,6 +39,10 @@ export type MemoryDraft = {
   pending?: FrozenWrite;
 };
 export type Marker = { owner: string; key: string };
+export type NavigationTarget = {
+  to: string;
+  options?: Pick<NavigateOptions, "state" | "replace">;
+};
 type Memory = {
   owner: string | null;
   active: boolean;
@@ -52,8 +57,10 @@ type Memory = {
   authorize: (owner: string) => void;
   clear: () => void;
   track: (controller: AbortController) => () => void;
-  registerNavigationGuard: (guard: (path: string) => boolean) => () => void;
-  guardNavigation: (path: string) => boolean;
+  registerNavigationGuard: (
+    guard: (target: NavigationTarget) => boolean,
+  ) => () => void;
+  guardNavigation: (target: NavigationTarget) => boolean;
 };
 const Context = createContext<Memory | null>(null);
 const PREFIX = "vision-review-pending:";
@@ -164,9 +171,11 @@ export function DraftMemoryProvider({ children }: { children: ReactNode }) {
     new Map<string, { owner: string; content: string; revision: number }>(),
   );
   const ownerRef = useRef<string | null>(null);
-  const navigationGuard = useRef<((path: string) => boolean) | null>(null);
+  const navigationGuard = useRef<
+    ((target: NavigationTarget) => boolean) | null
+  >(null);
   const registerNavigationGuard = useCallback(
-    (guard: (path: string) => boolean) => {
+    (guard: (target: NavigationTarget) => boolean) => {
       navigationGuard.current = guard;
       return () => {
         if (navigationGuard.current === guard) navigationGuard.current = null;
@@ -175,7 +184,7 @@ export function DraftMemoryProvider({ children }: { children: ReactNode }) {
     [],
   );
   const guardNavigation = useCallback(
-    (path: string) => navigationGuard.current?.(path) ?? false,
+    (target: NavigationTarget) => navigationGuard.current?.(target) ?? false,
     [],
   );
   const controllers = useRef(new Set<AbortController>());

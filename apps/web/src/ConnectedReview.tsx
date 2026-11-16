@@ -11,6 +11,7 @@ import {
   type DraftContent,
   type FrozenWrite,
   type MemoryDraft,
+  type NavigationTarget,
 } from "./DraftMemory";
 
 type Props = {
@@ -93,8 +94,12 @@ function DraftReview({
   const [historyError, setHistoryError] = useState("");
   const saveRef = useRef<FormalSaveHandle>(null);
   const historyDialogRef = useRef<HTMLDivElement>(null);
-  const destination = useRef(`/runs/${runId}/history`);
-  const navigationHandler = useRef<(path: string) => boolean>(() => false);
+  const destination = useRef<NavigationTarget>({
+    to: `/runs/${runId}/history`,
+  });
+  const navigationHandler = useRef<(target: NavigationTarget) => boolean>(
+    () => false,
+  );
   const generation = useRef(0);
   const saveOperation = useRef(0);
   const sourceGeneration = useRef({
@@ -450,7 +455,7 @@ function DraftReview({
                 : "草稿状态待处理";
     onDraftStatusChange?.(status);
   }, [mode, entry, onDraftStatusChange]);
-  navigationHandler.current = (path: string) => {
+  navigationHandler.current = (target: NavigationTarget) => {
     const current = entryRef.current;
     if (!current || !active || !owner) {
       const retained = drafts.get(runId);
@@ -463,7 +468,7 @@ function DraftReview({
         !readMarker(runId) &&
         !readSaveMarker(runId)
       ) {
-        destination.current = path;
+        destination.current = target;
         setEmptyExit(true);
       }
       onRequestAttention?.();
@@ -476,7 +481,7 @@ function DraftReview({
       readMarker(runId) ||
       readSaveMarker(runId)
     ) {
-      destination.current = path;
+      destination.current = target;
       setHistoryError("");
       setHistoryPrompt(true);
       onRequestAttention?.();
@@ -486,12 +491,18 @@ function DraftReview({
   };
   useEffect(
     () =>
-      memory.registerNavigationGuard((path) => navigationHandler.current(path)),
+      memory.registerNavigationGuard((target) =>
+        navigationHandler.current(target),
+      ),
     [memory.registerNavigationGuard],
   );
   function openHistory() {
     const path = `/runs/${runId}/history`;
-    if (!navigationHandler.current(path)) navigate(path);
+    if (!navigationHandler.current({ to: path })) navigate(path);
+  }
+  function resumeNavigation() {
+    const { to, options } = destination.current;
+    navigate(to, options);
   }
   function historySaved(content: DraftContent) {
     const current = entryRef.current;
@@ -516,7 +527,7 @@ function DraftReview({
       revision: current.revision,
     });
     setHistoryPrompt(false);
-    navigate(destination.current);
+    resumeNavigation();
   }
   function captureSaveProof() {
     saveOperation.current++;
@@ -648,7 +659,7 @@ function DraftReview({
       }
       drafts.delete(runId);
       setHistoryPrompt(false);
-      navigate(destination.current);
+      resumeNavigation();
     } catch {
       if (!signal.aborted)
         setHistoryError("无法确认放弃草稿，输入已保留；请重新核对后重试。");
@@ -750,7 +761,7 @@ function DraftReview({
             <Button
               onClick={() => {
                 setEmptyExit(false);
-                navigate(destination.current);
+                resumeNavigation();
               }}
             >
               确认离开
@@ -802,7 +813,7 @@ function DraftReview({
               tabIndex={-1}
               role="dialog"
               aria-label={
-                destination.current.includes(`/runs/${runId}/history`)
+                destination.current.to.includes(`/runs/${runId}/history`)
                   ? "切换历史前处理草稿"
                   : "离开前处理草稿"
               }
@@ -826,7 +837,7 @@ function DraftReview({
                   historySaveOperation.current = saveOperation.current;
                 }}
               >
-                {destination.current.includes(`/runs/${runId}/history`)
+                {destination.current.to.includes(`/runs/${runId}/history`)
                   ? "保存后查看历史"
                   : "保存后继续"}
               </Button>
@@ -834,7 +845,7 @@ function DraftReview({
                 disabled={historyBusy}
                 onClick={() => void discardForHistory()}
               >
-                {destination.current.includes(`/runs/${runId}/history`)
+                {destination.current.to.includes(`/runs/${runId}/history`)
                   ? "放弃草稿并查看历史"
                   : "放弃草稿并继续"}
               </Button>

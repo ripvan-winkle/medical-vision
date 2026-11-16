@@ -371,3 +371,58 @@ it("renders a fixed end action column with the correct link for each record", as
     "width: 88px",
   );
 });
+
+it("opens sample provenance and read-only preview without staging or starting a run", async () => {
+  vi.stubGlobal("matchMedia", (media: string) => ({
+    media,
+    matches: false,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  const fetchMock = vi.fn(() =>
+    Promise.resolve(
+      new Response(
+        JSON.stringify([
+          {
+            id: "sample-1",
+            label: "合成样例 1",
+            available: true,
+            view_evidence: "未知（合成）",
+            sha256: "a".repeat(64),
+            input_sha256: "b".repeat(64),
+            processing: "未记录",
+          },
+        ]),
+      ),
+    ),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  render(
+    <MemoryRouter>
+      <Workspace onIdentityFailure={() => {}} />
+    </MemoryRouter>,
+  );
+  fireEvent.click(
+    await screen.findByRole("button", { name: "查看合成样例 1来源" }),
+  );
+  expect(await screen.findByText("视位证据：未知（合成）")).toBeTruthy();
+  expect(screen.getByText(/样例摘要：a{64}/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  fireEvent.click(screen.getByRole("button", { name: "放大合成样例 1" }));
+  const image = await screen.findByAltText("合成样例 1只读预览");
+  fireEvent.error(image);
+  expect(
+    await screen.findByText("样例预览不可用，请重试或关闭。"),
+  ).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "重试样例预览" }));
+  expect(image.getAttribute("src")).toContain("attempt=1");
+  expect(fetchMock.mock.calls).toHaveLength(1);
+});

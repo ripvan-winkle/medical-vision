@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import "./report/print.css";
-import { useParams } from "react-router";
+import { useLocation, useNavigate, useParams } from "react-router";
+import { Modal } from "antd";
 import { useDraftMemory, readMarker, readSaveMarker } from "./DraftMemory";
 import { request } from "./identity";
 import { RouteButton } from "./RouteButton";
@@ -13,7 +14,6 @@ import {
   Alert,
   Button,
   PageFrame,
-  PageHeader,
   SurfaceCard,
 } from "./ui-contract/components";
 
@@ -39,12 +39,23 @@ export function Report({
   onIdentityFailure: (reason: "401" | "503") => void;
 }) {
   const { id: runId, revisionId } = useParams();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const runPath = `/runs/${runId}`;
+  const versionPath = `${runPath}/history/${revisionId}`;
+  const from = location.state?.reportFrom;
+  const canGoBack =
+    from === runPath || from === `${runPath}/history` || from === versionPath;
   return (
     <ReportView
       key={`${runId}:${revisionId}`}
       runId={runId!}
       revisionId={revisionId!}
       onIdentityFailure={onIdentityFailure}
+      onClose={() => {
+        if (canGoBack) void navigate(-1);
+        else void navigate(versionPath, { replace: true });
+      }}
     />
   );
 }
@@ -52,10 +63,12 @@ function ReportView({
   runId,
   revisionId,
   onIdentityFailure,
+  onClose,
 }: {
   runId: string;
   revisionId: string;
   onIdentityFailure: (reason: "401" | "503") => void;
+  onClose: () => void;
 }) {
   const memory = useDraftMemory()!;
   const { owner, epoch, active, track } = memory;
@@ -82,6 +95,7 @@ function ReportView({
   } | null>(null);
   const [message, setMessage] = useState("");
   const [reload, setReload] = useState(0);
+  const [imageRetry, setImageRetry] = useState(0);
   const [busy, setBusy] = useState(false);
   const [image, setImage] = useState<{
     report: NonNullable<typeof report>;
@@ -198,7 +212,17 @@ function ReportView({
       untrack();
       if (url) URL.revokeObjectURL(url);
     };
-  }, [active, owner, epoch, blocked, report, root, track, onIdentityFailure]);
+  }, [
+    active,
+    owner,
+    epoch,
+    blocked,
+    report,
+    root,
+    track,
+    onIdentityFailure,
+    imageRetry,
+  ]);
   async function openReport() {
     const signal = life.current?.signal;
     if (
@@ -327,228 +351,265 @@ function ReportView({
     visibleImage.state === "loading" ||
     visibleImage.state === "decoding";
   const selectedAttempt = scopedAttempts?.find((x) => x.id === selected);
-  if (blocked)
-    return (
-      <PageFrame kind="workspace">
-        <PageHeader title="报告预览" />
-        <Alert
-          type="warning"
-          showIcon
-          title="当前草稿或保存操作尚未处理，请返回复核页面。"
-        />
-        <RouteButton to={`/runs/${runId}`}>返回复核草稿</RouteButton>
-      </PageFrame>
-    );
-  if (!active || !owner)
-    return (
-      <PageFrame kind="workspace">
-        <PageHeader title="报告预览" />
-        <p role="status">正在验证会话…</p>
-      </PageFrame>
-    );
-  return (
-    <div
-      className="report-layout"
-      style={{
-        width: "100%",
-        maxWidth: "100%",
-        minWidth: 0,
-        overflowWrap: "anywhere",
-      }}
-    >
-      <PageFrame kind="workspace">
-        <PageHeader
-          title="报告预览"
-          description="明确选择一次版本检查；打开后固定当前快照，仅本人可见。"
-          actions={
-            <RouteButton to={`/runs/${runId}/history/${revisionId}`}>
-              返回历史版本
-            </RouteButton>
-          }
-        />
-        {message && (
-          <div className="report-screen-feedback">
-            <Alert type="error" showIcon title={message} />
-          </div>
-        )}
-        <SurfaceCard title="选择版本检查" className="report-controls">
-          {!scopedAttempts ? (
-            <>
-              <p role="status">
-                {message ? "检查尝试暂不可用。" : "正在读取检查尝试…"}
-              </p>
-              {message && (
-                <Button onClick={() => setReload((n) => n + 1)}>
-                  重试读取
-                </Button>
-              )}
-            </>
-          ) : scopedAttempts.length === 0 ? (
-            <p>此版本没有可用的检查尝试，无法选择报告快照。</p>
-          ) : (
-            <>
-              <label htmlFor="report-attempt">检查尝试</label>{" "}
-              <select
-                id="report-attempt"
-                style={{ maxWidth: "100%", minWidth: 0 }}
-                value={selected}
-                onChange={(e) => setSelected(e.target.value)}
-                disabled={busy}
-              >
-                <option value="">请选择检查尝试</option>
-                {scopedAttempts.map((x) => (
-                  <option
-                    value={x.id}
-                    key={x.id}
-                    aria-label={`尝试 ${x.attempt} · ${status[x.status] ?? "未知"} · 创建时间 ${x.createdAt}`}
-                  >
-                    尝试 {x.attempt} · {status[x.status] ?? "未知"}
-                  </option>
-                ))}
-              </select>{" "}
-              <Button
-                disabled={!selectedAttempt || busy}
-                onClick={() => void openReport()}
-              >
-                {visible ? "切换报告预览" : "打开报告预览"}
-              </Button>
-              {selectedAttempt && (
-                <p>所选检查创建时间：{selectedAttempt.createdAt}</p>
-              )}
-            </>
-          )}
-        </SurfaceCard>
-        {visible && (
-          <div className="report-print-content">
-            <SurfaceCard title={`固定报告 · 人工 v${visible.revision.number}`}>
-              <p>
-                保存于：{visible.revision.savedAt}；报告绑定检查尝试{" "}
-                {visible.check?.attempt}（{visible.check?.id}）。
-              </p>
-              <p>
-                记录：{visible.binding.recordId}；运行：{visible.binding.runId}
-                ；版本 ID：{visible.binding.revisionId}。
-              </p>
-              <p>
-                正文摘要：{visible.binding.contentDigest}；来源摘要：
-                {visible.binding.sourceDigest}。
-              </p>
-              {imagePending && <p role="status">正在读取报告影像…</p>}
-              {visibleImage?.state === "unavailable" && (
-                <p role="status">报告影像不可用；来源和报告内容仍可核对。</p>
-              )}
-              {visibleImage?.url && (
-                <img
-                  className="report-image"
-                  src={visibleImage.url}
-                  alt="所选报告的保存影像"
-                  onLoad={() =>
-                    setImage((current) =>
-                      current && current.url === visibleImage.url
-                        ? { ...current, state: "ready" }
-                        : current,
-                    )
-                  }
-                  onError={() =>
-                    setImage((current) =>
-                      current && current.url === visibleImage.url
-                        ? { ...current, state: "unavailable", url: undefined }
-                        : current,
-                    )
-                  }
-                />
-              )}
-              <p>
-                来源：{show(visible.source.label)}（{show(visible.source.kind)}
-                ）；视位：{show(visible.source.viewEvidence)}；模型：
-                {show(visible.source.modelVersion)}；预处理：
-                {show(visible.source.preprocessingVersion)}。
-              </p>
-              <p>
-                输入摘要：{show(visible.source.inputSha256)}；保存摘要：
-                {show(visible.source.savedSha256)}；尺寸：
-                {visible.source.width ?? "未知"} ×{" "}
-                {visible.source.height ?? "未知"}；合成数据：
-                {visible.source.isSynthetic === null
-                  ? "未知"
-                  : visible.source.isSynthetic
-                    ? "是"
-                    : "否"}
-                。
-              </p>
-              {visible.limitations.map((x) => (
-                <p key={x}>{x}</p>
-              ))}
-              <div className="report-output-actions">
-                <Button
-                  type="primary"
-                  disabled={busy}
-                  onClick={() => void exportReport("json")}
-                >
-                  下载 JSON
-                </Button>{" "}
-                <Button
-                  disabled={busy || imagePending}
-                  onClick={() => void exportReport("print")}
-                >
-                  打印 / 另存 PDF
-                </Button>
-              </div>
-            </SurfaceCard>
-            {visible.items.map((item) => (
-              <SurfaceCard
-                key={item.reference}
-                title={`${show(item.label)}（${item.reference}）`}
-              >
-                <p>
-                  模型分数（未经校准）：
-                  {item.score.state === "present"
-                    ? String(item.score.value)
-                    : item.score.state === "missing"
-                      ? "缺失"
-                      : "未知"}
-                </p>
-                <p style={{ whiteSpace: "pre-wrap" }}>
-                  机器原稿：{show(item.originalText)}
-                </p>
-                <p style={{ whiteSpace: "pre-wrap" }}>
-                  人工解释：{show(item.humanText)}
-                </p>
-                <p>
-                  意见：{show(item.opinion)}；原因：{show(item.reason)}
-                </p>
-              </SurfaceCard>
-            ))}
-            <SurfaceCard title="总体备注">
-              <p style={{ whiteSpace: "pre-wrap" }}>{show(visible.note)}</p>
-            </SurfaceCard>
-            <SurfaceCard title="所选工程核对">
-              <p>
-                尝试 {visible.check?.attempt}；状态：
-                {status[visible.check?.status ?? ""] ?? "未知"}；规则：
-                {show(visible.check?.ruleVersion ?? null)}。
-              </p>
-              <p>
-                创建时间：{show(visible.check?.createdAt ?? null)}；结束时间：
-                {show(visible.check?.finishedAt ?? null)}；错误：
-                {show(visible.check?.errorCode ?? null)}。
-              </p>
-              <p>{visible.check?.coverage ?? "规则覆盖范围未知。"}</p>
-              {visible.check?.issues === null ? (
-                <p>无可用检查结果。</p>
-              ) : visible.check?.issues?.length === 0 ? (
-                <p>未发现已定义冲突。</p>
-              ) : (
-                visible.check?.issues?.map((issue, i) => (
-                  <p key={`${issue.reference}:${issue.code}:${i}`}>
-                    {issue.reference}：{issue.code}
-                  </p>
-                ))
-              )}
-            </SurfaceCard>
-          </div>
-        )}
-      </PageFrame>
+  const footer = visible && !blocked && (
+    <div className="report-output-actions">
+      <Button
+        type="primary"
+        disabled={busy}
+        onClick={() => void exportReport("json")}
+      >
+        下载 JSON
+      </Button>
+      <Button
+        disabled={busy || imagePending}
+        onClick={() => void exportReport("print")}
+      >
+        打印 / 另存 PDF
+      </Button>
     </div>
+  );
+  return (
+    <Modal
+      open
+      title="报告预览"
+      onCancel={onClose}
+      mask={{ closable: false }}
+      footer={footer || null}
+      width="min(70rem, calc(100vw - 24px))"
+      getContainer={false}
+      className="vision-report-dialog"
+      wrapClassName="vision-report-dialog-wrap"
+    >
+      {blocked ? (
+        <PageFrame kind="workspace">
+          <Alert
+            type="warning"
+            showIcon
+            title="当前草稿或保存操作尚未处理，请返回复核页面。"
+          />
+          <RouteButton to={`/runs/${runId}`}>返回复核草稿</RouteButton>
+        </PageFrame>
+      ) : !active || !owner ? (
+        <p role="status">正在验证会话…</p>
+      ) : (
+        <div
+          className="report-layout"
+          style={{
+            width: "100%",
+            maxWidth: "100%",
+            minWidth: 0,
+            overflowWrap: "anywhere",
+          }}
+        >
+          <PageFrame kind="workspace">
+            <div className="report-controls report-route-actions">
+              <p>
+                报告只包含所选已保存版本及明确选定的一次检查。当前草稿不会纳入报告。
+              </p>
+              <RouteButton to={`/runs/${runId}/history/${revisionId}`} replace>
+                返回历史版本
+              </RouteButton>
+            </div>
+            {message && (
+              <div className="report-screen-feedback">
+                <Alert type="error" showIcon title={message} />
+              </div>
+            )}
+            <SurfaceCard title="选择版本检查" className="report-controls">
+              {!scopedAttempts ? (
+                <>
+                  <p role="status">
+                    {message ? "检查尝试暂不可用。" : "正在读取检查尝试…"}
+                  </p>
+                  {message && (
+                    <Button onClick={() => setReload((n) => n + 1)}>
+                      重试读取
+                    </Button>
+                  )}
+                </>
+              ) : scopedAttempts.length === 0 ? (
+                <p>此版本没有可用的检查尝试，无法选择报告快照。</p>
+              ) : (
+                <>
+                  <label htmlFor="report-attempt">检查尝试</label>{" "}
+                  <select
+                    id="report-attempt"
+                    style={{ maxWidth: "100%", minWidth: 0 }}
+                    value={selected}
+                    onChange={(e) => setSelected(e.target.value)}
+                    disabled={busy}
+                  >
+                    <option value="">请选择检查尝试</option>
+                    {scopedAttempts.map((x) => (
+                      <option
+                        value={x.id}
+                        key={x.id}
+                        aria-label={`尝试 ${x.attempt} · ${status[x.status] ?? "未知"} · 创建时间 ${x.createdAt}`}
+                      >
+                        尝试 {x.attempt} · {status[x.status] ?? "未知"}
+                      </option>
+                    ))}
+                  </select>{" "}
+                  <Button
+                    disabled={!selectedAttempt || busy}
+                    onClick={() => void openReport()}
+                  >
+                    {visible ? "切换报告预览" : "打开报告预览"}
+                  </Button>
+                  {selectedAttempt && (
+                    <p>所选检查创建时间：{selectedAttempt.createdAt}</p>
+                  )}
+                </>
+              )}
+            </SurfaceCard>
+            {visible && (
+              <div className="report-print-content">
+                <SurfaceCard
+                  title={`固定报告 · 人工 v${visible.revision.number}`}
+                >
+                  <p>
+                    保存于：{visible.revision.savedAt}；报告绑定检查尝试{" "}
+                    {visible.check?.attempt}（{visible.check?.id}）。
+                  </p>
+                  <p>
+                    记录：{visible.binding.recordId}；运行：
+                    {visible.binding.runId}
+                    ；版本 ID：{visible.binding.revisionId}。
+                  </p>
+                  <p>
+                    正文摘要：{visible.binding.contentDigest}；来源摘要：
+                    {visible.binding.sourceDigest}。
+                  </p>
+                  {imagePending && <p role="status">正在读取报告影像…</p>}
+                  {visibleImage?.state === "unavailable" && (
+                    <>
+                      <p role="status">
+                        报告影像不可用；打印件也会显示此状态。
+                      </p>
+                      <div className="report-controls">
+                        <Button
+                          disabled={busy}
+                          onClick={() => setImageRetry((n) => n + 1)}
+                        >
+                          重试报告影像
+                        </Button>
+                      </div>
+                    </>
+                  )}
+                  {visibleImage?.url && (
+                    <img
+                      className="report-image"
+                      src={visibleImage.url}
+                      alt="所选报告的保存影像"
+                      onLoad={() =>
+                        setImage((current) =>
+                          current && current.url === visibleImage.url
+                            ? { ...current, state: "ready" }
+                            : current,
+                        )
+                      }
+                      onError={() =>
+                        setImage((current) =>
+                          current && current.url === visibleImage.url
+                            ? {
+                                ...current,
+                                state: "unavailable",
+                                url: undefined,
+                              }
+                            : current,
+                        )
+                      }
+                    />
+                  )}
+                  <p>
+                    来源：{show(visible.source.label)}（
+                    {show(visible.source.kind)}
+                    ）；视位：{show(visible.source.viewEvidence)}；模型：
+                    {show(visible.source.modelVersion)}；预处理：
+                    {show(visible.source.preprocessingVersion)}。
+                  </p>
+                  <p>
+                    输入摘要：{show(visible.source.inputSha256)}；保存摘要：
+                    {show(visible.source.savedSha256)}；尺寸：
+                    {visible.source.width ?? "未知"} ×{" "}
+                    {visible.source.height ?? "未知"}；合成数据：
+                    {visible.source.isSynthetic === null
+                      ? "未知"
+                      : visible.source.isSynthetic
+                        ? "是"
+                        : "否"}
+                    。
+                  </p>
+                  <details
+                    key={visible.binding.attemptId}
+                    className="report-json-preview"
+                  >
+                    <summary>查看 JSON</summary>
+                    <pre>{JSON.stringify(visible, null, 2)}</pre>
+                  </details>
+                </SurfaceCard>
+                {visible.items.map((item) => (
+                  <SurfaceCard
+                    key={item.reference}
+                    title={`${show(item.label)}（${item.reference}）`}
+                  >
+                    <p>
+                      模型分数（未经校准）：
+                      {item.score.state === "present"
+                        ? String(item.score.value)
+                        : item.score.state === "missing"
+                          ? "缺失"
+                          : "未知"}
+                    </p>
+                    <p style={{ whiteSpace: "pre-wrap" }}>
+                      机器原稿：{show(item.originalText)}
+                    </p>
+                    <p style={{ whiteSpace: "pre-wrap" }}>
+                      人工解释：{show(item.humanText)}
+                    </p>
+                    <p>
+                      意见：{show(item.opinion)}；原因：{show(item.reason)}
+                    </p>
+                  </SurfaceCard>
+                ))}
+                <SurfaceCard title="总体备注">
+                  <p style={{ whiteSpace: "pre-wrap" }}>{show(visible.note)}</p>
+                </SurfaceCard>
+                <SurfaceCard title="所选工程核对">
+                  <p>
+                    尝试 {visible.check?.attempt}；状态：
+                    {status[visible.check?.status ?? ""] ?? "未知"}；规则：
+                    {show(visible.check?.ruleVersion ?? null)}。
+                  </p>
+                  <p>
+                    创建时间：{show(visible.check?.createdAt ?? null)}
+                    ；结束时间：
+                    {show(visible.check?.finishedAt ?? null)}；错误：
+                    {show(visible.check?.errorCode ?? null)}。
+                  </p>
+                  <p>{visible.check?.coverage ?? "规则覆盖范围未知。"}</p>
+                  {visible.check?.issues === null ? (
+                    <p>无可用检查结果。</p>
+                  ) : visible.check?.issues?.length === 0 ? (
+                    <p>未发现已定义冲突。</p>
+                  ) : (
+                    visible.check?.issues?.map((issue, i) => (
+                      <p key={`${issue.reference}:${issue.code}:${i}`}>
+                        {issue.reference}：{issue.code}
+                      </p>
+                    ))
+                  )}
+                </SurfaceCard>
+                <SurfaceCard title="使用限制">
+                  {visible.limitations.map((item) => (
+                    <p key={item}>{item}</p>
+                  ))}
+                </SurfaceCard>
+              </div>
+            )}
+          </PageFrame>
+        </div>
+      )}
+    </Modal>
   );
 }

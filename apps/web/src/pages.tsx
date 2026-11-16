@@ -217,7 +217,7 @@ export function Shell({
   const nav = useNavigate();
   const draftMemory = useDraftMemory();
   const guardedNavigate = (path: string) => {
-    if (!draftMemory?.guardNavigation(path)) nav(path);
+    if (!draftMemory?.guardNavigation({ to: path })) nav(path);
   };
   async function logout() {
     onExplicitLogout?.();
@@ -314,13 +314,14 @@ export function Shell({
           element={<RevisionHistory onIdentityFailure={onIdentityFailure} />}
         />
         <Route
-          path="/runs/:id/history/:revisionId/report"
-          element={<Report onIdentityFailure={onIdentityFailure} />}
-        />
-        <Route
           path="/runs/:id/history/:revisionId"
           element={<RevisionHistory onIdentityFailure={onIdentityFailure} />}
-        />
+        >
+          <Route
+            path="report"
+            element={<Report onIdentityFailure={onIdentityFailure} />}
+          />
+        </Route>
         <Route
           path="/users"
           element={

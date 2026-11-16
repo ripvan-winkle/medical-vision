@@ -17,6 +17,7 @@ import {
 import { ConnectedReview } from "./ConnectedReview";
 import { RevisionHistory } from "./RevisionHistory";
 import { RouteButton } from "./RouteButton";
+import { Report } from "./Report";
 
 const originals = ["肺不张", "心影增大", "积液", "气胸", "肿块"].map(
   (label, i) => ({
@@ -27,6 +28,9 @@ const originals = ["肺不张", "心影增大", "积液", "气胸", "肿块"].ma
   }),
 );
 const base = "a".repeat(64);
+const workspacePath = "/runs/run-a";
+const versionPath = `${workspacePath}/history/v1`;
+const reportPath = `${versionPath}/report`;
 const blank = (): DraftContent => ({
   items: Object.fromEntries(
     originals.map((x) => [
@@ -51,6 +55,9 @@ function Editor() {
   return (
     <>
       <RouteButton to="/records">离开工作区</RouteButton>
+      <RouteButton to={reportPath} state={{ reportFrom: workspacePath }}>
+        打开固定报告
+      </RouteButton>
       <ConnectedReview
         runId="run-a"
         originals={originals}
@@ -59,6 +66,25 @@ function Editor() {
         onRefreshOriginal={() => {}}
       />
     </>
+  );
+}
+function mountReportEditor(entry = workspacePath) {
+  return render(
+    <MemoryRouter initialEntries={[entry]}>
+      <DraftMemoryProvider>
+        <Routes>
+          <Route path={workspacePath} element={<Editor />} />
+          <Route
+            path="/runs/:id/history/:revisionId"
+            element={<p>已返回历史版本</p>}
+          />
+          <Route
+            path="/runs/:id/history/:revisionId/report"
+            element={<Report onIdentityFailure={() => {}} />}
+          />
+        </Routes>
+      </DraftMemoryProvider>
+    </MemoryRouter>,
   );
 }
 function mountEditor() {
@@ -95,6 +121,81 @@ afterEach(() => {
   cleanup();
   sessionStorage.clear();
   vi.unstubAllGlobals();
+});
+
+it.each([
+  { choice: "保存后查看历史", saves: 1 },
+  { choice: "放弃草稿并查看历史", saves: 0 },
+  { choice: "取消", saves: 0 },
+])(
+  "keeps the report source workspace when the draft choice is $choice",
+  async ({ choice, saves }) => {
+    const mock = vi.fn((path: string, options?: RequestInit) => {
+      if (path.endsWith("/report/attempts")) return reply({ items: [] });
+      if (path.endsWith("/revisions") && options?.method === "POST")
+        return reply(
+          {
+            outcome: "created",
+            revision: { id: "v2", number: 2, saved_at: "now" },
+            initial_check: { status: "queued" },
+          },
+          201,
+        );
+      if (path.endsWith("/revision-head"))
+        return reply({ latest: null, content: null, source_digest: base });
+      if (path.endsWith("/draft")) return reply({ base, draft: null });
+      return reply({
+        stages: [{ name: "explanation", result: { items: originals } }],
+      });
+    });
+    vi.stubGlobal("fetch", mock);
+    mountReportEditor();
+    const input = (await screen.findByLabelText(
+      "肺不张的人工解释",
+    )) as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: "本轮草稿" } });
+    fireEvent.click(screen.getByRole("link", { name: "打开固定报告" }));
+    expect(
+      screen.getByRole("dialog", { name: "切换历史前处理草稿" }),
+    ).toBeTruthy();
+    if (saves)
+      await waitFor(() =>
+        expect(
+          (
+            screen.getByRole("button", {
+              name: "保存版本",
+            }) as HTMLButtonElement
+          ).disabled,
+        ).toBe(false),
+      );
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: choice === "取消" ? /取\s*消/ : choice,
+      }),
+    );
+    if (choice === "取消") {
+      expect(input.value).toBe("本轮草稿");
+      expect(screen.queryByRole("dialog")).toBeNull();
+    } else {
+      await screen.findByRole("dialog", { name: "报告预览" });
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    }
+    expect(
+      await screen.findByRole("link", { name: "打开固定报告" }),
+    ).toBeTruthy();
+    expect(screen.queryByText("已返回历史版本")).toBeNull();
+    expect(
+      mock.mock.calls.filter(([, options]) => options?.method === "POST"),
+    ).toHaveLength(saves);
+  },
+);
+
+it("falls back to the selected version when a report is reached directly", async () => {
+  mountReportEditor(reportPath);
+  await screen.findByRole("dialog", { name: "报告预览" });
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(await screen.findByText("已返回历史版本")).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "打开固定报告" })).toBeNull();
 });
 
 it("offers cancel and opens history only after the frozen draft is saved", async () => {
@@ -433,39 +534,47 @@ it("does not navigate when input changes and returns to its old value during a s
   expect((input as HTMLTextAreaElement).value).toBe("原输入");
 });
 
-it("keeps the editor and operation marker when history save has an unknown receipt", async () => {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn((path: string, options?: RequestInit) => {
-      if (path.endsWith("/revisions") && options?.method === "POST")
-        return reply({}, 503);
-      if (path.endsWith("/revision-head"))
-        return reply({ latest: null, content: null, source_digest: base });
-      if (path.endsWith("/draft")) return reply({ base, draft: null });
-      return reply({
-        stages: [{ name: "explanation", result: { items: originals } }],
-      });
-    }),
-  );
-  mountEditor();
-  fireEvent.change(await screen.findByLabelText("肺不张的人工解释"), {
-    target: { value: "待确认" },
-  });
-  fireEvent.click(screen.getByRole("button", { name: "查看正式版本历史" }));
-  await waitFor(() =>
+it.each(["history", "report"])(
+  "keeps the editor and operation marker on an unknown save receipt before opening %s",
+  async (destination) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((path: string, options?: RequestInit) => {
+        if (path.endsWith("/revisions") && options?.method === "POST")
+          return reply({}, 503);
+        if (path.endsWith("/revision-head"))
+          return reply({ latest: null, content: null, source_digest: base });
+        if (path.endsWith("/draft")) return reply({ base, draft: null });
+        return reply({
+          stages: [{ name: "explanation", result: { items: originals } }],
+        });
+      }),
+    );
+    if (destination === "report") mountReportEditor();
+    else mountEditor();
+    fireEvent.change(await screen.findByLabelText("肺不张的人工解释"), {
+      target: { value: "待确认" },
+    });
+    if (destination === "report")
+      fireEvent.click(screen.getByRole("link", { name: "打开固定报告" }));
+    else
+      fireEvent.click(screen.getByRole("button", { name: "查看正式版本历史" }));
+    await waitFor(() =>
+      expect(
+        (screen.getByRole("button", { name: "保存版本" }) as HTMLButtonElement)
+          .disabled,
+      ).toBe(false),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "保存后查看历史" }));
+    expect(await screen.findByText(/保存结果未知/)).toBeTruthy();
+    expect(sessionStorage.getItem("vision-save-pending:run-a")).toBeTruthy();
+    expect(screen.queryByText("历史已打开")).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "报告预览" })).toBeNull();
     expect(
-      (screen.getByRole("button", { name: "保存版本" }) as HTMLButtonElement)
-        .disabled,
-    ).toBe(false),
-  );
-  fireEvent.click(screen.getByRole("button", { name: "保存后查看历史" }));
-  expect(await screen.findByText(/保存结果未知/)).toBeTruthy();
-  expect(sessionStorage.getItem("vision-save-pending:run-a")).toBeTruthy();
-  expect(screen.queryByText("历史已打开")).toBeNull();
-  expect(
-    (screen.getByLabelText("肺不张的人工解释") as HTMLTextAreaElement).value,
-  ).toBe("待确认");
-});
+      (screen.getByLabelText("肺不张的人工解释") as HTMLTextAreaElement).value,
+    ).toBe("待确认");
+  },
+);
 
 it("ignores a late history response after switching accounts", async () => {
   const pending = deferred<Response>();

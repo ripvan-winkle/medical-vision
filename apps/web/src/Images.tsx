@@ -7,7 +7,7 @@ import {
   type PointerEvent,
 } from "react";
 import { useNavigate, useParams } from "react-router";
-import { Checkbox } from "antd";
+import { Checkbox, Modal } from "antd";
 import { RouteButton } from "./RouteButton";
 import { request } from "./identity";
 import { RunEntry } from "./Research";
@@ -25,7 +25,15 @@ import {
   UploadZone,
 } from "./ui-contract/components";
 
-type Sample = { id: string; label: string; available: boolean };
+type Sample = {
+  id: string;
+  label: string;
+  available: boolean;
+  view_evidence?: string | null;
+  sha256?: string | null;
+  input_sha256?: string | null;
+  processing?: string | null;
+};
 type Details = {
   source_label: string;
   source_kind: string;
@@ -35,6 +43,12 @@ type Details = {
   status?: string;
   created_at?: string;
   updated_at?: string;
+  research_settings?: {
+    cv_configured: boolean;
+    explanation_source: string | null;
+    explanation_provider: string | null;
+    explanation_model: string | null;
+  };
   input_sha256: string;
   saved_sha256: string;
 };
@@ -92,7 +106,11 @@ export function Workspace({ onIdentityFailure }: Props) {
     [fileError, setFileError] = useState(""),
     [sampleError, setSampleError] = useState(""),
     [pending, setPending] = useState<"file" | "sample" | null>(null),
-    [loading, setLoading] = useState(true);
+    [loading, setLoading] = useState(true),
+    [sampleDialog, setSampleDialog] = useState<{
+      sample: Sample;
+      kind: "source" | "zoom";
+    } | null>(null);
   const lifetime = useRef<AbortController | null>(null);
   const pickerRef = useRef<HTMLButtonElement>(null);
   const submitRef = useRef<HTMLButtonElement>(null);
@@ -136,7 +154,8 @@ export function Workspace({ onIdentityFailure }: Props) {
     const signal = lifetime.current?.signal;
     if (!signal || signal.aborted || pending) return;
     const setError = sample ? setSampleError : setFileError;
-    const restoreFocus = !sample && document.activeElement === submitRef.current;
+    const restoreFocus =
+      !sample && document.activeElement === submitRef.current;
     setError("");
     const form = new FormData();
     if (sample) form.append("sample_id", sample);
@@ -211,7 +230,7 @@ export function Workspace({ onIdentityFailure }: Props) {
         title="或者选择一张样例"
         description={
           <>
-            数据由 NIH Clinical Center 提供。{" "}
+            各样例的实际来源请查看卡片。以下为 NIH 数据集参考资料：{" "}
             <Typography.Link
               href="https://nihcc.app.box.com/v/ChestXray-NIHCC"
               target="_blank"
@@ -227,7 +246,7 @@ export function Workspace({ onIdentityFailure }: Props) {
             >
               Wang 等，CVPR 2017
             </Typography.Link>
-            。仅本地研究展示。
+            。仅供研究参考。
           </>
         }
       >
@@ -260,7 +279,21 @@ export function Workspace({ onIdentityFailure }: Props) {
                 <StatusTag status={sample.available ? "info" : "neutral"}>
                   {sample.available ? "可用于本地研究" : "暂不可用"}
                 </StatusTag>
-                <div>
+                <div className="sample-actions">
+                  <Button
+                    disabled={!sample.available}
+                    aria-label={`查看${sample.label}来源`}
+                    onClick={() => setSampleDialog({ sample, kind: "source" })}
+                  >
+                    来源
+                  </Button>
+                  <Button
+                    disabled={!sample.available}
+                    aria-label={`放大${sample.label}`}
+                    onClick={() => setSampleDialog({ sample, kind: "zoom" })}
+                  >
+                    放大
+                  </Button>
                   <Button
                     disabled={!sample.available || !!pending}
                     onClick={() => void choose(sample.id)}
@@ -275,12 +308,67 @@ export function Workspace({ onIdentityFailure }: Props) {
           <EmptyState title="暂无可显示的样例" />
         )}
       </SurfaceCard>
+      <Modal
+        title={
+          sampleDialog
+            ? `${sampleDialog.sample.label} · ${sampleDialog.kind === "source" ? "来源" : "只读预览"}`
+            : "样例"
+        }
+        open={sampleDialog !== null}
+        onCancel={() => setSampleDialog(null)}
+        footer={null}
+        destroyOnHidden
+      >
+        {sampleDialog?.kind === "source" && (
+          <div className="detail-facts">
+            <p>来源：{sampleDialog.sample.label}</p>
+            <p>视位证据：{sampleDialog.sample.view_evidence || "未记录"}</p>
+            <p>处理：{sampleDialog.sample.processing || "未记录"}</p>
+            <p>原始摘要：{sampleDialog.sample.input_sha256 || "未记录"}</p>
+            <p>样例摘要：{sampleDialog.sample.sha256 || "未记录"}</p>
+          </div>
+        )}
+        {sampleDialog?.kind === "zoom" && (
+          <SamplePreview
+            key={sampleDialog.sample.id}
+            sample={sampleDialog.sample}
+          />
+        )}
+      </Modal>
       <Alert
         type="warning"
         showIcon
         title="仅供研究与学习，不构成诊断。输入在本地处理，不调用模型。"
       />
     </PageFrame>
+  );
+}
+function SamplePreview({ sample }: { sample: Sample }) {
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  return (
+    <>
+      {failed && (
+        <Alert type="error" showIcon title="样例预览不可用，请重试或关闭。" />
+      )}
+      <img
+        className="sample-zoom-image"
+        src={`/api/samples/${sample.id}/image?attempt=${attempt}`}
+        alt={`${sample.label}只读预览`}
+        onLoad={() => setFailed(false)}
+        onError={() => setFailed(true)}
+      />
+      {failed && (
+        <Button
+          onClick={() => {
+            setFailed(false);
+            setAttempt((value) => value + 1);
+          }}
+        >
+          重试样例预览
+        </Button>
+      )}
+    </>
   );
 }
 export function Viewer({
@@ -485,8 +573,41 @@ function ConfirmForId({
                 尺寸：{details.width} × {details.height}
               </div>
               <div>视位证据：{details.view_evidence}</div>
-              <div>模型候选：v0.15（本步不运行）</div>
+              <div>
+                来源类型：
+                {details.source_kind === "sample" ? "研究样例" : "本人上传"}
+              </div>
+              <div>支持范围：单张 PNG / JPEG 正位胸片；视位需人工确认。</div>
+              <div>
+                本地研究模型：
+                {details.research_settings?.cv_configured
+                  ? "已提供模型配置，具体版本以实际运行记录为准"
+                  : "未提供完整模型配置，具体版本以实际运行记录为准"}
+                （本步不运行）
+              </div>
               <div>本步仅在本地保存，不向外部服务发送图片。</div>
+              <details>
+                <summary>查看数据去向</summary>
+                <p>
+                  本步只在本机暂存并创建本人记录；选择和确认均不会启动研究运行。
+                </p>
+                <p>
+                  后续解释请求的结构化证据字段为
+                  reference、label、score，并附固定系统提示；不发送影像像素或记录编号。外发须另行授权。
+                </p>
+                <p>
+                  解释服务：
+                  {details.research_settings?.explanation_source === "external"
+                    ? `已配置 ${details.research_settings.explanation_provider || "提供方未记录"} / ${details.research_settings.explanation_model || "模型未记录"}，并不表示已授权外发`
+                    : details.research_settings?.explanation_source ===
+                        "test_transport"
+                      ? "测试传输（未外发）"
+                      : details.research_settings
+                        ? "未配置外部解释服务"
+                        : "配置信息未提供"}
+                  。
+                </p>
+              </details>
             </div>
             <form onSubmit={submit}>
               <Checkbox
@@ -516,6 +637,19 @@ function ConfirmForId({
       )}
       {error && <Alert type="error" showIcon title={error} />}
     </PageFrame>
+  );
+}
+function RecordThumbnail({ id }: { id: string }) {
+  const [failed, setFailed] = useState(false);
+  return failed ? (
+    <span>缩略图不可用</span>
+  ) : (
+    <img
+      className="record-thumbnail"
+      src={`/api/image-records/${id}/thumbnail`}
+      alt="记录影像缩略图"
+      onError={() => setFailed(true)}
+    />
   );
 }
 export function Records({ onIdentityFailure }: Props) {
@@ -571,7 +705,10 @@ export function Records({ onIdentityFailure }: Props) {
         )}
         {data &&
           (data.items.length === 0 ? (
-            <EmptyState title="暂无记录，请先选择影像。" />
+            <EmptyState
+              title="暂无记录，请先选择影像。"
+              action={<RouteButton to="/">返回影像工作台</RouteButton>}
+            />
           ) : (
             <Table
               rowKey="id"
@@ -579,6 +716,11 @@ export function Records({ onIdentityFailure }: Props) {
               scroll={{ x: 480 }}
               pagination={false}
               columns={[
+                {
+                  title: "影像",
+                  width: 96,
+                  render: (_, record) => <RecordThumbnail id={record.id} />,
+                },
                 { title: "来源", dataIndex: "source_label" },
                 {
                   title: "状态",

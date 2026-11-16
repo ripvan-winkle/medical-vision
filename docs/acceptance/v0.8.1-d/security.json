@@ -1,0 +1,46 @@
+{
+  "routeOrder": [
+    "versions",
+    "history",
+    "snapshot",
+    "image",
+    "access"
+  ],
+  "statuses": {
+    "owner": [
+      200,
+      200,
+      200,
+      200,
+      200
+    ],
+    "other": [
+      404,
+      404,
+      404,
+      404,
+      404
+    ],
+    "admin": [
+      404,
+      404,
+      404,
+      404,
+      404
+    ],
+    "anonymous": [
+      401,
+      401,
+      401,
+      401,
+      401
+    ]
+  },
+  "wrongVersionCheck": 404,
+  "baselineCounts": [
+    1,
+    2,
+    4,
+    0
+  ]
+}
