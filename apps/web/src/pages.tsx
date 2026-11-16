@@ -26,6 +26,7 @@ import {
 import { RouteButton } from "./RouteButton";
 import { Workspace, Confirm, Records, RecordDetail } from "./Images";
 import { RevisionHistory } from "./RevisionHistory";
+import { Report } from "./Report";
 import { Help } from "./Help";
 import { request, type User } from "./identity";
 
@@ -306,6 +307,10 @@ export function Shell({
         <Route
           path="/runs/:id/history"
           element={<RevisionHistory onIdentityFailure={onIdentityFailure} />}
+        />
+        <Route
+          path="/runs/:id/history/:revisionId/report"
+          element={<Report onIdentityFailure={onIdentityFailure} />}
         />
         <Route
           path="/runs/:id/history/:revisionId"

@@ -17,17 +17,24 @@ type List = { items: Item[]; next_cursor: string | null };
 type Snapshot = {
   revision: Item & { is_latest: boolean };
   content: {
-    items: Record<string, { text: string; opinion: string; reason: string }>;
-    note: string;
+    items?: Record<
+      string,
+      { text: string; opinion: string; reason: string }
+    > | null;
+    note?: string | null;
   };
   source: {
-    source_label: string;
-    source_kind: string;
-    view_evidence: string;
-    model_version: string;
-    preprocessing_version: string;
-    evidence: { reference: string; label: string; score: number | null }[];
-    explanation: { items: { reference: string; text: string }[] };
+    source_label?: string | null;
+    source_kind?: string | null;
+    view_evidence?: string | null;
+    model_version?: string | null;
+    preprocessing_version?: string | null;
+    evidence?:
+      | { reference: string; label?: string | null; score?: number | null }[]
+      | null;
+    explanation?: {
+      items?: { reference: string; text: string }[] | null;
+    } | null;
   };
   check: {
     status: string;
@@ -154,156 +161,178 @@ function HistoryView({
       </PageFrame>
     );
   return (
-    <PageFrame kind="workspace">
-      <PageHeader
-        title="正式版本历史"
-        description="仅本人可见；历史版本只读，不重新运行模型。"
-        actions={
-          <RouteButton to={`/runs/${runId}`}>返回最新继续复核</RouteButton>
-        }
-      />
-      {error && (
-        <>
-          <Alert type="error" showIcon title={error} />
-          <Button onClick={() => setRetry((n) => n + 1)}>重试历史读取</Button>
-          {!revisionId && (
+    <div
+      className="report-history-layout"
+      style={{
+        width: "100%",
+        maxWidth: "100%",
+        minWidth: 0,
+        overflowWrap: "anywhere",
+      }}
+    >
+      <PageFrame kind="workspace">
+        <PageHeader
+          title="正式版本历史"
+          description="仅本人可见；历史版本只读，不重新运行模型。"
+          actions={
+            <RouteButton to={`/runs/${runId}`}>返回最新继续复核</RouteButton>
+          }
+        />
+        {error && (
+          <>
+            <Alert type="error" showIcon title={error} />
+            <Button onClick={() => setRetry((n) => n + 1)}>重试历史读取</Button>
+            {!revisionId && (
+              <Button
+                onClick={() => {
+                  setCursors([""]);
+                  setRetry((n) => n + 1);
+                }}
+              >
+                刷新第一页
+              </Button>
+            )}
+          </>
+        )}
+        {!error && !detail && !list && <p role="status">正在读取历史…</p>}
+        {list && (
+          <SurfaceCard title="已保存版本">
+            {list.items.length === 0 ? (
+              <p>尚无已保存版本。</p>
+            ) : (
+              list.items.map((item) => (
+                <p key={item.id}>
+                  <RouteButton to={`/runs/${runId}/history/${item.id}`}>
+                    人工 v{item.number}
+                  </RouteButton>
+                  {new Date(item.saved_at).toLocaleString()}
+                </p>
+              ))
+            )}
+            <Button
+              disabled={cursors.length === 1}
+              onClick={() => setCursors((v) => v.slice(0, -1))}
+            >
+              上一页
+            </Button>{" "}
+            <span>第 {cursors.length} 页</span>{" "}
+            <Button
+              disabled={!list.next_cursor}
+              onClick={() => {
+                if (list.next_cursor)
+                  setCursors((v) => [...v, list.next_cursor!]);
+              }}
+            >
+              下一页
+            </Button>{" "}
             <Button
               onClick={() => {
                 setCursors([""]);
                 setRetry((n) => n + 1);
               }}
             >
-              刷新第一页
+              刷新历史
             </Button>
-          )}
-        </>
-      )}
-      {!error && !detail && !list && <p role="status">正在读取历史…</p>}
-      {list && (
-        <SurfaceCard title="已保存版本">
-          {list.items.length === 0 ? (
-            <p>尚无已保存版本。</p>
-          ) : (
-            list.items.map((item) => (
-              <p key={item.id}>
-                <RouteButton to={`/runs/${runId}/history/${item.id}`}>
-                  人工 v{item.number}
-                </RouteButton>
-                {new Date(item.saved_at).toLocaleString()}
+          </SurfaceCard>
+        )}
+        {detail && (
+          <>
+            <SurfaceCard title={`历史版本 · 人工 v${detail.revision.number}`}>
+              <p>
+                只读快照；保存于{" "}
+                {new Date(detail.revision.saved_at).toLocaleString()}。
               </p>
-            ))
-          )}
-          <Button
-            disabled={cursors.length === 1}
-            onClick={() => setCursors((v) => v.slice(0, -1))}
-          >
-            上一页
-          </Button>{" "}
-          <span>第 {cursors.length} 页</span>{" "}
-          <Button
-            disabled={!list.next_cursor}
-            onClick={() => {
-              if (list.next_cursor)
-                setCursors((v) => [...v, list.next_cursor!]);
-            }}
-          >
-            下一页
-          </Button>{" "}
-          <Button
-            onClick={() => {
-              setCursors([""]);
-              setRetry((n) => n + 1);
-            }}
-          >
-            刷新历史
-          </Button>
-        </SurfaceCard>
-      )}
-      {detail && (
-        <>
-          <SurfaceCard title={`历史版本 · 人工 v${detail.revision.number}`}>
-            <p>
-              只读快照；保存于{" "}
-              {new Date(detail.revision.saved_at).toLocaleString()}。
-            </p>
-            <ScoreExplanation />
-            <p>
-              来源：{detail.source.source_label}（{detail.source.source_kind}
-              ）；视位依据：{detail.source.view_evidence}。
-            </p>
-            <p>
-              模型：{detail.source.model_version}；预处理：
-              {detail.source.preprocessing_version}。
-            </p>
-            <RouteButton to={`/runs/${runId}/history`}>
-              返回版本列表
-            </RouteButton>
-          </SurfaceCard>
-          {detail.source.evidence.map((ev) => {
-            const item = detail.content.items[ev.reference];
-            const original = detail.source.explanation.items.find(
-              (x) => x.reference === ev.reference,
-            );
-            return (
-              <SurfaceCard
-                key={ev.reference}
-                title={`${ev.label}（${ev.reference}）`}
-              >
-                <p>
-                  模型分数（未经校准）：
-                  {ev.score === null ? "缺失" : String(ev.score)}
-                </p>
-                <p style={{ whiteSpace: "pre-wrap" }}>
-                  机器原稿：{original?.text || "未知"}
-                </p>
-                <p style={{ whiteSpace: "pre-wrap" }}>人工解释：{item?.text}</p>
-                <p>
-                  意见：{item?.opinion}；理由：{item?.reason || "无"}
-                </p>
-              </SurfaceCard>
-            );
-          })}
-          <SurfaceCard title="总体备注">
-            <p style={{ whiteSpace: "pre-wrap" }}>
-              {detail.content.note || "无"}
-            </p>
-          </SurfaceCard>
-          <SurfaceCard title="本版本工程核对">
-            <p>工程核对不代表医学正确。</p>
-            {detail.check ? (
-              <>
-                <p>
-                  状态：
-                  {(
-                    {
-                      queued: "等待",
-                      running: "检查中",
-                      completed: "已完成",
-                      failed: "失败",
-                      interrupted: "中断",
-                    } as Record<string, string>
-                  )[detail.check.status] || "未知"}
-                  ；规则：{detail.check.rule_version}。
-                </p>
-                {detail.check.result?.issues.map((issue, index) => (
-                  <p key={`${issue.reference}-${index}`}>
-                    {issue.reference}：
-                    {issue.code === "numeric_text_review"
-                      ? "正文含数字，请人工核对"
-                      : issue.code}
+              <ScoreExplanation />
+              <p>
+                来源：{detail.source.source_label ?? "未知"}（
+                {detail.source.source_kind ?? "未知"}
+                ）；视位依据：{detail.source.view_evidence ?? "未知"}。
+              </p>
+              <p>
+                模型：{detail.source.model_version ?? "未知"}；预处理：
+                {detail.source.preprocessing_version ?? "未知"}。
+              </p>
+              <RouteButton to={`/runs/${runId}/history/${revisionId}/report`}>
+                选择检查并预览报告
+              </RouteButton>
+              <RouteButton to={`/runs/${runId}/history`}>
+                返回版本列表
+              </RouteButton>
+            </SurfaceCard>
+            {!detail.source.evidence?.length && <p>历史 Evidence 不可用。</p>}
+            {detail.source.evidence?.map((ev) => {
+              const item = detail.content.items?.[ev.reference];
+              const original = detail.source.explanation?.items?.find(
+                (x) => x.reference === ev.reference,
+              );
+              return (
+                <SurfaceCard
+                  key={ev.reference}
+                  title={`${ev.label ?? "未知"}（${ev.reference}）`}
+                >
+                  <p>
+                    模型分数（未经校准）：
+                    {ev.score === undefined
+                      ? "未知"
+                      : ev.score === null
+                        ? "缺失"
+                        : String(ev.score)}
                   </p>
-                ))}
-                {detail.check.status === "completed" &&
-                  detail.check.result?.issues.length === 0 && (
-                    <p>未发现已定义冲突。</p>
-                  )}
-              </>
-            ) : (
-              <p>检查状态不可用。</p>
-            )}
-          </SurfaceCard>
-        </>
-      )}
-    </PageFrame>
+                  <p style={{ whiteSpace: "pre-wrap" }}>
+                    机器原稿：{original?.text || "未知"}
+                  </p>
+                  <p style={{ whiteSpace: "pre-wrap" }}>
+                    人工解释：{item?.text ?? "未知"}
+                  </p>
+                  <p>
+                    意见：{item?.opinion ?? "未知"}；理由：
+                    {item?.reason ?? "未知"}
+                  </p>
+                </SurfaceCard>
+              );
+            })}
+            <SurfaceCard title="总体备注">
+              <p style={{ whiteSpace: "pre-wrap" }}>
+                {detail.content.note || "无"}
+              </p>
+            </SurfaceCard>
+            <SurfaceCard title="本版本工程核对">
+              <p>工程核对不代表医学正确。</p>
+              {detail.check ? (
+                <>
+                  <p>
+                    状态：
+                    {(
+                      {
+                        queued: "等待",
+                        running: "检查中",
+                        completed: "已完成",
+                        failed: "失败",
+                        interrupted: "中断",
+                      } as Record<string, string>
+                    )[detail.check.status] || "未知"}
+                    ；规则：{detail.check.rule_version}。
+                  </p>
+                  {detail.check.result?.issues.map((issue, index) => (
+                    <p key={`${issue.reference}-${index}`}>
+                      {issue.reference}：
+                      {issue.code === "numeric_text_review"
+                        ? "正文含数字，请人工核对"
+                        : issue.code}
+                    </p>
+                  ))}
+                  {detail.check.status === "completed" &&
+                    detail.check.result?.issues.length === 0 && (
+                      <p>未发现已定义冲突。</p>
+                    )}
+                </>
+              ) : (
+                <p>检查状态不可用。</p>
+              )}
+            </SurfaceCard>
+          </>
+        )}
+      </PageFrame>
+    </div>
   );
 }

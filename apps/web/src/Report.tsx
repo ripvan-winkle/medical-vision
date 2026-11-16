@@ -1,0 +1,439 @@
+import { useEffect, useRef, useState } from "react";
+import { useParams } from "react-router";
+import { useDraftMemory, readMarker, readSaveMarker } from "./DraftMemory";
+import { request } from "./identity";
+import { RouteButton } from "./RouteButton";
+import {
+  createReportSnapshot,
+  type ReportInput,
+  type ReportSnapshot,
+} from "./report/reportSnapshot";
+import {
+  Alert,
+  Button,
+  PageFrame,
+  PageHeader,
+  SurfaceCard,
+} from "./ui-contract/components";
+
+type Attempt = {
+  id: string;
+  attempt: number;
+  status: string;
+  ruleVersion: string;
+  createdAt: string;
+};
+const status: Record<string, string> = {
+  queued: "等待",
+  running: "运行中",
+  completed: "已完成",
+  failed: "失败",
+  interrupted: "中断",
+};
+const show = (value: string | null) => (value === null ? "未知" : value);
+
+export function Report({
+  onIdentityFailure,
+}: {
+  onIdentityFailure: (reason: "401" | "503") => void;
+}) {
+  const { id: runId, revisionId } = useParams();
+  return (
+    <ReportView
+      key={`${runId}:${revisionId}`}
+      runId={runId!}
+      revisionId={revisionId!}
+      onIdentityFailure={onIdentityFailure}
+    />
+  );
+}
+function ReportView({
+  runId,
+  revisionId,
+  onIdentityFailure,
+}: {
+  runId: string;
+  revisionId: string;
+  onIdentityFailure: (reason: "401" | "503") => void;
+}) {
+  const memory = useDraftMemory()!;
+  const { owner, epoch, active, track } = memory;
+  const draft = memory.drafts.get(runId),
+    grant = memory.historyGrants.get(runId);
+  const granted = Boolean(
+    draft &&
+    grant &&
+    grant.owner === owner &&
+    grant.revision === draft.revision &&
+    grant.content === JSON.stringify(draft.content),
+  );
+  const blocked = Boolean(
+    readMarker(runId) ||
+    readSaveMarker(runId) ||
+    (draft && (draft.dirty || draft.revision || draft.pending) && !granted),
+  );
+  const [attempts, setAttempts] = useState<Attempt[] | null>(null);
+  const [attemptScope, setAttemptScope] = useState("");
+  const [selected, setSelected] = useState("");
+  const [report, setReport] = useState<{
+    owner: string;
+    data: ReportSnapshot;
+  } | null>(null);
+  const [message, setMessage] = useState("");
+  const [reload, setReload] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const life = useRef<AbortController | null>(null);
+  const generation = useRef(0);
+  const inFlight = useRef<number | null>(null);
+  const reportRef = useRef<typeof report>(null);
+  const reportOwner = useRef<string | null>(owner);
+  reportRef.current = report;
+  const root = `/api/research-runs/${runId}/revisions/${revisionId}/report`;
+  useEffect(() => {
+    setAttempts(null);
+    if (reportOwner.current !== owner) setReport(null);
+    reportOwner.current = owner;
+    setSelected("");
+    setMessage("");
+    setBusy(false);
+    if (!active || !owner || blocked) return;
+    const controller = new AbortController();
+    life.current = controller;
+    const untrack = track(controller);
+    request<{ items: Attempt[] }>(`${root}/attempts`, {
+      signal: controller.signal,
+    })
+      .then((value) => {
+        if (
+          !value ||
+          !Array.isArray(value.items) ||
+          !value.items.every(
+            (item) =>
+              item &&
+              typeof item.id === "string" &&
+              Number.isSafeInteger(item.attempt) &&
+              typeof item.status === "string" &&
+              typeof item.ruleVersion === "string" &&
+              typeof item.createdAt === "string",
+          )
+        )
+          throw new Error("invalid attempts");
+        if (!controller.signal.aborted) {
+          setAttempts(value.items);
+          setAttemptScope(JSON.stringify([owner, epoch]));
+        }
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) {
+          if (error instanceof Error && error.message === "401")
+            onIdentityFailure("401");
+          else if (
+            error instanceof Error &&
+            (error.message === "403" || error.message === "404")
+          ) {
+            setReport(null);
+            setMessage("访问权限已变化，请返回历史重新核对。");
+          } else setMessage("检查尝试读取失败，请重试。");
+        }
+      });
+    return () => {
+      controller.abort();
+      untrack();
+      life.current = null;
+      generation.current++;
+      inFlight.current = null;
+    };
+  }, [active, owner, epoch, blocked, root, reload, track, onIdentityFailure]);
+  async function openReport() {
+    const signal = life.current?.signal;
+    if (
+      !signal ||
+      signal.aborted ||
+      !selected ||
+      !owner ||
+      inFlight.current !== null
+    )
+      return;
+    const n = ++generation.current;
+    inFlight.current = n;
+    setBusy(true);
+    setMessage("");
+    try {
+      const input = await request<ReportInput>(
+        `${root}/attempts/${encodeURIComponent(selected)}/snapshot`,
+        { signal },
+      );
+      if (signal.aborted || generation.current !== n) return;
+      if (
+        input.selection.runId !== runId ||
+        input.selection.revisionId !== revisionId ||
+        input.selection.attemptId !== selected
+      )
+        throw new Error("binding");
+      const data = createReportSnapshot(input);
+      setReport({ owner, data });
+    } catch (e) {
+      if (!signal.aborted && generation.current === n) {
+        if (e instanceof Error && e.message === "401") onIdentityFailure("401");
+        else if (
+          e instanceof Error &&
+          (e.message === "403" || e.message === "404")
+        ) {
+          setReport(null);
+          setMessage("访问权限已变化，请返回历史重新核对。");
+        } else setMessage("报告读取失败，已保留当前预览，请重试。");
+      }
+    } finally {
+      if (inFlight.current === n) inFlight.current = null;
+      if (!signal.aborted && generation.current === n) setBusy(false);
+    }
+  }
+  async function download() {
+    const signal = life.current?.signal,
+      frozen = reportRef.current;
+    if (
+      !signal ||
+      signal.aborted ||
+      !frozen ||
+      frozen.owner !== owner ||
+      inFlight.current !== null
+    )
+      return;
+    const n = ++generation.current;
+    inFlight.current = n;
+    setBusy(true);
+    setMessage("");
+    try {
+      const access = await request<{ authorized: boolean; userId: string }>(
+        `${root}/attempts/${encodeURIComponent(frozen.data.binding.attemptId!)}/access`,
+        { signal },
+      );
+      if (
+        signal.aborted ||
+        generation.current !== n ||
+        reportRef.current !== frozen
+      )
+        return;
+      if (!access.authorized || access.userId !== owner)
+        throw new Error("access");
+      const blob = new Blob([JSON.stringify(frozen.data, null, 2)], {
+        type: "application/json;charset=utf-8",
+      });
+      const url = URL.createObjectURL(blob);
+      try {
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `medical-vision-report-v${frozen.data.revision.number}.json`;
+        document.body.append(link);
+        try {
+          link.click();
+        } finally {
+          link.remove();
+        }
+      } finally {
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+    } catch (e) {
+      if (!signal.aborted && generation.current === n) {
+        if (e instanceof Error && e.message === "401") onIdentityFailure("401");
+        else if (
+          e instanceof Error &&
+          (e.message === "403" || e.message === "404" || e.message === "access")
+        ) {
+          setReport(null);
+          setMessage("访问权限已变化，请返回历史重新核对。");
+        } else setMessage("下载未完成，请检查访问权限后重试。");
+      }
+    } finally {
+      if (inFlight.current === n) inFlight.current = null;
+      if (!signal.aborted && generation.current === n) setBusy(false);
+    }
+  }
+  const scopedAttempts =
+    attemptScope === JSON.stringify([owner, epoch]) ? attempts : null;
+  const visible =
+    active && owner && scopedAttempts !== null && report?.owner === owner
+      ? report.data
+      : null;
+  const selectedAttempt = scopedAttempts?.find((x) => x.id === selected);
+  if (blocked)
+    return (
+      <PageFrame kind="workspace">
+        <PageHeader title="报告预览" />
+        <Alert
+          type="warning"
+          showIcon
+          title="当前草稿或保存操作尚未处理，请返回复核页面。"
+        />
+        <RouteButton to={`/runs/${runId}`}>返回复核草稿</RouteButton>
+      </PageFrame>
+    );
+  if (!active || !owner)
+    return (
+      <PageFrame kind="workspace">
+        <PageHeader title="报告预览" />
+        <p role="status">正在验证会话…</p>
+      </PageFrame>
+    );
+  return (
+    <div
+      className="report-layout"
+      style={{
+        width: "100%",
+        maxWidth: "100%",
+        minWidth: 0,
+        overflowWrap: "anywhere",
+      }}
+    >
+      <PageFrame kind="workspace">
+        <PageHeader
+          title="报告预览"
+          description="明确选择一次版本检查；打开后固定当前快照，仅本人可见。"
+          actions={
+            <RouteButton to={`/runs/${runId}/history/${revisionId}`}>
+              返回历史版本
+            </RouteButton>
+          }
+        />
+        {message && <Alert type="error" showIcon title={message} />}
+        <SurfaceCard title="选择版本检查">
+          {!scopedAttempts ? (
+            <>
+              <p role="status">
+                {message ? "检查尝试暂不可用。" : "正在读取检查尝试…"}
+              </p>
+              {message && (
+                <Button onClick={() => setReload((n) => n + 1)}>
+                  重试读取
+                </Button>
+              )}
+            </>
+          ) : scopedAttempts.length === 0 ? (
+            <p>此版本没有可用的检查尝试，无法选择报告快照。</p>
+          ) : (
+            <>
+              <label htmlFor="report-attempt">检查尝试</label>{" "}
+              <select
+                id="report-attempt"
+                style={{ maxWidth: "100%", minWidth: 0 }}
+                value={selected}
+                onChange={(e) => setSelected(e.target.value)}
+                disabled={busy}
+              >
+                <option value="">请选择检查尝试</option>
+                {scopedAttempts.map((x) => (
+                  <option
+                    value={x.id}
+                    key={x.id}
+                    aria-label={`尝试 ${x.attempt} · ${status[x.status] ?? "未知"} · 创建时间 ${x.createdAt}`}
+                  >
+                    尝试 {x.attempt} · {status[x.status] ?? "未知"}
+                  </option>
+                ))}
+              </select>{" "}
+              <Button
+                disabled={!selected || busy}
+                onClick={() => void openReport()}
+              >
+                {visible ? "切换报告预览" : "打开报告预览"}
+              </Button>
+              {selectedAttempt && (
+                <p>所选检查创建时间：{selectedAttempt.createdAt}</p>
+              )}
+            </>
+          )}
+        </SurfaceCard>
+        {visible && (
+          <>
+            <SurfaceCard title={`固定报告 · 人工 v${visible.revision.number}`}>
+              <p>
+                保存于：{visible.revision.savedAt}；报告绑定检查尝试{" "}
+                {visible.check?.attempt}（{visible.check?.id}）。
+              </p>
+              <p>影像预览未提供；以下保留版本保存时的来源信息。</p>
+              <p>
+                来源：{show(visible.source.label)}（{show(visible.source.kind)}
+                ）；视位：{show(visible.source.viewEvidence)}；模型：
+                {show(visible.source.modelVersion)}；预处理：
+                {show(visible.source.preprocessingVersion)}。
+              </p>
+              <p>
+                输入摘要：{show(visible.source.inputSha256)}；保存摘要：
+                {show(visible.source.savedSha256)}；尺寸：
+                {visible.source.width ?? "未知"} ×{" "}
+                {visible.source.height ?? "未知"}；合成数据：
+                {visible.source.isSynthetic === null
+                  ? "未知"
+                  : visible.source.isSynthetic
+                    ? "是"
+                    : "否"}
+                。
+              </p>
+              {visible.limitations.map((x) => (
+                <p key={x}>{x}</p>
+              ))}
+              <Button
+                type="primary"
+                disabled={busy}
+                onClick={() => void download()}
+              >
+                下载 JSON
+              </Button>
+            </SurfaceCard>
+            {visible.items.map((item) => (
+              <SurfaceCard
+                key={item.reference}
+                title={`${show(item.label)}（${item.reference}）`}
+              >
+                <p>
+                  模型分数（未经校准）：
+                  {item.score.state === "present"
+                    ? String(item.score.value)
+                    : item.score.state === "missing"
+                      ? "缺失"
+                      : "未知"}
+                </p>
+                <p style={{ whiteSpace: "pre-wrap" }}>
+                  机器原稿：{show(item.originalText)}
+                </p>
+                <p style={{ whiteSpace: "pre-wrap" }}>
+                  人工解释：{show(item.humanText)}
+                </p>
+                <p>
+                  意见：{show(item.opinion)}；原因：{show(item.reason)}
+                </p>
+              </SurfaceCard>
+            ))}
+            <SurfaceCard title="总体备注">
+              <p style={{ whiteSpace: "pre-wrap" }}>{show(visible.note)}</p>
+            </SurfaceCard>
+            <SurfaceCard title="所选工程核对">
+              <p>
+                尝试 {visible.check?.attempt}；状态：
+                {status[visible.check?.status ?? ""] ?? "未知"}；规则：
+                {show(visible.check?.ruleVersion ?? null)}。
+              </p>
+              <p>
+                创建时间：{show(visible.check?.createdAt ?? null)}；结束时间：
+                {show(visible.check?.finishedAt ?? null)}；错误：
+                {show(visible.check?.errorCode ?? null)}。
+              </p>
+              <p>{visible.check?.coverage ?? "规则覆盖范围未知。"}</p>
+              {visible.check?.issues === null ? (
+                <p>无可用检查结果。</p>
+              ) : visible.check?.issues?.length === 0 ? (
+                <p>未发现已定义冲突。</p>
+              ) : (
+                visible.check?.issues?.map((issue, i) => (
+                  <p key={`${issue.reference}:${issue.code}:${i}`}>
+                    {issue.reference}：{issue.code}
+                  </p>
+                ))
+              )}
+            </SurfaceCard>
+          </>
+        )}
+      </PageFrame>
+    </div>
+  );
+}

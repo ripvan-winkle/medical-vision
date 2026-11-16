@@ -1,0 +1,507 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { MemoryRouter } from "react-router";
+import { App } from "./App";
+import { reportFixture } from "./report/reportFixtures";
+
+const ok = (value: unknown, status = 200) =>
+  Promise.resolve(new Response(JSON.stringify(value), { status }));
+const user = (id: string) => ({
+  id,
+  username: id,
+  role: "user",
+  expires_at: "2099-01-01T00:00:00Z",
+});
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+const fixture = () => {
+  const input = reportFixture(1, 2);
+  input.selection.runId = "run-a";
+  input.selection.revisionId = "revision-1";
+  return input;
+};
+function history() {
+  const f = fixture();
+  return {
+    revision: {
+      id: "revision-1",
+      number: 1,
+      saved_at: "2026-01-01T00:00:00Z",
+      is_latest: false,
+    },
+    content: f.revision.content,
+    source: f.revision.source,
+    check: {
+      status: "completed",
+      rule_version: "reference-score-check-v1",
+      result: { issues: [] },
+    },
+  };
+}
+const attempts = {
+  items: [
+    {
+      id: "check-1-1",
+      attempt: 1,
+      status: "failed",
+      createdAt: "2026-01-01T00:00:00Z",
+      ruleVersion: "reference-score-check-v1",
+    },
+    {
+      id: "check-1-2",
+      attempt: 2,
+      status: "completed",
+      createdAt: "2026-01-02T00:00:00Z",
+      ruleVersion: "reference-score-check-v1",
+    },
+  ],
+};
+beforeEach(() => {
+  sessionStorage.clear();
+  vi.stubGlobal("matchMedia", (media: string) => ({
+    media,
+    matches: false,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  sessionStorage.clear();
+});
+
+it("opens from owned history, requires explicit choice and downloads the frozen preview as JSON", async () => {
+  const input = fixture();
+  let blob: Blob | undefined;
+  const create = vi.fn((value: Blob) => {
+    blob = value;
+    return "blob:synthetic";
+  });
+  vi.stubGlobal(
+    "URL",
+    class extends URL {
+      static createObjectURL = create;
+      static revokeObjectURL = vi.fn();
+    },
+  );
+  const click = vi
+    .spyOn(HTMLAnchorElement.prototype, "click")
+    .mockImplementation(() => {});
+  const mock = vi.fn((path: string, options?: RequestInit) => {
+    if (path === "/api/auth/me") return ok(user("owner-a"));
+    if (path.endsWith("/history/revision-1")) return ok(history());
+    if (path.endsWith("/research-runs/run-a/revisions/revision-1"))
+      return ok(history());
+    if (path.endsWith("/report/attempts")) return ok(attempts);
+    if (path.endsWith("/check-1-2/snapshot")) return ok(input);
+    if (path.endsWith("/check-1-2/access"))
+      return ok({ authorized: true, userId: "owner-a" });
+    if (options?.method && options.method !== "GET") return ok({}, 405);
+    return ok({}, 404);
+  });
+  vi.stubGlobal("fetch", mock);
+  render(
+    <MemoryRouter initialEntries={["/runs/run-a/history/revision-1"]}>
+      <App />
+    </MemoryRouter>,
+  );
+  fireEvent.click(
+    await screen.findByRole("link", { name: "选择检查并预览报告" }),
+  );
+  const select = (await screen.findByLabelText(
+    "检查尝试",
+  )) as HTMLSelectElement;
+  expect(select.value).toBe("");
+  expect(
+    (screen.getByRole("button", { name: "打开报告预览" }) as HTMLButtonElement)
+      .disabled,
+  ).toBe(true);
+  fireEvent.change(select, { target: { value: "check-1-2" } });
+  fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
+  expect(await screen.findByText(/固定报告 · 人工 v1/)).toBeTruthy();
+  expect(screen.getByText(/状态：已完成/)).toBeTruthy();
+  input.check!.status = "interrupted";
+  input.revision.content.note = "changed after preview";
+  fireEvent.click(screen.getByRole("button", { name: "下载 JSON" }));
+  await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+  expect(click).toHaveBeenCalledTimes(1);
+  const raw = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsText(blob!);
+  });
+  const saved = JSON.parse(raw);
+  expect(saved.check.status).toBe("completed");
+  expect(saved.note).toBe("备注1");
+  expect(saved.items[1].score.value).toBe(0.123456789012345);
+  expect(saved.items[2].score).toEqual({ state: "missing", value: null });
+  expect(
+    mock.mock.calls.filter(([path]) => path.endsWith("/snapshot")),
+  ).toHaveLength(1);
+  expect(
+    mock.mock.calls.every(([, opts]) => !opts?.method || opts.method === "GET"),
+  ).toBe(true);
+});
+
+it("retries a failed snapshot while keeping the selected attempt", async () => {
+  let calls = 0;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((path: string) => {
+      if (path === "/api/auth/me") return ok(user("owner-a"));
+      if (path.endsWith("/report/attempts")) return ok(attempts);
+      if (path.endsWith("/check-1-2/snapshot"))
+        return ++calls === 1 ? ok({}, 503) : ok(fixture());
+      return ok({}, 404);
+    }),
+  );
+  render(
+    <MemoryRouter initialEntries={["/runs/run-a/history/revision-1/report"]}>
+      <App />
+    </MemoryRouter>,
+  );
+  fireEvent.change(await screen.findByLabelText("检查尝试"), {
+    target: { value: "check-1-2" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
+  expect(await screen.findByText(/报告读取失败/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
+  expect(await screen.findByText(/固定报告 · 人工 v1/)).toBeTruthy();
+  expect(calls).toBe(2);
+});
+
+it("clears the old account report and ignores a late snapshot after account changes", async () => {
+  let account = "owner-a";
+  const pending = deferred<Response>();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((path: string) => {
+      if (path === "/api/auth/me") return ok(user(account));
+      if (path.endsWith("/report/attempts")) return ok(attempts);
+      if (path.endsWith("/snapshot")) return pending.promise;
+      return ok({}, 404);
+    }),
+  );
+  render(
+    <MemoryRouter initialEntries={["/runs/run-a/history/revision-1/report"]}>
+      <App />
+    </MemoryRouter>,
+  );
+  fireEvent.change(await screen.findByLabelText("检查尝试"), {
+    target: { value: "check-1-2" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
+  account = "owner-b";
+  fireEvent.focus(window);
+  await screen.findByRole("button", { name: "owner-b的用户菜单" });
+  pending.resolve(new Response(JSON.stringify(fixture())));
+  await waitFor(() =>
+    expect(screen.queryByText(/固定报告 · 人工 v1/)).toBeNull(),
+  );
+  expect(screen.queryByRole("button", { name: "下载 JSON" })).toBeNull();
+});
+
+it("reports no available attempts without selecting or producing a report", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((path: string) =>
+      path === "/api/auth/me" ? ok(user("owner-a")) : ok({ items: [] }),
+    ),
+  );
+  render(
+    <MemoryRouter initialEntries={["/runs/run-a/history/revision-1/report"]}>
+      <App />
+    </MemoryRouter>,
+  );
+  expect(await screen.findByText(/没有可用的检查尝试/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "下载 JSON" })).toBeNull();
+});
+
+it("keeps the opened report when another attempt is selected and switches only on request", async () => {
+  const first = reportFixture(1, 1),
+    second = fixture();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((path: string) => {
+      if (path === "/api/auth/me") return ok(user("owner-a"));
+      if (path.endsWith("/report/attempts")) return ok(attempts);
+      if (path.endsWith("/check-1-1/snapshot")) return ok(first);
+      if (path.endsWith("/check-1-2/snapshot")) return ok(second);
+      return ok({}, 404);
+    }),
+  );
+  render(
+    <MemoryRouter initialEntries={["/runs/run-a/history/revision-1/report"]}>
+      <App />
+    </MemoryRouter>,
+  );
+  const select = await screen.findByLabelText("检查尝试");
+  fireEvent.change(select, { target: { value: "check-1-2" } });
+  fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
+  await screen.findByText(/状态：已完成/);
+  fireEvent.change(select, { target: { value: "check-1-1" } });
+  expect(screen.getByText(/状态：已完成/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "切换报告预览" }));
+  expect(await screen.findByText(/状态：失败/)).toBeTruthy();
+});
+
+it("surfaces an access failure without producing JSON and allows retry", async () => {
+  let accessCalls = 0;
+  const create = vi.fn(() => "blob:synthetic");
+  vi.stubGlobal(
+    "URL",
+    class extends URL {
+      static createObjectURL = create;
+      static revokeObjectURL = vi.fn();
+    },
+  );
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((path: string) => {
+      if (path === "/api/auth/me") return ok(user("owner-a"));
+      if (path.endsWith("/report/attempts")) return ok(attempts);
+      if (path.endsWith("/snapshot")) return ok(fixture());
+      if (path.endsWith("/access"))
+        return ++accessCalls === 1
+          ? ok({}, 503)
+          : ok({ authorized: true, userId: "owner-a" });
+      return ok({}, 404);
+    }),
+  );
+  render(
+    <MemoryRouter initialEntries={["/runs/run-a/history/revision-1/report"]}>
+      <App />
+    </MemoryRouter>,
+  );
+  fireEvent.change(await screen.findByLabelText("检查尝试"), {
+    target: { value: "check-1-2" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
+  await screen.findByText(/固定报告 · 人工 v1/);
+  fireEvent.click(screen.getByRole("button", { name: "下载 JSON" }));
+  expect(await screen.findByText(/下载未完成/)).toBeTruthy();
+  expect(create).not.toHaveBeenCalled();
+  expect(screen.getByText(/固定报告 · 人工 v1/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "下载 JSON" }));
+  await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+});
+
+it("clears private preview after explicit logout", async () => {
+  let loggedIn = true;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((path: string, options?: RequestInit) => {
+      if (path === "/api/auth/me")
+        return loggedIn ? ok(user("owner-a")) : ok({}, 401);
+      if (path === "/api/auth/logout" && options?.method === "POST") {
+        loggedIn = false;
+        return ok({});
+      }
+      if (path.endsWith("/report/attempts")) return ok(attempts);
+      if (path.endsWith("/snapshot")) return ok(fixture());
+      return ok({}, 404);
+    }),
+  );
+  render(
+    <MemoryRouter initialEntries={["/runs/run-a/history/revision-1/report"]}>
+      <App />
+    </MemoryRouter>,
+  );
+  fireEvent.change(await screen.findByLabelText("检查尝试"), {
+    target: { value: "check-1-2" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
+  await screen.findByText(/固定报告 · 人工 v1/);
+  fireEvent.click(screen.getByRole("button", { name: "owner-a的用户菜单" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "退出" }));
+  expect(await screen.findByText("登录系统")).toBeTruthy();
+  expect(screen.queryByText(/固定报告 · 人工 v1/)).toBeNull();
+});
+
+it("preserves the frozen report across successful same-account revalidation", async () => {
+  let snapshots = 0;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((path: string) => {
+      if (path === "/api/auth/me") return ok(user("owner-a"));
+      if (path.endsWith("/report/attempts")) return ok(attempts);
+      if (path.endsWith("/snapshot")) {
+        snapshots++;
+        return ok(fixture());
+      }
+      return ok({}, 404);
+    }),
+  );
+  render(
+    <MemoryRouter initialEntries={["/runs/run-a/history/revision-1/report"]}>
+      <App />
+    </MemoryRouter>,
+  );
+  fireEvent.change(await screen.findByLabelText("检查尝试"), {
+    target: { value: "check-1-2" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
+  await screen.findByText(/固定报告 · 人工 v1/);
+  fireEvent.focus(window);
+  expect(await screen.findByText(/固定报告 · 人工 v1/)).toBeTruthy();
+  expect(screen.getByText(/状态：已完成/)).toBeTruthy();
+  expect(snapshots).toBe(1);
+});
+
+it("keeps the report entry available for an older history with missing source fields", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((path: string) => {
+      if (path === "/api/auth/me") return ok(user("owner-a"));
+      if (path.endsWith("/research-runs/run-a/revisions/revision-1"))
+        return ok({
+          revision: {
+            id: "revision-1",
+            number: 1,
+            saved_at: "2026-01-01T00:00:00Z",
+            is_latest: false,
+          },
+          content: {},
+          source: {},
+          check: null,
+        });
+      if (path.endsWith("/report/attempts")) return ok({ items: [] });
+      return ok({}, 404);
+    }),
+  );
+  render(
+    <MemoryRouter initialEntries={["/runs/run-a/history/revision-1"]}>
+      <App />
+    </MemoryRouter>,
+  );
+  expect(await screen.findByText("历史 Evidence 不可用。")).toBeTruthy();
+  fireEvent.click(screen.getByRole("link", { name: "选择检查并预览报告" }));
+  expect(await screen.findByText(/没有可用的检查尝试/)).toBeTruthy();
+});
+
+it("clears the snapshot if report access is revoked during same-account revalidation", async () => {
+  let attemptRequests = 0;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((path: string) => {
+      if (path === "/api/auth/me") return ok(user("owner-a"));
+      if (path.endsWith("/report/attempts"))
+        return ++attemptRequests === 1 ? ok(attempts) : ok({}, 404);
+      if (path.endsWith("/snapshot")) return ok(fixture());
+      return ok({}, 404);
+    }),
+  );
+  render(
+    <MemoryRouter initialEntries={["/runs/run-a/history/revision-1/report"]}>
+      <App />
+    </MemoryRouter>,
+  );
+  fireEvent.change(await screen.findByLabelText("检查尝试"), {
+    target: { value: "check-1-2" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
+  await screen.findByText(/固定报告 · 人工 v1/);
+  fireEvent.focus(window);
+  expect(await screen.findByText(/访问权限已变化/)).toBeTruthy();
+  expect(screen.queryByText(/固定报告 · 人工 v1/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "下载 JSON" })).toBeNull();
+});
+
+it("constrains report and history content while retaining full selected time and long values", async () => {
+  const input = fixture();
+  const longAttempt = "attempt-" + "a".repeat(64);
+  const inputHash = "b".repeat(64);
+  const savedHash = "c".repeat(64);
+  const timestamp = "2026-11-16T02:08:05.577297+00:00";
+  input.selection.attemptId = longAttempt;
+  input.check!.id = longAttempt;
+  input.check!.createdAt = timestamp;
+  input.revision.source.input_sha256 = inputHash;
+  input.revision.source.saved_sha256 = savedHash;
+  input.revision.content.note = "长文字" + "d".repeat(120);
+  const historyData = {
+    ...history(),
+    content: input.revision.content,
+    source: input.revision.source,
+  };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((path: string) => {
+      if (path === "/api/auth/me") return ok(user("owner-a"));
+      if (path.endsWith("/research-runs/run-a/revisions/revision-1"))
+        return ok(historyData);
+      if (path.endsWith("/report/attempts"))
+        return ok({
+          items: [
+            {
+              id: longAttempt,
+              attempt: 2,
+              status: "completed",
+              createdAt: timestamp,
+              ruleVersion: "reference-score-check-v1",
+            },
+          ],
+        });
+      if (path.endsWith("/snapshot")) return ok(input);
+      return ok({}, 404);
+    }),
+  );
+  const { container } = render(
+    <MemoryRouter initialEntries={["/runs/run-a/history/revision-1"]}>
+      <App />
+    </MemoryRouter>,
+  );
+  await screen.findByText("历史版本 · 人工 v1", { exact: false });
+  const historyLayout = container.querySelector(
+    ".report-history-layout",
+  ) as HTMLElement;
+  expect(historyLayout.style.minWidth).toBe("0px");
+  expect(historyLayout.style.maxWidth).toBe("100%");
+  expect(historyLayout.style.overflowWrap).toBe("anywhere");
+  expect(historyLayout.textContent).toContain(input.revision.content.note);
+  fireEvent.click(screen.getByRole("link", { name: "选择检查并预览报告" }));
+  const select = (await screen.findByLabelText(
+    "检查尝试",
+  )) as HTMLSelectElement;
+  const reportLayout = container.querySelector(".report-layout") as HTMLElement;
+  expect(reportLayout.style.minWidth).toBe("0px");
+  expect(reportLayout.style.maxWidth).toBe("100%");
+  expect(reportLayout.style.overflowWrap).toBe("anywhere");
+  expect(select.style.maxWidth).toBe("100%");
+  expect(select.options[1].textContent).toContain("尝试 2 · 已完成");
+  expect(select.options[1].getAttribute("aria-label")).toContain(timestamp);
+  fireEvent.change(select, { target: { value: longAttempt } });
+  expect(screen.getByText(`所选检查创建时间：${timestamp}`)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
+  await screen.findByText(/固定报告 · 人工 v1/);
+  expect(reportLayout.textContent).toContain(inputHash);
+  expect(reportLayout.textContent).toContain(savedHash);
+  expect(reportLayout.textContent).toContain(longAttempt);
+  expect(reportLayout.textContent).toContain(input.revision.content.note);
+  expect(screen.getByRole("button", { name: "下载 JSON" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "返回历史版本" })).toBeTruthy();
+});

@@ -1,0 +1,184 @@
+"""Report snapshots use only the explicitly isolated synthetic PG fixture."""
+
+import uuid
+
+from sqlalchemy import event, text
+from test_revision_save_integration import counts, post, setup
+
+from medical_vision_api.reports import report_content, report_result, report_source
+
+pytest_plugins = ("test_v04_recovery_integration",)
+
+
+def test_attempt_selection_binding_isolation_and_read_only(context):
+    root, body = setup(context)
+    body["note"] = "version one"
+    first = post(context["a"], root, body).json()["revision"]["id"]
+    body["base_revision_id"] = first
+    body["note"] = "version two"
+    second = post(context["a"], root, body).json()["revision"]["id"]
+    first_root = f"{root}/revisions/{first}/report"
+    second_root = f"{root}/revisions/{second}/report"
+    initial = context["a"].get(first_root + "/attempts").json()["items"]
+    assert len(initial) == 1
+    old_id = uuid.UUID(initial[0]["id"])
+    new_id = uuid.uuid4()
+    with context["engine"].begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO vision_revision_checks(id,run_id,revision_id,attempt,content_digest,source_digest,rule_version,status) SELECT :new,run_id,revision_id,2,content_digest,source_digest,rule_version,'failed' FROM vision_revision_checks WHERE id=:old"
+            ),
+            {"new": new_id, "old": old_id},
+        )
+    attempts = context["a"].get(first_root + "/attempts").json()["items"]
+    assert [x["attempt"] for x in attempts] == [1, 2]
+    before = counts(context, root.rsplit("/", 1)[-1])
+    calls = len(context["calls"])
+    frozen = context["a"].get(first_root + f"/attempts/{old_id}/snapshot")
+    assert frozen.status_code == 200
+    data = frozen.json()
+    assert data["revision"]["content"]["note"] == "version one"
+    assert data["check"]["id"] == str(old_id) and data["check"]["status"] == "queued"
+    assert "input_id" not in data["revision"]["source"]
+    assert (
+        context["a"]
+        .get(first_root + f"/attempts/{new_id}/snapshot")
+        .json()["check"]["status"]
+        == "failed"
+    )
+    assert (
+        context["a"].get(second_root + f"/attempts/{old_id}/snapshot").status_code
+        == 404
+    )
+    assert len(context["calls"]) == calls
+    other_root, _ = setup(context)
+    assert (
+        context["a"].get(f"{other_root}/revisions/{first}/report/attempts").status_code
+        == 404
+    )
+    for client in (context["b"], context["admin"]):
+        assert client.get(first_root + "/attempts").status_code == 404
+        assert (
+            client.get(first_root + f"/attempts/{old_id}/snapshot").status_code == 404
+        )
+        assert client.get(first_root + f"/attempts/{old_id}/access").status_code == 404
+    assert (
+        context["a"].get(first_root + f"/attempts/{old_id}/access").json()["authorized"]
+        is True
+    )
+    for state in ("queued", "running", "completed", "failed", "interrupted"):
+        with context["engine"].begin() as conn:
+            conn.execute(
+                text("UPDATE vision_revision_checks SET status=:status WHERE id=:id"),
+                {"status": state, "id": old_id},
+            )
+        assert (
+            context["a"]
+            .get(first_root + f"/attempts/{old_id}/snapshot")
+            .json()["check"]["status"]
+            == state
+        )
+        assert data["check"]["status"] == "queued"
+    with context["engine"].begin() as conn:
+        conn.execute(
+            text("UPDATE vision_revision_checks SET status='completed' WHERE id=:id"),
+            {"id": old_id},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO vision_check_runtime(attempt_id,execution_token,started_at,lease_until,hard_deadline,finished_at,result) VALUES (:id,:token,now(),now(),now(),now(),CAST(:result AS jsonb))"
+            ),
+            {
+                "id": old_id,
+                "token": uuid.uuid4(),
+                "result": '{"issues":[{"reference":"E1","code":"numeric_text_review"}]}',
+            },
+        )
+    completed = (
+        context["a"].get(first_root + f"/attempts/{old_id}/snapshot").json()["check"]
+    )
+    assert completed["status"] == "completed" and completed["finishedAt"]
+    assert completed["result"]["issues"][0]["code"] == "numeric_text_review"
+    assert data["check"]["result"] is None
+    assert counts(context, root.rsplit("/", 1)[-1]) == before
+    context["a"].cookies.clear()
+    assert (
+        context["a"].get(first_root + f"/attempts/{old_id}/snapshot").status_code == 401
+    )
+
+
+def test_mismatched_check_digest_rejected_and_no_attempt_is_explicit(context):
+    root, body = setup(context)
+    body["note"] = "report"
+    revision = post(context["a"], root, body).json()["revision"]["id"]
+    report = f"{root}/revisions/{revision}/report"
+    attempt = context["a"].get(report + "/attempts").json()["items"][0]["id"]
+    with context["engine"].begin() as conn:
+        conn.execute(
+            text("UPDATE vision_revision_checks SET source_digest='bad' WHERE id=:id"),
+            {"id": uuid.UUID(attempt)},
+        )
+    assert context["a"].get(report + f"/attempts/{attempt}/snapshot").status_code == 409
+    assert context["a"].get(report + f"/attempts/{attempt}/access").status_code == 409
+    with context["engine"].begin() as conn:
+        conn.execute(
+            text("DELETE FROM vision_check_heads WHERE revision_id=:id"),
+            {"id": uuid.UUID(revision)},
+        )
+        conn.execute(
+            text("DELETE FROM vision_revision_checks WHERE id=:id"),
+            {"id": uuid.UUID(attempt)},
+        )
+    assert context["a"].get(report + "/attempts").json() == {"items": []}
+
+
+def test_internal_fields_are_excluded_from_nested_projection():
+    source = report_source(
+        {
+            "input_id": "secret",
+            "evidence": [{"reference": "E1", "score": 0, "token": "secret"}],
+            "explanation": {
+                "items": [{"reference": "E1", "text": "text", "path": "secret"}],
+                "token": "secret",
+            },
+        }
+    )
+    content = report_content(
+        {"items": {"E1": {"text": "human", "token": "secret"}}, "draft": "secret"}
+    )
+    result = report_result(
+        {
+            "issues": [{"reference": "E1", "code": "code", "path": "secret"}],
+            "execution_token": "secret",
+        }
+    )
+    assert "secret" not in str((source, content, result))
+
+
+def test_report_endpoints_issue_no_mutating_sql(context):
+    root, body = setup(context)
+    body["note"] = "read-only"
+    revision = post(context["a"], root, body).json()["revision"]["id"]
+    report = f"{root}/revisions/{revision}/report"
+    attempt = context["a"].get(report + "/attempts").json()["items"][0]["id"]
+    statements = []
+
+    def capture(conn, cursor, statement, parameters, execution_context, executemany):
+        statements.append(statement)
+
+    engine = context["a"].app.state.engine
+    event.listen(engine, "before_cursor_execute", capture)
+    try:
+        assert context["a"].get(report + "/attempts").status_code == 200
+        assert (
+            context["a"].get(report + f"/attempts/{attempt}/snapshot").status_code
+            == 200
+        )
+        assert (
+            context["a"].get(report + f"/attempts/{attempt}/access").status_code == 200
+        )
+    finally:
+        event.remove(engine, "before_cursor_execute", capture)
+    assert statements and all(
+        statement.lstrip().upper().startswith("SELECT") for statement in statements
+    )
