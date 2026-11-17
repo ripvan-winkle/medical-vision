@@ -7,9 +7,9 @@
     "package": "C",
     "scope": "P0对应部分",
     "target": "保留当前独立账号左右登录页；账号、密码、登录、受邀设置入口；不改回SSO居中卡。",
-    "status": "待开发/复验",
-    "evidence": "—",
-    "owner_result": "未签收"
+    "status": "累计证据已复核，待用户审批",
+    "evidence": "../../acceptance/v0.8.1-global-review/PROTOTYPE-APPROVAL.md",
+    "owner_result": "按累计证据与原边界进入用户审批"
   },
   {
     "id": "P02",
@@ -19,9 +19,9 @@
     "package": "C",
     "scope": "P0对应部分",
     "target": "登录按钮显示进行中且防重复；不出现其他项目会话校验。",
-    "status": "待开发/复验",
-    "evidence": "—",
-    "owner_result": "未签收"
+    "status": "累计证据已复核，待用户审批",
+    "evidence": "../../acceptance/v0.8.1-global-review/PROTOTYPE-APPROVAL.md",
+    "owner_result": "按累计证据与原边界进入用户审批"
   },
   {
     "id": "P03",
@@ -31,9 +31,9 @@
     "package": "C",
     "scope": "P0对应部分",
     "target": "错误在登录表单附近，输入可纠正、服务失败可重试，不显示敏感错误。",
-    "status": "待开发/复验",
-    "evidence": "—",
-    "owner_result": "未签收"
+    "status": "累计证据已复核，待用户审批",
+    "evidence": "../../acceptance/v0.8.1-global-review/PROTOTYPE-APPROVAL.md",
+    "owner_result": "按累计证据与原边界进入用户审批"
   },
   {
     "id": "P04",
@@ -43,9 +43,9 @@
     "package": "C",
     "scope": "P0对应部分",
     "target": "过期停止访问/写入并登录；同号校验后恢复合法上下文，异号清除；不承诺未同步草稿永久保留。",
-    "status": "待开发/复验",
-    "evidence": "—",
-    "owner_result": "未签收"
+    "status": "累计证据已复核，待用户审批",
+    "evidence": "../../acceptance/v0.8.1-global-review/PROTOTYPE-APPROVAL.md",
+    "owner_result": "按累计证据与原边界进入用户审批"
   },
   {
     "id": "P05",
@@ -55,9 +55,9 @@
     "package": "C",
     "scope": "P0对应部分",
     "target": "顶栏头像菜单保留本人身份、退出；管理员管理入口依角色；无切应用或联合退出。",
-    "status": "待开发/复验",
-    "evidence": "—",
-    "owner_result": "未签收"
+    "status": "累计证据已复核，待用户审批",
+    "evidence": "../../acceptance/v0.8.1-global-review/PROTOTYPE-APPROVAL.md",
+    "owner_result": "按累计证据与原边界进入用户审批"
   },
   {
     "id": "P06",
@@ -79,9 +79,9 @@
     "package": "C",
     "scope": "P0对应部分",
     "target": "主内容从上传区到五样例卡；来源/放大/选择分别可达；不加入最近研究(P1)。",
-    "status": "待开发/复验",
-    "evidence": "—",
-    "owner_result": "未签收"
+    "status": "累计证据已复核，待用户审批",
+    "evidence": "../../acceptance/v0.8.1-global-review/PROTOTYPE-APPROVAL.md",
+    "owner_result": "按累计证据与原边界进入用户审批"
   },
   {
     "id": "P08",
@@ -91,9 +91,9 @@
     "package": "C",
     "scope": "P0对应部分",
     "target": "每张可用样例卡提供来源入口，浮层显示本图来源/视位证据/处理及摘要；未知如实标注。",
-    "status": "待开发/复验",
-    "evidence": "—",
-    "owner_result": "未签收"
+    "status": "累计证据已复核，待用户审批",
+    "evidence": "../../acceptance/v0.8.1-global-review/PROTOTYPE-APPROVAL.md",
+    "owner_result": "按累计证据与原边界进入用户审批"
   },
   {
     "id": "P09",
@@ -103,9 +103,9 @@
     "package": "C",
     "scope": "P0对应部分",
     "target": "卡片放大入口打开只读图片弹窗，关闭回原卡；不暂存、不创建记录、不启动Run。",
-    "status": "待开发/复验",
-    "evidence": "—",
-    "owner_result": "未签收"
+    "status": "累计证据已复核，待用户审批",
+    "evidence": "../../acceptance/v0.8.1-global-review/PROTOTYPE-APPROVAL.md",
+    "owner_result": "按累计证据与原边界进入用户审批"
   },
   {
     "id": "P10",
@@ -115,9 +115,9 @@
     "package": "C",
     "scope": "P0对应部分",
     "target": "左完整影像、右来源/范围/模型/发送范围及确认操作；保留创建待分析记录后显式启动两步，不照搬演示开关。",
-    "status": "待开发/复验",
-    "evidence": "—",
-    "owner_result": "未签收"
+    "status": "退回 O081-02：确认前模型版本缺失",
+    "evidence": "../../acceptance/v0.8.1-global-review/PROTOTYPE-APPROVAL.md",
+    "owner_result": "退回局部修复"
   },
   {
     "id": "P11",
@@ -127,9 +127,9 @@
     "package": "C",
     "scope": "P0对应部分",
     "target": "未勾选或预览失败不能确认；勾选后可创建一条记录，重复提交幂等。",
-    "status": "待开发/复验",
-    "evidence": "—",
-    "owner_result": "未签收"
+    "status": "累计证据已复核，待用户审批",
+    "evidence": "../../acceptance/v0.8.1-global-review/PROTOTYPE-APPROVAL.md",
+    "owner_result": "按累计证据与原边界进入用户审批"
   },
   {
     "id": "P12",
@@ -139,9 +139,9 @@
     "package": "C",
     "scope": "P0对应部分",
     "target": "右侧展开数据去向说明，区分本步本地保存与后续解释；仅显示实际字段白名单/提供方配置，不展示凭据，不表示已授权外发。",
-    "status": "待开发/复验",
-    "evidence": "—",
-    "owner_result": "未签收"
+    "status": "累计证据已复核，待用户审批",
+    "evidence": "../../acceptance/v0.8.1-global-review/PROTOTYPE-APPROVAL.md",
+    "owner_result": "按累计证据与原边界进入用户审批"
   },
   {
     "id": "P13",
@@ -151,9 +151,9 @@
     "package": "B",
     "scope": "P0对应部分",
     "target": "同一结果工作区上方紧凑状态条，左影像右五项占位，下方解释/核对等待；禁止提前显示成功结果。",
-    "status": "待开发/复验",
-    "evidence": "—",
-    "owner_result": "未签收"
+    "status": "累计证据已复核，待用户审批",
+    "evidence": "../../acceptance/v0.8.1-global-review/PROTOTYPE-APPROVAL.md",
+    "owner_result": "按累计证据与原边界进入用户审批"
   },
   {
     "id": "P14",
@@ -163,9 +163,9 @@
     "package": "B",
     "scope": "P0对应部分",
     "target": "CV/Evidence成功即右侧显示真实已得项；下方解释等待，检查未完成不得装饰为通过；不允许未就绪原稿进入复核。",
-    "status": "待开发/复验",
-    "evidence": "—",
-    "owner_result": "未签收"
+    "status": "累计证据已复核，待用户审批",
+    "evidence": "../../acceptance/v0.8.1-global-review/PROTOTYPE-APPROVAL.md",
+    "owner_result": "按累计证据与原边界进入用户审批"
   },
   {
     "id": "P15",
@@ -175,9 +175,9 @@
     "package": "B",
     "scope": "P0对应部分",
     "target": "页头和紧凑限制/状态条下直接为左影像右五项；下方三个标签：解释、待核对、人工复核；历史/报告操作在工作区头部。",
-    "status": "待开发/复验",
-    "evidence": "—",
-    "owner_result": "未签收"
+    "status": "累计证据已复核，待用户审批",
+    "evidence": "../../acceptance/v0.8.1-global-review/PROTOTYPE-APPROVAL.md",
+    "owner_result": "按累计证据与原边界进入用户审批"
   },
   {
     "id": "P16",
@@ -211,9 +211,9 @@
     "package": "B",
     "scope": "P0对应部分",
     "target": "页头可查看来源/工程忠实性/医学评价的分开展示；无医学评价则写未验证，不合并成总体通过。",
-    "status": "待开发/复验",
-    "evidence": "—",
-    "owner_result": "未签收"
+    "status": "累计证据已复核，待用户审批",
+    "evidence": "../../acceptance/v0.8.1-global-review/PROTOTYPE-APPROVAL.md",
+    "owner_result": "按累计证据与原边界进入用户审批"
   },
   {
     "id": "P19",
@@ -223,9 +223,9 @@
     "package": "B",
     "scope": "P0对应部分",
     "target": "影像工具靠查看区上沿；缩放、适应、复位含可理解名称/提示；全屏及全部区域仍排除。",
-    "status": "待开发/复验",
-    "evidence": "—",
-    "owner_result": "未签收"
+    "status": "累计证据已复核，待用户审批",
+    "evidence": "../../acceptance/v0.8.1-global-review/PROTOTYPE-APPROVAL.md",
+    "owner_result": "按累计证据与原边界进入用户审批"
   },
   {
     "id": "P20",
@@ -235,9 +235,9 @@
     "package": "B",
     "scope": "P0对应部分",
     "target": "右侧五项和解释引用可打开右侧只读Evidence抽屉，显示所选项原值/缺失、引用和模型；关闭回原操作位置。",
-    "status": "待开发/复验",
-    "evidence": "—",
-    "owner_result": "未签收"
+    "status": "累计证据已复核，待用户审批",
+    "evidence": "../../acceptance/v0.8.1-global-review/PROTOTYPE-APPROVAL.md",
+    "owner_result": "按累计证据与原边界进入用户审批"
   },
   {
     "id": "P21",
@@ -259,9 +259,9 @@
     "package": "B",
     "scope": "P0对应部分",
     "target": "抽屉内展开来源详情显示记录/Run、完整摘要、模型/预处理、快照时间等真实字段；没有区域/侧别即标未提供。",
-    "status": "待开发/复验",
-    "evidence": "—",
-    "owner_result": "未签收"
+    "status": "累计证据已复核，待用户审批",
+    "evidence": "../../acceptance/v0.8.1-global-review/PROTOTYPE-APPROVAL.md",
+    "owner_result": "按累计证据与原边界进入用户审批"
   },
   {
     "id": "P23",
@@ -295,9 +295,9 @@
     "package": "B",
     "scope": "P0对应部分",
     "target": "下方待核对标签显示检查状态与逐项事项，数量只来自当前适用快照；未完成/失败不显示零问题通过。",
-    "status": "待开发/复验",
-    "evidence": "—",
-    "owner_result": "未签收"
+    "status": "累计证据已复核，待用户审批",
+    "evidence": "../../acceptance/v0.8.1-global-review/PROTOTYPE-APPROVAL.md",
+    "owner_result": "按累计证据与原边界进入用户审批"
   },
   {
     "id": "P26",
@@ -307,9 +307,9 @@
     "package": "B",
     "scope": "P0对应部分",
     "target": "点事项定位到对应发现的解释块，切换解释标签并突出该块，在块旁/下展示匹配依据；无合法引用禁定位，不实现句级编辑。",
-    "status": "待开发/复验",
-    "evidence": "—",
-    "owner_result": "未签收"
+    "status": "累计证据已复核，待用户审批",
+    "evidence": "../../acceptance/v0.8.1-global-review/PROTOTYPE-APPROVAL.md",
+    "owner_result": "按累计证据与原边界进入用户审批"
   },
   {
     "id": "P27",
@@ -319,9 +319,9 @@
     "package": "B",
     "scope": "P0对应部分",
     "target": "复核在影像下方标签；桌面五行四态/理由，按发现展开人工正文；总体备注与同步/保存区在本工作区，影像不移到复核下方。",
-    "status": "待开发/复验",
-    "evidence": "—",
-    "owner_result": "未签收"
+    "status": "累计证据已复核，待用户审批",
+    "evidence": "../../acceptance/v0.8.1-global-review/PROTOTYPE-APPROVAL.md",
+    "owner_result": "按累计证据与原边界进入用户审批"
   },
   {
     "id": "P28",
@@ -331,9 +331,9 @@
     "package": "B",
     "scope": "P0对应部分",
     "target": "存疑/不同意的原因就近显示，原值与机器稿可对照；输入保留。",
-    "status": "待开发/复验",
-    "evidence": "—",
-    "owner_result": "未签收"
+    "status": "累计证据已复核，待用户审批",
+    "evidence": "../../acceptance/v0.8.1-global-review/PROTOTYPE-APPROVAL.md",
+    "owner_result": "按累计证据与原边界进入用户审批"
   },
   {
     "id": "P29",
@@ -343,9 +343,9 @@
     "package": "B",
     "scope": "P0对应部分",
     "target": "按发现展示机器原稿与人工稿并排只读/可编辑对照，窄屏上下排列；不做句级差异高亮。",
-    "status": "待开发/复验",
-    "evidence": "—",
-    "owner_result": "未签收"
+    "status": "累计证据已复核，待用户审批",
+    "evidence": "../../acceptance/v0.8.1-global-review/PROTOTYPE-APPROVAL.md",
+    "owner_result": "按累计证据与原边界进入用户审批"
   },
   {
     "id": "P30",
@@ -355,9 +355,9 @@
     "package": "B",
     "scope": "P0对应部分",
     "target": "编辑一项即标未保存人工草稿；机器原稿只读，标签切换不丢编辑。",
-    "status": "待开发/复验",
-    "evidence": "—",
-    "owner_result": "未签收"
+    "status": "累计证据已复核，待用户审批",
+    "evidence": "../../acceptance/v0.8.1-global-review/PROTOTYPE-APPROVAL.md",
+    "owner_result": "按累计证据与原边界进入用户审批"
   },
   {
     "id": "P31",
@@ -367,9 +367,9 @@
     "package": "B",
     "scope": "P0对应部分",
     "target": "页头正文身份与复核状态一致，区分未同步/已同步/未正式保存；同步成功不冒充版本保存。",
-    "status": "待开发/复验",
-    "evidence": "—",
-    "owner_result": "未签收"
+    "status": "累计证据已复核，待用户审批",
+    "evidence": "../../acceptance/v0.8.1-global-review/PROTOTYPE-APPROVAL.md",
+    "owner_result": "按累计证据与原边界进入用户审批"
   },
   {
     "id": "P32",
@@ -379,9 +379,9 @@
     "package": "B",
     "scope": "P0对应部分",
     "target": "人工草稿变化后旧Check不适用于草稿；机器稿及历史Check保持各自身份，不显示草稿已检查。",
-    "status": "待开发/复验",
-    "evidence": "—",
-    "owner_result": "未签收"
+    "status": "累计证据已复核，待用户审批",
+    "evidence": "../../acceptance/v0.8.1-global-review/PROTOTYPE-APPROVAL.md",
+    "owner_result": "按累计证据与原边界进入用户审批"
   },
   {
     "id": "P33",
@@ -391,9 +391,9 @@
     "package": "B",
     "scope": "P0对应部分",
     "target": "存疑/不同意原因缺失时就近报错并阻止正式保存，其他字段不清空。",
-    "status": "待开发/复验",
-    "evidence": "—",
-    "owner_result": "未签收"
+    "status": "累计证据已复核，待用户审批",
+    "evidence": "../../acceptance/v0.8.1-global-review/PROTOTYPE-APPROVAL.md",
+    "owner_result": "按累计证据与原边界进入用户审批"
   },
   {
     "id": "P34",
@@ -403,9 +403,9 @@
     "package": "B",
     "scope": "P0对应部分",
     "target": "离开/切历史遇草稿时给保存后继续、明确放弃、取消；保存失败留在原处，跨标签冲突不静默覆盖。",
-    "status": "待开发/复验",
-    "evidence": "—",
-    "owner_result": "未签收"
+    "status": "累计证据已复核，待用户审批",
+    "evidence": "../../acceptance/v0.8.1-global-review/PROTOTYPE-APPROVAL.md",
+    "owner_result": "按累计证据与原边界进入用户审批"
   },
   {
     "id": "P35",
@@ -559,9 +559,9 @@
     "package": "B",
     "scope": "P0对应部分",
     "target": "正式保存成功立即显示版本号/时间，版本Check单独显示检查中；不等待Check才报保存成功。",
-    "status": "待开发/复验",
-    "evidence": "—",
-    "owner_result": "未签收"
+    "status": "累计证据已复核，待用户审批",
+    "evidence": "../../acceptance/v0.8.1-global-review/PROTOTYPE-APPROVAL.md",
+    "owner_result": "按累计证据与原边界进入用户审批"
   },
   {
     "id": "P48",
@@ -571,9 +571,9 @@
     "package": "B",
     "scope": "P0对应部分",
     "target": "Check完成区分有事项/无已定义冲突；失败亦保留正式版本，支持正确版本上的重试。",
-    "status": "待开发/复验",
-    "evidence": "—",
-    "owner_result": "未签收"
+    "status": "累计证据已复核，待用户审批",
+    "evidence": "../../acceptance/v0.8.1-global-review/PROTOTYPE-APPROVAL.md",
+    "owner_result": "按累计证据与原边界进入用户审批"
   },
   {
     "id": "P49",
@@ -583,9 +583,9 @@
     "package": "D",
     "scope": "P0对应部分",
     "target": "结果/历史顶部报告入口打开固定报告大弹窗，显式选版本Check；展示完整影像与来源；无栏目勾选和问答。",
-    "status": "待开发/复验",
-    "evidence": "—",
-    "owner_result": "未签收"
+    "status": "累计证据已复核，待用户审批",
+    "evidence": "../../acceptance/v0.8.1-global-review/PROTOTYPE-APPROVAL.md",
+    "owner_result": "按累计证据与原边界进入用户审批"
   },
   {
     "id": "P50",
@@ -595,9 +595,9 @@
     "package": "D",
     "scope": "P0对应部分",
     "target": "结果区顶部历史入口下拉列本Run正式版本与时间；可进入完整分页列表；不显示多运行切换。",
-    "status": "待开发/复验",
-    "evidence": "—",
-    "owner_result": "未签收"
+    "status": "累计证据已复核，待用户审批",
+    "evidence": "../../acceptance/v0.8.1-global-review/PROTOTYPE-APPROVAL.md",
+    "owner_result": "按累计证据与原边界进入用户审批"
   },
   {
     "id": "P51",
@@ -607,9 +607,9 @@
     "package": "D",
     "scope": "P0对应部分",
     "target": "选择旧版本后仍在影像+五项+下方正文结构中，顶部醒目标历史只读；返回最新才能修改，不重推理。",
-    "status": "待开发/复验",
-    "evidence": "—",
-    "owner_result": "未签收"
+    "status": "累计证据已复核，待用户审批",
+    "evidence": "../../acceptance/v0.8.1-global-review/PROTOTYPE-APPROVAL.md",
+    "owner_result": "按累计证据与原边界进入用户审批"
   },
   {
     "id": "P52",
@@ -619,9 +619,9 @@
     "package": "D",
     "scope": "P0对应部分",
     "target": "报告正文内部滚动、末端限制可读，导出操作保持可达；不恢复选中问答/栏目排除。",
-    "status": "待开发/复验",
-    "evidence": "—",
-    "owner_result": "未签收"
+    "status": "累计证据已复核，待用户审批",
+    "evidence": "../../acceptance/v0.8.1-global-review/PROTOTYPE-APPROVAL.md",
+    "owner_result": "按累计证据与原边界进入用户审批"
   },
   {
     "id": "P53",
@@ -631,9 +631,9 @@
     "package": "D",
     "scope": "P0对应部分",
     "target": "有草稿时明确报告绑定所选已保存版本，不混入草稿或静默保存；无正式版则提示先保存。",
-    "status": "待开发/复验",
-    "evidence": "—",
-    "owner_result": "未签收"
+    "status": "累计证据已复核，待用户审批",
+    "evidence": "../../acceptance/v0.8.1-global-review/PROTOTYPE-APPROVAL.md",
+    "owner_result": "按累计证据与原边界进入用户审批"
   },
   {
     "id": "P54",
@@ -691,9 +691,9 @@
     "package": "D",
     "scope": "P0对应部分",
     "target": "同一固定报告打印含完整影像、追溯、五项/解释/意见/备注/Check与限制；长文不截断，无仅页眉页脚空页。",
-    "status": "待开发/复验",
-    "evidence": "—",
-    "owner_result": "未签收"
+    "status": "累计证据已复核，待用户审批",
+    "evidence": "../../acceptance/v0.8.1-global-review/PROTOTYPE-APPROVAL.md",
+    "owner_result": "按累计证据与原边界进入用户审批"
   },
   {
     "id": "P59",
@@ -703,9 +703,9 @@
     "package": "D",
     "scope": "P0对应部分",
     "target": "报告中提供只读JSON查看与下载，保原值/空值、完整摘要与版本/Check绑定；不要求嵌入像素。",
-    "status": "待开发/复验",
-    "evidence": "—",
-    "owner_result": "未签收"
+    "status": "累计证据已复核，待用户审批",
+    "evidence": "../../acceptance/v0.8.1-global-review/PROTOTYPE-APPROVAL.md",
+    "owner_result": "按累计证据与原边界进入用户审批"
   },
   {
     "id": "P60",
@@ -715,9 +715,9 @@
     "package": "D",
     "scope": "P0对应部分",
     "target": "下载/打印失败在报告内反馈并可重试，取消不改绑定、不报已保存；图片失败可见，不允许静默打印缺图的成功报告。",
-    "status": "待开发/复验",
-    "evidence": "—",
-    "owner_result": "未签收"
+    "status": "累计证据已复核，待用户审批",
+    "evidence": "../../acceptance/v0.8.1-global-review/PROTOTYPE-APPROVAL.md",
+    "owner_result": "按累计证据与原边界进入用户审批"
   },
   {
     "id": "P61",
@@ -727,9 +727,9 @@
     "package": "C",
     "scope": "P0对应部分",
     "target": "表格左侧影像缩略图，随后来源/运行状态/正式版本/更新时间/查看；保持分页；无筛选/重命名/归档。",
-    "status": "待开发/复验",
-    "evidence": "—",
-    "owner_result": "未签收"
+    "status": "累计证据已复核，待用户审批",
+    "evidence": "../../acceptance/v0.8.1-global-review/PROTOTYPE-APPROVAL.md",
+    "owner_result": "按累计证据与原边界进入用户审批"
   },
   {
     "id": "P62",
@@ -775,9 +775,9 @@
     "package": "C",
     "scope": "P0对应部分",
     "target": "无本人记录时清晰空态与回工作台入口，不展示未实现的筛选条件。",
-    "status": "待开发/复验",
-    "evidence": "—",
-    "owner_result": "未签收"
+    "status": "累计证据已复核，待用户审批",
+    "evidence": "../../acceptance/v0.8.1-global-review/PROTOTYPE-APPROVAL.md",
+    "owner_result": "按累计证据与原边界进入用户审批"
   },
   {
     "id": "P66",
@@ -835,9 +835,9 @@
     "package": "C",
     "scope": "P0对应部分",
     "target": "列表加载失败与空态分开，可重试；不把失败计为零条。",
-    "status": "待开发/复验",
-    "evidence": "—",
-    "owner_result": "未签收"
+    "status": "累计证据已复核，待用户审批",
+    "evidence": "../../acceptance/v0.8.1-global-review/PROTOTYPE-APPROVAL.md",
+    "owner_result": "按累计证据与原边界进入用户审批"
   },
   {
     "id": "P71",
@@ -871,9 +871,9 @@
     "package": "C",
     "scope": "P0对应部分",
     "target": "保留帮助入口的短指南：按实际选图→确认→运行→复核→保存→报告顺序；不恢复知识库菜单。",
-    "status": "待开发/复验",
-    "evidence": "—",
-    "owner_result": "未签收"
+    "status": "累计证据已复核，待用户审批",
+    "evidence": "../../acceptance/v0.8.1-global-review/PROTOTYPE-APPROVAL.md",
+    "owner_result": "按累计证据与原边界进入用户审批"
   },
   {
     "id": "P74",
@@ -883,9 +883,9 @@
     "package": "C",
     "scope": "P0对应部分",
     "target": "说明分数/检查/医学评价差异、发送范围与限制；不新增完整FAQ系统。",
-    "status": "待开发/复验",
-    "evidence": "—",
-    "owner_result": "未签收"
+    "status": "累计证据已复核，待用户审批",
+    "evidence": "../../acceptance/v0.8.1-global-review/PROTOTYPE-APPROVAL.md",
+    "owner_result": "按累计证据与原边界进入用户审批"
   },
   {
     "id": "P75",
@@ -895,9 +895,9 @@
     "package": "C",
     "scope": "P0对应部分",
     "target": "上传区附近展示格式/大小/损坏拒绝与纠正入口；选有效图可继续，错误不启动Run。",
-    "status": "待开发/复验",
-    "evidence": "—",
-    "owner_result": "未签收"
+    "status": "累计证据已复核，待用户审批",
+    "evidence": "../../acceptance/v0.8.1-global-review/PROTOTYPE-APPROVAL.md",
+    "owner_result": "按累计证据与原边界进入用户审批"
   },
   {
     "id": "P76",
@@ -907,9 +907,9 @@
     "package": "C",
     "scope": "P0对应部分",
     "target": "与样例同一确认组件和布局；标本人上传/未知视位/本地处理，不出现合成演示开关。",
-    "status": "待开发/复验",
-    "evidence": "—",
-    "owner_result": "未签收"
+    "status": "累计证据已复核，待用户审批",
+    "evidence": "../../acceptance/v0.8.1-global-review/PROTOTYPE-APPROVAL.md",
+    "owner_result": "按累计证据与原边界进入用户审批"
   },
   {
     "id": "P77",
@@ -919,9 +919,9 @@
     "package": "B",
     "scope": "P0对应部分",
     "target": "右侧固定五项中缺项留位并显示缺失；缺失原因有来源才展示，不补零、不输出区域或阴性结论。",
-    "status": "待开发/复验",
-    "evidence": "—",
-    "owner_result": "未签收"
+    "status": "累计证据已复核，待用户审批",
+    "evidence": "../../acceptance/v0.8.1-global-review/PROTOTYPE-APPROVAL.md",
+    "owner_result": "按累计证据与原边界进入用户审批"
   },
   {
     "id": "P78",
@@ -931,9 +931,9 @@
     "package": "B",
     "scope": "P0对应部分",
     "target": "影像和已得五项保留；解释标签显示失败/重试，不能显示不存在的机器原稿；重试不重跑成功CV。",
-    "status": "待开发/复验",
-    "evidence": "—",
-    "owner_result": "未签收"
+    "status": "累计证据已复核，待用户审批",
+    "evidence": "../../acceptance/v0.8.1-global-review/PROTOTYPE-APPROVAL.md",
+    "owner_result": "按累计证据与原边界进入用户审批"
   },
   {
     "id": "P79",
@@ -943,9 +943,9 @@
     "package": "A+B",
     "scope": "P0对应部分",
     "target": "解释成功且Evidence合法时允许复核/保存；运行级Check失败与版本Check失败分别表达，失败Check不冒充通过。",
-    "status": "待开发/复验",
-    "evidence": "—",
-    "owner_result": "未签收"
+    "status": "累计证据已复核，待用户审批",
+    "evidence": "../../acceptance/v0.8.1-global-review/PROTOTYPE-APPROVAL.md",
+    "owner_result": "按累计证据与原边界进入用户审批"
   },
   {
     "id": "P80",
@@ -955,9 +955,9 @@
     "package": "B",
     "scope": "P0对应部分",
     "target": "原图保留，五项未产生则显示不可用；阶段错误与重试靠近右侧状态区，无伪造解释/原稿。",
-    "status": "待开发/复验",
-    "evidence": "—",
-    "owner_result": "未签收"
+    "status": "累计证据已复核，待用户审批",
+    "evidence": "../../acceptance/v0.8.1-global-review/PROTOTYPE-APPROVAL.md",
+    "owner_result": "按累计证据与原边界进入用户审批"
   },
   {
     "id": "P81",
@@ -967,8 +967,8 @@
     "package": "B",
     "scope": "P0对应部分",
     "target": "错误区可展开阶段/脱敏错误码和恢复说明；不显示堆栈、路径、凭据或他人信息。",
-    "status": "待开发/复验",
-    "evidence": "—",
-    "owner_result": "未签收"
+    "status": "累计证据已复核，待用户审批",
+    "evidence": "../../acceptance/v0.8.1-global-review/PROTOTYPE-APPROVAL.md",
+    "owner_result": "按累计证据与原边界进入用户审批"
   }
 ]

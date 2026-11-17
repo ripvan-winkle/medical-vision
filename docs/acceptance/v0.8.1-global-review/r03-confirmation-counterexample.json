@@ -1,0 +1,13 @@
+{
+  "candidate": "7ecf6e2 / application 2ca420f",
+  "method": "Existing HTTP route with isolated owned_input fixture and three synthetic configured-path files; no DB, real model or external calls",
+  "status": 200,
+  "research_settings": {
+    "cv_configured": true,
+    "explanation_source": null,
+    "explanation_provider": null,
+    "explanation_model": null
+  },
+  "cv_model_version_present": false,
+  "frontend_current_text": "已提供模型配置，具体版本以实际运行记录为准"
+}

@@ -1,0 +1,178 @@
+{
+  "candidate": "41a8d9e",
+  "method": "Read-only real browser rendering; normal API login as fixture setup, direct confirmation URLs; no trusted pointer claim",
+  "proofs": [
+    {
+      "port": 15184,
+      "status": "candidate",
+      "kind": "sample",
+      "apiStatus": 200,
+      "settings": {
+        "cv_configured": true,
+        "cv_status": "candidate",
+        "cv_model_version": "v0.15-five-label-cnn-v2",
+        "cv_preprocessing_version": "grayscale-bilinear-224-div255-v1",
+        "explanation_source": null,
+        "explanation_provider": null,
+        "explanation_model": null
+      },
+      "width": 1440,
+      "page": [
+        1440,
+        1440
+      ],
+      "facts": [
+        314,
+        314
+      ],
+      "modelText": "本地研究模型：计划使用 v0.15-five-label-cnn-v2；预处理 grayscale-bilinear-224-div255-v1。配置可识别，权重尚未验证，实际运行结果以运行记录为准。本步不运行。",
+      "modelBeforeConfirmation": true,
+      "buttonDisabled": true
+    },
+    {
+      "port": 15184,
+      "status": "candidate",
+      "kind": "sample",
+      "apiStatus": 200,
+      "settings": {
+        "cv_configured": true,
+        "cv_status": "candidate",
+        "cv_model_version": "v0.15-five-label-cnn-v2",
+        "cv_preprocessing_version": "grayscale-bilinear-224-div255-v1",
+        "explanation_source": null,
+        "explanation_provider": null,
+        "explanation_model": null
+      },
+      "width": 390,
+      "page": [
+        390,
+        390
+      ],
+      "facts": [
+        276,
+        276
+      ],
+      "modelText": "本地研究模型：计划使用 v0.15-five-label-cnn-v2；预处理 grayscale-bilinear-224-div255-v1。配置可识别，权重尚未验证，实际运行结果以运行记录为准。本步不运行。",
+      "modelBeforeConfirmation": true,
+      "buttonDisabled": true
+    },
+    {
+      "port": 15185,
+      "status": "invalid",
+      "kind": "png",
+      "apiStatus": 200,
+      "settings": {
+        "cv_configured": true,
+        "cv_status": "invalid",
+        "cv_model_version": null,
+        "cv_preprocessing_version": null,
+        "explanation_source": null,
+        "explanation_provider": null,
+        "explanation_model": null
+      },
+      "width": 1440,
+      "page": [
+        1440,
+        1440
+      ],
+      "facts": [
+        314,
+        314
+      ],
+      "modelText": "本地研究模型：模型配置无效，无法确认计划版本。本步不运行。",
+      "modelBeforeConfirmation": true,
+      "buttonDisabled": true
+    },
+    {
+      "port": 15185,
+      "status": "invalid",
+      "kind": "png",
+      "apiStatus": 200,
+      "settings": {
+        "cv_configured": true,
+        "cv_status": "invalid",
+        "cv_model_version": null,
+        "cv_preprocessing_version": null,
+        "explanation_source": null,
+        "explanation_provider": null,
+        "explanation_model": null
+      },
+      "width": 390,
+      "page": [
+        390,
+        390
+      ],
+      "facts": [
+        276,
+        276
+      ],
+      "modelText": "本地研究模型：模型配置无效，无法确认计划版本。本步不运行。",
+      "modelBeforeConfirmation": true,
+      "buttonDisabled": true
+    },
+    {
+      "port": 15186,
+      "status": "missing",
+      "kind": "jpeg",
+      "apiStatus": 200,
+      "settings": {
+        "cv_configured": false,
+        "cv_status": "missing",
+        "cv_model_version": null,
+        "cv_preprocessing_version": null,
+        "explanation_source": null,
+        "explanation_provider": null,
+        "explanation_model": null
+      },
+      "width": 1440,
+      "page": [
+        1440,
+        1440
+      ],
+      "facts": [
+        314,
+        314
+      ],
+      "modelText": "本地研究模型：模型配置缺失，无法确认计划版本。本步不运行。",
+      "modelBeforeConfirmation": true,
+      "buttonDisabled": true
+    },
+    {
+      "port": 15186,
+      "status": "missing",
+      "kind": "jpeg",
+      "apiStatus": 200,
+      "settings": {
+        "cv_configured": false,
+        "cv_status": "missing",
+        "cv_model_version": null,
+        "cv_preprocessing_version": null,
+        "explanation_source": null,
+        "explanation_provider": null,
+        "explanation_model": null
+      },
+      "width": 390,
+      "page": [
+        390,
+        390
+      ],
+      "facts": [
+        276,
+        276
+      ],
+      "modelText": "本地研究模型：模型配置缺失，无法确认计划版本。本步不运行。",
+      "modelBeforeConfirmation": true,
+      "buttonDisabled": true
+    }
+  ],
+  "assets": [
+    {
+      "asset": "/assets/index-B4bSFP-P.js",
+      "sha256": "754b3282413e04369d0bed7737af70788e205b0bbfa58a9b34489068167df8c1"
+    },
+    {
+      "asset": "/assets/index-BqkhwWGw.css",
+      "sha256": "10c1041bf0f7f10c5c8ec29462309cf721727e034e2a74614631ef421257e476"
+    }
+  ]
+}

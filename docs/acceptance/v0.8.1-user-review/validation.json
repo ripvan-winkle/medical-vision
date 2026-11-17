@@ -1,0 +1,16 @@
+{
+  "functional_items": 72,
+  "backend_items": 10,
+  "groups": 19,
+  "functional_approval_blanks": 72,
+  "backend_approval_blanks": 10,
+  "all_user_approval_unfilled": true,
+  "missing_fields": [],
+  "broken_links": [],
+  "candidate": "41a8d9e",
+  "release_state": "待发审",
+  "applicable_prototype_images": 50,
+  "mapped_prototype_images": 50,
+  "missing_prototype_mapping": [],
+  "excluded_images_in_manual": []
+}

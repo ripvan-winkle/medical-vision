@@ -1,0 +1,434 @@
+[
+  {
+    "mode": "candidate",
+    "kind": "sample",
+    "viewport": [
+      1440,
+      900
+    ],
+    "page": [
+      1440,
+      1440
+    ],
+    "facts": [
+      314,
+      314
+    ],
+    "factsRect": [
+      1053,
+      1367
+    ],
+    "expectedText": true,
+    "hasConfirmation": true,
+    "confirmationDisabled": true,
+    "hasSafetyText": true
+  },
+  {
+    "mode": "candidate",
+    "kind": "sample",
+    "viewport": [
+      390,
+      844
+    ],
+    "page": [
+      390,
+      390
+    ],
+    "facts": [
+      276,
+      276
+    ],
+    "factsRect": [
+      57,
+      333
+    ],
+    "expectedText": true,
+    "hasConfirmation": true,
+    "confirmationDisabled": true,
+    "hasSafetyText": true
+  },
+  {
+    "mode": "candidate",
+    "kind": "png",
+    "viewport": [
+      1440,
+      900
+    ],
+    "page": [
+      1440,
+      1440
+    ],
+    "facts": [
+      391,
+      391
+    ],
+    "factsRect": [
+      976.328125,
+      1367
+    ],
+    "expectedText": true,
+    "hasConfirmation": true,
+    "confirmationDisabled": true,
+    "hasSafetyText": true
+  },
+  {
+    "mode": "candidate",
+    "kind": "png",
+    "viewport": [
+      390,
+      844
+    ],
+    "page": [
+      390,
+      390
+    ],
+    "facts": [
+      276,
+      276
+    ],
+    "factsRect": [
+      57,
+      333
+    ],
+    "expectedText": true,
+    "hasConfirmation": true,
+    "confirmationDisabled": true,
+    "hasSafetyText": true
+  },
+  {
+    "mode": "candidate",
+    "kind": "jpeg",
+    "viewport": [
+      1440,
+      900
+    ],
+    "page": [
+      1440,
+      1440
+    ],
+    "facts": [
+      391,
+      391
+    ],
+    "factsRect": [
+      976.3046875,
+      1366.9921875
+    ],
+    "expectedText": true,
+    "hasConfirmation": true,
+    "confirmationDisabled": true,
+    "hasSafetyText": true
+  },
+  {
+    "mode": "candidate",
+    "kind": "jpeg",
+    "viewport": [
+      390,
+      844
+    ],
+    "page": [
+      390,
+      390
+    ],
+    "facts": [
+      276,
+      276
+    ],
+    "factsRect": [
+      57,
+      333
+    ],
+    "expectedText": true,
+    "hasConfirmation": true,
+    "confirmationDisabled": true,
+    "hasSafetyText": true
+  },
+  {
+    "mode": "invalid",
+    "kind": "sample",
+    "viewport": [
+      1440,
+      900
+    ],
+    "page": [
+      1440,
+      1440
+    ],
+    "facts": [
+      391,
+      391
+    ],
+    "factsRect": [
+      976.4375,
+      1366.9921875
+    ],
+    "expectedText": true,
+    "hasConfirmation": true,
+    "confirmationDisabled": true,
+    "hasSafetyText": true
+  },
+  {
+    "mode": "invalid",
+    "kind": "sample",
+    "viewport": [
+      390,
+      844
+    ],
+    "page": [
+      390,
+      390
+    ],
+    "facts": [
+      267,
+      267
+    ],
+    "factsRect": [
+      65.6328125,
+      333
+    ],
+    "expectedText": true,
+    "hasConfirmation": true,
+    "confirmationDisabled": true,
+    "hasSafetyText": true
+  },
+  {
+    "mode": "invalid",
+    "kind": "png",
+    "viewport": [
+      1440,
+      900
+    ],
+    "page": [
+      1440,
+      1440
+    ],
+    "facts": [
+      391,
+      391
+    ],
+    "factsRect": [
+      976.1015625,
+      1366.9921875
+    ],
+    "expectedText": true,
+    "hasConfirmation": true,
+    "confirmationDisabled": true,
+    "hasSafetyText": true
+  },
+  {
+    "mode": "invalid",
+    "kind": "png",
+    "viewport": [
+      390,
+      844
+    ],
+    "page": [
+      390,
+      390
+    ],
+    "facts": [
+      275,
+      275
+    ],
+    "factsRect": [
+      58.015625,
+      333
+    ],
+    "expectedText": true,
+    "hasConfirmation": true,
+    "confirmationDisabled": true,
+    "hasSafetyText": true
+  },
+  {
+    "mode": "invalid",
+    "kind": "jpeg",
+    "viewport": [
+      1440,
+      900
+    ],
+    "page": [
+      1440,
+      1440
+    ],
+    "facts": [
+      391,
+      391
+    ],
+    "factsRect": [
+      976.3515625,
+      1367
+    ],
+    "expectedText": true,
+    "hasConfirmation": true,
+    "confirmationDisabled": true,
+    "hasSafetyText": true
+  },
+  {
+    "mode": "invalid",
+    "kind": "jpeg",
+    "viewport": [
+      390,
+      844
+    ],
+    "page": [
+      390,
+      390
+    ],
+    "facts": [
+      276,
+      276
+    ],
+    "factsRect": [
+      57,
+      333
+    ],
+    "expectedText": true,
+    "hasConfirmation": true,
+    "confirmationDisabled": true,
+    "hasSafetyText": true
+  },
+  {
+    "mode": "missing",
+    "kind": "sample",
+    "viewport": [
+      1440,
+      900
+    ],
+    "page": [
+      1440,
+      1440
+    ],
+    "facts": [
+      387,
+      387
+    ],
+    "factsRect": [
+      979.9375,
+      1367
+    ],
+    "expectedText": true,
+    "hasConfirmation": true,
+    "confirmationDisabled": true,
+    "hasSafetyText": true
+  },
+  {
+    "mode": "missing",
+    "kind": "sample",
+    "viewport": [
+      390,
+      844
+    ],
+    "page": [
+      390,
+      390
+    ],
+    "facts": [
+      275,
+      275
+    ],
+    "factsRect": [
+      58.328125,
+      333
+    ],
+    "expectedText": true,
+    "hasConfirmation": true,
+    "confirmationDisabled": true,
+    "hasSafetyText": true
+  },
+  {
+    "mode": "missing",
+    "kind": "png",
+    "viewport": [
+      1440,
+      900
+    ],
+    "page": [
+      1440,
+      1440
+    ],
+    "facts": [
+      391,
+      391
+    ],
+    "factsRect": [
+      976.328125,
+      1367
+    ],
+    "expectedText": true,
+    "hasConfirmation": true,
+    "confirmationDisabled": true,
+    "hasSafetyText": true
+  },
+  {
+    "mode": "missing",
+    "kind": "png",
+    "viewport": [
+      390,
+      844
+    ],
+    "page": [
+      390,
+      390
+    ],
+    "facts": [
+      276,
+      276
+    ],
+    "factsRect": [
+      57,
+      333
+    ],
+    "expectedText": true,
+    "hasConfirmation": true,
+    "confirmationDisabled": true,
+    "hasSafetyText": true
+  },
+  {
+    "mode": "missing",
+    "kind": "jpeg",
+    "viewport": [
+      1440,
+      900
+    ],
+    "page": [
+      1440,
+      1440
+    ],
+    "facts": [
+      391,
+      391
+    ],
+    "factsRect": [
+      976.328125,
+      1367
+    ],
+    "expectedText": true,
+    "hasConfirmation": true,
+    "confirmationDisabled": true,
+    "hasSafetyText": true
+  },
+  {
+    "mode": "missing",
+    "kind": "jpeg",
+    "viewport": [
+      390,
+      844
+    ],
+    "page": [
+      390,
+      390
+    ],
+    "facts": [
+      276,
+      276
+    ],
+    "factsRect": [
+      57,
+      333
+    ],
+    "expectedText": true,
+    "hasConfirmation": true,
+    "confirmationDisabled": true,
+    "hasSafetyText": true
+  }
+]

@@ -1,0 +1,44 @@
+{
+  "inputLookup": "synthetic stub",
+  "usesPinnedManifestMetadata": true,
+  "weightsSentinelOpened": false,
+  "subprocessesOrNetworkCalls": false,
+  "cases": [
+    {
+      "scenario": "candidate-pinned-metadata",
+      "status": "candidate",
+      "model": "v0.15-five-label-cnn-v2",
+      "preprocessing": "grayscale-bilinear-224-div255-v1"
+    },
+    {
+      "scenario": "missing",
+      "status": "missing",
+      "model": null,
+      "preprocessing": null
+    },
+    {
+      "scenario": "manifest-mismatch",
+      "status": "invalid",
+      "model": null,
+      "preprocessing": null
+    },
+    {
+      "scenario": "not-executable",
+      "status": "invalid",
+      "model": null,
+      "preprocessing": null
+    },
+    {
+      "scenario": "manifest-is-weight",
+      "status": "invalid",
+      "model": null,
+      "preprocessing": null
+    },
+    {
+      "scenario": "manifest-hardlink-to-weight",
+      "status": "invalid",
+      "model": null,
+      "preprocessing": null
+    }
+  ]
+}

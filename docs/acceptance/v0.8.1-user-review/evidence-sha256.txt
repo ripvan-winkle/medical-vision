@@ -1,0 +1,5 @@
+00c0744e53bd8b02ee63a080e0fb53c58a633454fd246c40acbff753f674c4fa  docs/acceptance/v0.8.1-user-review/USER-REVIEW.md
+1bd96f9a432ced9bc71d6869d6aff804464f6960bd39837088669e725dccad5a  docs/acceptance/v0.8.1-user-review/review-items.json
+920dbc5919fe8a54410d6e4b8edb6a6dbcb267ae6ef3de7b574ec016d1188962  docs/acceptance/v0.8.1-user-review/validation.json
+004122f4adabce3e8cbe7396875461db3a6b65ef008cfc2ccb75ff288a4a424e  docs/PRD.md
+85996c3c4702f4fc545e1ca6daf19c5a620b64ddfa7abb56bd7511ee1f0d08d3  docs/versions/v0.8.1/prototype-checklist.json

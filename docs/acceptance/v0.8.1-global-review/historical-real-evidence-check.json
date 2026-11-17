@@ -1,0 +1,20 @@
+[
+  {
+    "path": "storage/local/v08-real/evidence/matrix-v4-verified.json",
+    "exists": true,
+    "sha256": "1cc675c79f7ceb9233e0df63eb5c1881ec5cebd81964e7322c0b15c4ea1b95ae",
+    "matches_archived_report": true
+  },
+  {
+    "path": "storage/local/v08-real/evidence/intercept-v4.json",
+    "exists": true,
+    "sha256": "0b6f5b3d6b14bac83ae094ae311dbc8b30d35ffda751d8bb310ce9631598fb67",
+    "matches_archived_report": true
+  },
+  {
+    "path": "storage/local/v08-real/evidence/gate-v4.json",
+    "exists": true,
+    "sha256": "2947633ce976084c542d4b29271ab1073db0e76b86ed5806658b6c0ca21afa0f",
+    "matches_archived_report": true
+  }
+]

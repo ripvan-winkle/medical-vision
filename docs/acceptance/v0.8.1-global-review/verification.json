@@ -1,0 +1,15 @@
+{
+  "date": "2026-11-17",
+  "base_commit": "7ecf6e2",
+  "application": "2ca420f",
+  "prototype_count": 81,
+  "applicable_count": 50,
+  "excluded_count": 31,
+  "prototype_hash_mismatches": [],
+  "approval_item_count": 72,
+  "user_approved_count": 0,
+  "blocked_ids": [
+    "R03.3"
+  ],
+  "missing_local_links": []
+}

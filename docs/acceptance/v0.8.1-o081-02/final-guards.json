@@ -1,0 +1,36 @@
+{
+  "18284": {
+    "anonymous": 401,
+    "other_user": 404,
+    "audit": {
+      "mode": "candidate",
+      "weight_open_attempts": 0,
+      "process_attempts": 0,
+      "cv_attempts": 0,
+      "run_post_requests": 0
+    }
+  },
+  "18285": {
+    "anonymous": 401,
+    "other_user": 404,
+    "audit": {
+      "mode": "invalid",
+      "weight_open_attempts": 0,
+      "process_attempts": 0,
+      "cv_attempts": 0,
+      "run_post_requests": 0
+    }
+  },
+  "18286": {
+    "anonymous": 401,
+    "other_user": 404,
+    "audit": {
+      "mode": "missing",
+      "weight_open_attempts": 0,
+      "process_attempts": 0,
+      "cv_attempts": 0,
+      "run_post_requests": 0
+    }
+  },
+  "run_count": 0
+}

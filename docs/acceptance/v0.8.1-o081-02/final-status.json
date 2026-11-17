@@ -1,0 +1,56 @@
+[
+  {
+    "mode": "candidate",
+    "input": "sample",
+    "status": "candidate",
+    "explanation_model": null
+  },
+  {
+    "mode": "candidate",
+    "input": "png",
+    "status": "candidate",
+    "explanation_model": null
+  },
+  {
+    "mode": "candidate",
+    "input": "jpeg",
+    "status": "candidate",
+    "explanation_model": null
+  },
+  {
+    "mode": "invalid",
+    "input": "sample",
+    "status": "invalid",
+    "explanation_model": null
+  },
+  {
+    "mode": "invalid",
+    "input": "png",
+    "status": "invalid",
+    "explanation_model": null
+  },
+  {
+    "mode": "invalid",
+    "input": "jpeg",
+    "status": "invalid",
+    "explanation_model": null
+  },
+  {
+    "mode": "missing",
+    "input": "sample",
+    "status": "missing",
+    "explanation_model": null
+  },
+  {
+    "mode": "missing",
+    "input": "png",
+    "status": "missing",
+    "explanation_model": null
+  },
+  {
+    "mode": "missing",
+    "input": "jpeg",
+    "status": "missing",
+    "explanation_model": null
+  }
+]

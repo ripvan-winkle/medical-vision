@@ -1,0 +1,173 @@
+{
+  "browser": "Ego Lite",
+  "inputActions": "existing browser controls invoked through DOM",
+  "cases": [
+    {
+      "mode": "candidate",
+      "kind": "sample",
+      "viewport": [
+        1440,
+        900
+      ],
+      "text": "本地研究模型：计划使用 v0.15-five-label-cnn-v2；预处理 grayscale-bilinear-224-div255-v1。配置可识别，权重尚未验证，实际运行结果以运行记录为准。本步不运行。",
+      "expected": true,
+      "modelIsCandidate": true,
+      "safe": true,
+      "rowLineBounds": true,
+      "page": [
+        1440,
+        1440
+      ],
+      "panel": [
+        314,
+        314
+      ],
+      "button": "确认并创建待分析记录",
+      "initiallyDisabled": true
+    },
+    {
+      "mode": "candidate",
+      "kind": "sample",
+      "viewport": [
+        390,
+        844
+      ],
+      "text": "本地研究模型：计划使用 v0.15-five-label-cnn-v2；预处理 grayscale-bilinear-224-div255-v1。配置可识别，权重尚未验证，实际运行结果以运行记录为准。本步不运行。",
+      "expected": true,
+      "modelIsCandidate": true,
+      "safe": true,
+      "rowLineBounds": true,
+      "page": [
+        390,
+        390
+      ],
+      "panel": [
+        276,
+        276
+      ],
+      "button": "确认并创建待分析记录",
+      "initiallyDisabled": true
+    },
+    {
+      "mode": "invalid",
+      "kind": "png",
+      "viewport": [
+        1440,
+        900
+      ],
+      "text": "本地研究模型：模型配置无效，无法确认计划版本。本步不运行。",
+      "expected": true,
+      "modelIsCandidate": true,
+      "safe": true,
+      "rowLineBounds": true,
+      "page": [
+        1440,
+        1440
+      ],
+      "panel": [
+        387,
+        387
+      ],
+      "button": "确认并创建待分析记录",
+      "initiallyDisabled": true
+    },
+    {
+      "mode": "invalid",
+      "kind": "png",
+      "viewport": [
+        390,
+        844
+      ],
+      "text": "本地研究模型：模型配置无效，无法确认计划版本。本步不运行。",
+      "expected": true,
+      "modelIsCandidate": true,
+      "safe": true,
+      "rowLineBounds": true,
+      "page": [
+        390,
+        390
+      ],
+      "panel": [
+        259,
+        259
+      ],
+      "button": "确认并创建待分析记录",
+      "initiallyDisabled": true
+    },
+    {
+      "mode": "missing",
+      "kind": "jpeg",
+      "viewport": [
+        1440,
+        900
+      ],
+      "text": "本地研究模型：模型配置缺失，无法确认计划版本。本步不运行。",
+      "expected": true,
+      "modelIsCandidate": true,
+      "safe": true,
+      "rowLineBounds": true,
+      "page": [
+        1440,
+        1440
+      ],
+      "panel": [
+        387,
+        387
+      ],
+      "button": "确认并创建待分析记录",
+      "initiallyDisabled": true
+    },
+    {
+      "mode": "missing",
+      "kind": "jpeg",
+      "viewport": [
+        390,
+        844
+      ],
+      "text": "本地研究模型：模型配置缺失，无法确认计划版本。本步不运行。",
+      "expected": true,
+      "modelIsCandidate": true,
+      "safe": true,
+      "rowLineBounds": true,
+      "page": [
+        390,
+        390
+      ],
+      "panel": [
+        276,
+        276
+      ],
+      "button": "确认并创建待分析记录",
+      "initiallyDisabled": true
+    }
+  ],
+  "confirmation": {
+    "checkboxEnabledSubmit": true,
+    "recordStatus": "待分析",
+    "separateStartButton": "启动研究运行",
+    "modelStartClicked": false
+  },
+  "guard": [
+    {
+      "mode": "candidate",
+      "weight_open_attempts": 0,
+      "process_attempts": 0,
+      "cv_attempts": 0,
+      "run_post_requests": 0
+    },
+    {
+      "mode": "invalid",
+      "weight_open_attempts": 0,
+      "process_attempts": 0,
+      "cv_attempts": 0,
+      "run_post_requests": 0
+    },
+    {
+      "mode": "missing",
+      "weight_open_attempts": 0,
+      "process_attempts": 0,
+      "cv_attempts": 0,
+      "run_post_requests": 0
+    }
+  ]
+}

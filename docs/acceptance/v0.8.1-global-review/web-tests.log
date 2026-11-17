@@ -1,0 +1,12 @@
+
+> test
+> vitest run
+
+
+ RUN  v5.1.0 /Users/winkle/project/medical_ai/medical-vision/apps/web
+
+
+ Test Files  16 passed (16)
+      Tests  191 passed (191)
+   Start at  15:39:41
+   Duration  6.37s (import 41%, tests 37%, environment 20%, transform 2%)
