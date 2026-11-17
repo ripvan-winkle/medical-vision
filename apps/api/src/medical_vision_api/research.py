@@ -252,7 +252,29 @@ def run_stage(
                 "prompt_version": PROMPT_VERSION,
             }
         if not synthetic:
-            raise StageFailure("explanation_unavailable")
+            items = prior["evidence"]["items"]
+
+            def explain_score(item):
+                score = item["score"]
+                if score is None:
+                    status = "该标签的模型分数缺失，不应当作有效分数。"
+                elif score == 0:
+                    status = "该标签的模型分数处于数值下限，并非缺项。"
+                else:
+                    status = "该标签提供了模型分数，请查看结果分数栏。"
+                return {
+                    **item,
+                    "text": status
+                    + "这是未经校准的研究模型分数，不代表患病概率、判断把握或病情严重程度；低分也不能排除疾病。",
+                }
+
+            return {
+                "items": [explain_score(item) for item in items],
+                "source": "local_rules",
+                "provider": "local",
+                "model": "deterministic-score-v1",
+                "prompt_version": "not-applicable",
+            }
         payload = explanation_request(prior["evidence"]["items"])
         return {
             "items": [

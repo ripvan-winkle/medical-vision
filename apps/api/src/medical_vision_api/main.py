@@ -14,6 +14,7 @@ from .db import build_engine
 from .identity import router as identity_router
 from .image_routes import cleanup_expired
 from .image_routes import router as image_router
+from .knowledge import router as knowledge_router
 from .reports import router as reports_router
 from .research import ExplanationService, recover_orphans
 from .research import router as research_router
@@ -189,6 +190,7 @@ def create_app(
 
     app.include_router(router)
     app.include_router(identity_router)
+    app.include_router(knowledge_router)
     app.include_router(image_router)
     app.include_router(research_router)
     app.include_router(review_drafts_router)

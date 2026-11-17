@@ -196,3 +196,9 @@ npm run build
 影像与业务数据按用户隔离；管理员管理账号不自动获得读取其他用户研究内容的权限。Evidence 原始分数、解释、人工复核和工程 Check 分别保留，工程一致性不等于医学正确性。
 
 UI 外壳及基础组件采用锁定的 `medical-ui-contract@0.1.0`，原型用于理解业务内容、位置与流程。协作约定见 [AGENTS.md](AGENTS.md)，版本交付和验收证据见 [docs/TASKS.md](docs/TASKS.md)。
+
+### v0.9 本机普通应用
+
+v0.9 可使用普通应用工厂执行获准样例并生成本地确定性说明。沿用独立 PostgreSQL、受邀账号、已核准样例及匹配的 CV 配置。在仓库根目录设置 `PYTHONPATH="$PWD/apps/api/src"`，用 `python -m uvicorn medical_vision_api.ordinary:create_ordinary_app --factory --host 127.0.0.1 --port 18181` 启动 API。另开终端在 `apps/web` 执行 `npm run dev`。
+
+[验收及启动配置](docs/acceptance/v0.9/LOCAL-ACCEPTANCE.md) · [Lead 复核](docs/acceptance/v0.9/LEAD-REPORT.md) · [复盘](docs/versions/v0.9-retrospective.md)

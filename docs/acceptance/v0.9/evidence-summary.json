@@ -1,0 +1,89 @@
+{
+  "date": "2026-11-17",
+  "baseline": "c242355",
+  "real_cv": {
+    "approved_samples": 1,
+    "stages_completed": 5,
+    "evidence_synthetic": false,
+    "external_explainer_configured": false,
+    "network_call_count_measured": false
+  },
+  "source_browser": {
+    "viewports": [
+      1440,
+      390
+    ],
+    "entries_per_viewport": 5,
+    "excerpts_verified": 5
+  },
+  "trusted_drawer_close": {
+    "dev_1440_and_390": 8,
+    "lead_desktop": 5,
+    "lead_390": 2,
+    "independent_1440_and_390": 10
+  },
+  "safe_uploads": {
+    "error": "图片损坏或超过像素限制",
+    "result": [
+      {
+        "name": "a02.png",
+        "confirm": true,
+        "preview": true,
+        "before": true,
+        "source": true,
+        "boundary": true,
+        "enabledAfterCheck": true,
+        "runRequests": 0
+      },
+      {
+        "name": "a02.jpg",
+        "confirm": true,
+        "preview": true,
+        "before": true,
+        "source": true,
+        "boundary": true,
+        "enabledAfterCheck": true,
+        "runRequests": 0
+      }
+    ]
+  },
+  "knowledge_fault_browser": {
+    "unconfigured": true,
+    "missing": true,
+    "readFailed": true,
+    "retry": true,
+    "evidenceDuringFailure": true,
+    "waiting": true,
+    "delayedReplyReleased": true,
+    "selectAfterRelease": "气胸"
+  },
+  "cross_account_browser": {
+    "retainedOwnerResponse": 200,
+    "releasedAfterSwitch": 200,
+    "releaseEarly": false,
+    "bKnowledgeStatus": 404,
+    "noPriorDataInDOM": true
+  },
+  "current_save_browser": {
+    "draftSync": true,
+    "refreshRestored": true,
+    "rebasedViaUI": true,
+    "savedFormalVersion": 2
+  },
+  "legacy_synthetic_snapshot_equal": true,
+  "tests": {
+    "web_passed": 205,
+    "api_passed": 106,
+    "api_skipped": 89,
+    "typecheck": true,
+    "lint": true,
+    "build": true
+  },
+  "not_run": [
+    "existing_business_database",
+    "physical_mobile_device",
+    "keyboard专项",
+    "actual_print",
+    "network_level_outbound_count"
+  ]
+}
