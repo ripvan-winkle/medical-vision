@@ -919,7 +919,11 @@ it("does not print if report access is revoked and clears the preview", async ()
   });
   fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
   await screen.findByText(/固定报告 · 人工 v1/);
-  fireEvent.click(screen.getByRole("button", { name: "打印 / 另存 PDF" }));
+  const printButton = screen.getByRole("button", {
+    name: "打印 / 另存 PDF",
+  }) as HTMLButtonElement;
+  await waitFor(() => expect(printButton.disabled).toBe(false));
+  fireEvent.click(printButton);
   expect(await screen.findByText(/访问权限已变化/)).toBeTruthy();
   expect(printer).not.toHaveBeenCalled();
   expect(screen.queryByRole("button", { name: "打印 / 另存 PDF" })).toBeNull();

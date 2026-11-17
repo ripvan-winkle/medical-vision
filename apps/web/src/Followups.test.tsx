@@ -5,6 +5,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
 } from "@testing-library/react";
 import { Followups } from "./Followups";
 
@@ -187,4 +188,239 @@ it("keeps the same operation identity when an acknowledgement is lost", async ()
   fireEvent.click(screen.getByRole("button", { name: "发送问题" }));
   await screen.findByText("本地回答");
   expect(keys).toEqual(["same-operation", "same-operation"]);
+});
+
+it("keeps unsent text across shared entry changes and opens the conversation on send", async () => {
+  const sent = vi.fn();
+  vi.stubGlobal("crypto", { randomUUID: () => "shared-operation" });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, options?: RequestInit) => {
+      if (String(input).endsWith("/revisions"))
+        return json({ items: [], next_cursor: null });
+      if (options?.method === "POST") return json({ id: "new", created: true });
+      return json({
+        run_id: "run-1",
+        base: "machine",
+        label: "机器原稿",
+        items: [],
+      });
+    }),
+  );
+  const view = render(
+    <Followups {...props} conversationOpen={false} onSent={sent} />,
+  );
+  await screen.findByLabelText("输入问题");
+  fireEvent.change(screen.getByLabelText("输入问题"), {
+    target: { value: "肺不张是什么意思？" },
+  });
+  view.rerender(<Followups {...props} conversationOpen={true} onSent={sent} />);
+  expect((screen.getByLabelText("输入问题") as HTMLTextAreaElement).value).toBe(
+    "肺不张是什么意思？",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "发送问题" }));
+  expect(sent).toHaveBeenCalledTimes(1);
+});
+
+it("retries the exact saved K snapshot after a read failure", async () => {
+  vi.stubGlobal("matchMedia", (media: string) => ({
+    media,
+    matches: false,
+    addEventListener() {},
+    removeEventListener() {},
+    addListener() {},
+    removeListener() {},
+    dispatchEvent() {
+      return false;
+    },
+  }));
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  let reads = 0;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path.endsWith("/revisions"))
+        return json({ items: [], next_cursor: null });
+      if (path.includes("/knowledge/K1")) {
+        reads++;
+        if (reads === 1) return new Response("", { status: 503 });
+        return json({
+          snapshot: {
+            reference: "K1",
+            corpus_version: "frozen-v1",
+            catalog_sha256: "a".repeat(64),
+            entry: {
+              excerpt: { text: "保存的原句" },
+              source: {
+                title: "来源",
+                organization: "机构",
+                version: "版次",
+                location: "定位",
+                url: "https://example.org/source",
+              },
+              license: { name: "许可", url: "https://example.org/license" },
+            },
+          },
+        });
+      }
+      return json({
+        run_id: "run-1",
+        base: "machine",
+        label: "机器原稿",
+        items: [
+          {
+            id: "turn",
+            operation_id: "op",
+            question: "概念",
+            status: "succeeded",
+            answer: { text: "通用知识", references: ["K1"] },
+          },
+        ],
+      });
+    }),
+  );
+  render(<Followups {...props} />);
+  fireEvent.click(await screen.findByRole("button", { name: "查看 K1 原文" }));
+  await screen.findByText("原文快照读取失败。");
+  fireEvent.click(screen.getByRole("button", { name: "重查原文" }));
+  await screen.findByText("保存的原句");
+  expect(screen.getByText(/frozen-v1/)).toBeTruthy();
+  expect(reads).toBe(2);
+});
+
+it("closes the source drawer immediately and ignores a late earlier reference", async () => {
+  vi.stubGlobal("matchMedia", (media: string) => ({
+    media,
+    matches: false,
+    addEventListener() {},
+    removeEventListener() {},
+    addListener() {},
+    removeListener() {},
+    dispatchEvent() {
+      return false;
+    },
+  }));
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  let release!: (r: Response) => void;
+  const snapshot = (reference: string, text: string) => ({
+    snapshot: {
+      reference,
+      corpus_version: "v1",
+      catalog_sha256: "a".repeat(64),
+      entry: {
+        excerpt: { text },
+        source: {
+          title: "来源",
+          organization: "机构",
+          version: "版次",
+          location: "位置",
+          url: "https://example.org/",
+        },
+        license: { name: "许可", url: "https://example.org/license" },
+      },
+    },
+  });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path.endsWith("/revisions"))
+        return json({ items: [], next_cursor: null });
+      if (path.includes("/knowledge/K1"))
+        return new Promise<Response>((r) => {
+          release = r;
+        });
+      if (path.includes("/knowledge/K2"))
+        return json(snapshot("K2", "第二条原文"));
+      return json({
+        run_id: "run-1",
+        base: "machine",
+        label: "机器原稿",
+        items: [
+          {
+            id: "turn",
+            operation_id: "op",
+            question: "知识",
+            status: "succeeded",
+            answer: { text: "说明", references: ["K1", "K2"] },
+          },
+        ],
+      });
+    }),
+  );
+  render(<Followups {...props} />);
+  fireEvent.click(await screen.findByRole("button", { name: "查看 K1 原文" }));
+  fireEvent.click(
+    screen.getByRole("button", { name: "查看 K2 原文", hidden: true }),
+  );
+  await screen.findByText("第二条原文");
+  release(json(snapshot("K1", "迟到原文")));
+  await screen.findByText("第二条原文");
+  expect(screen.queryByText("迟到原文")).toBeNull();
+  const close = document.querySelector<HTMLButtonElement>(".ant-drawer-close");
+  expect(close).not.toBeNull();
+  fireEvent.click(close!);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+it("does not apply a late submission receipt after switching body identity", async () => {
+  let release!: (value: Response) => void;
+  vi.stubGlobal("crypto", { randomUUID: () => "late-operation" });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, options?: RequestInit) => {
+      const path = String(input);
+      if (path.endsWith("/revisions"))
+        return json({ items: [{ id: "v1", number: 1 }], next_cursor: null });
+      if (options?.method === "POST")
+        return new Promise<Response>((resolve) => {
+          release = resolve;
+        });
+      const base = path.includes("base=v1") ? "v1" : "machine";
+      return json({
+        run_id: "run-1",
+        base,
+        label: base === "v1" ? "已保存版本 v1" : "机器原稿",
+        items: [],
+      });
+    }),
+  );
+  render(<Followups {...props} />);
+  await screen.findByRole("option", { name: "已保存版本 v1" });
+  await screen.findByText("当前正文还没有追问。");
+  fireEvent.change(screen.getByLabelText("输入问题"), {
+    target: { value: "E1 的分数" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "发送问题" }));
+  fireEvent.change(screen.getByLabelText("正文依据"), {
+    target: { value: "v1" },
+  });
+  await screen.findByText(/当前依据：已保存版本 v1/);
+  fireEvent.change(screen.getByLabelText("输入问题"), {
+    target: { value: "新版本独立输入" },
+  });
+  release(json({ id: "old", created: true }));
+  await waitFor(() =>
+    expect(
+      (screen.getByLabelText("输入问题") as HTMLTextAreaElement).value,
+    ).toBe("新版本独立输入"),
+  );
+  expect((screen.getByLabelText("正文依据") as HTMLSelectElement).value).toBe(
+    "v1",
+  );
 });

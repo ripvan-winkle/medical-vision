@@ -688,17 +688,6 @@ function RunResultForId({
                     </button>
                   ))}
                 </div>
-                {tab === "followups" && (
-                  <div role="tabpanel" aria-label="追问">
-                    <Followups
-                      key={`${run.id}:${memory?.owner ?? "anonymous"}`}
-                      runId={run.id}
-                      ready={!!reviewOriginals}
-                      onEvidence={setSelectedEvidence}
-                      onIdentityFailure={onIdentityFailure}
-                    />
-                  </div>
-                )}
                 <div
                   hidden={tab !== "explanation"}
                   role="tabpanel"
@@ -877,6 +866,20 @@ function RunResultForId({
                       />
                     </div>
                   )}
+                </div>
+                <div
+                  role={tab === "followups" ? "tabpanel" : undefined}
+                  aria-label={tab === "followups" ? "追问" : "常驻追问"}
+                >
+                  <Followups
+                    key={`${run.id}:${memory?.owner ?? "anonymous"}`}
+                    runId={run.id}
+                    ready={!!reviewOriginals}
+                    onEvidence={setSelectedEvidence}
+                    onIdentityFailure={onIdentityFailure}
+                    conversationOpen={tab === "followups"}
+                    onSent={() => setTab("followups")}
+                  />
                 </div>
               </div>
             )}

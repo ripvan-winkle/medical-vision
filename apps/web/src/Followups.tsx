@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Drawer } from "antd";
 import { useDraftMemory } from "./DraftMemory";
 import { request } from "./identity";
 import { Alert, Button, SurfaceCard } from "./ui-contract/components";
@@ -36,11 +37,15 @@ export function Followups({
   ready,
   onEvidence,
   onIdentityFailure,
+  conversationOpen = true,
+  onSent,
 }: {
   runId: string;
   ready: boolean;
   onEvidence: (r: string) => void;
   onIdentityFailure: (r: "401" | "503") => void;
+  conversationOpen?: boolean;
+  onSent?: () => void;
 }) {
   const memory = useDraftMemory(),
     active = memory ? memory.active && !!memory.owner : true,
@@ -58,6 +63,29 @@ export function Followups({
     [reload, setReload] = useState(0),
     [busy, setBusy] = useState<string | null>(null),
     [notice, setNotice] = useState("");
+  const [source, setSource] = useState<{
+    scope: string;
+    turn: string;
+    reference: string;
+    status: "loading" | "failed" | "ready";
+    snapshot?: {
+      reference: string;
+      corpus_version: string;
+      catalog_sha256: string;
+      entry: {
+        excerpt: { text: string };
+        source: {
+          title: string;
+          organization: string;
+          version: string;
+          location: string;
+          url: string;
+        };
+        license: { name: string; url: string };
+      };
+    };
+  } | null>(null);
+  const sourceRequest = useRef<AbortController | null>(null);
   const [state, setState] = useState<{
       scope: string;
       status: "loading" | "failed" | "ready";
@@ -76,6 +104,7 @@ export function Followups({
     () => () => {
       action.current?.abort();
       action.current = null;
+      sourceRequest.current?.abort();
     },
     [scope, active],
   );
@@ -209,7 +238,43 @@ export function Followups({
       setNotice("浏览器无法保存操作标识，暂不能安全提交，请检查浏览器存储。");
       return;
     }
+    onSent?.();
     void perform(root, { base, question: q }, marker.key);
+  }
+  async function openSource(turn: string, reference: string) {
+    sourceRequest.current?.abort();
+    const c = new AbortController();
+    sourceRequest.current = c;
+    setSource({ scope, turn, reference, status: "loading" });
+    try {
+      const value = await request<{
+        snapshot: NonNullable<typeof source>["snapshot"];
+      }>(
+        `${root}/${turn}/knowledge/${reference}?base=${encodeURIComponent(base)}`,
+        { signal: c.signal },
+      );
+      if (c.signal.aborted) return;
+      if (
+        !value.snapshot ||
+        value.snapshot.reference !== reference ||
+        !value.snapshot.entry?.excerpt?.text ||
+        !value.snapshot.entry?.source?.title ||
+        !/^https:\/\//.test(value.snapshot.entry.source.url) ||
+        !/^https:\/\//.test(value.snapshot.entry.license?.url)
+      )
+        throw Error("invalid snapshot");
+      setSource({
+        scope,
+        turn,
+        reference,
+        status: "ready",
+        snapshot: value.snapshot,
+      });
+    } catch (e) {
+      if (c.signal.aborted) return;
+      if (e instanceof Error && e.message === "401") onIdentityFailure("401");
+      else setSource({ scope, turn, reference, status: "failed" });
+    }
   }
   async function remove(id: string) {
     if (action.current) return;
@@ -291,57 +356,72 @@ export function Followups({
           <p>
             当前依据：{current.value?.label}；模型分数未经校准，不是概率或诊断。
           </p>
-          {items.length === 0 && <p>当前正文还没有追问。</p>}
-          {items.map((turn) => (
-            <div key={turn.id}>
-              <p>
-                <strong>问题：</strong>
-                {turn.question}
-              </p>
-              {turn.status === "pending" && (
-                <p role="status">正在处理，问题已保存…</p>
-              )}
-              {turn.status === "failed" && (
-                <>
-                  <p role="alert">处理失败，问题已保留。</p>
-                  <Button
-                    disabled={busy === scope || pending}
-                    onClick={() =>
-                      void perform(
-                        `${root}/${turn.id}/retry`,
-                        { base },
-                        crypto.randomUUID(),
-                      )
-                    }
-                  >
-                    重试此问题
-                  </Button>
-                  <Button
-                    disabled={busy === scope}
-                    onClick={() => void remove(turn.id)}
-                  >
-                    删除失败问题
-                  </Button>
-                </>
-              )}
-              {turn.status === "succeeded" && turn.answer && (
-                <>
-                  <p>{turn.answer.text}</p>
-                  {turn.answer.references
-                    .filter((x) => /^E[1-5]$/.test(x))
-                    .map((x) => (
-                      <Button key={x} onClick={() => onEvidence(x)}>
-                        查看 {x} 依据
-                      </Button>
-                    ))}
-                </>
-              )}
-            </div>
-          ))}
+          {conversationOpen && items.length === 0 && (
+            <p>当前正文还没有追问。</p>
+          )}
+          {conversationOpen &&
+            items.map((turn) => (
+              <div key={turn.id}>
+                <p>
+                  <strong>问题：</strong>
+                  {turn.question}
+                </p>
+                {turn.status === "pending" && (
+                  <p role="status">正在处理，问题已保存…</p>
+                )}
+                {turn.status === "failed" && (
+                  <>
+                    <p role="alert">处理失败，问题已保留。</p>
+                    <Button
+                      disabled={busy === scope || pending}
+                      onClick={() =>
+                        void perform(
+                          `${root}/${turn.id}/retry`,
+                          { base },
+                          crypto.randomUUID(),
+                        )
+                      }
+                    >
+                      重试此问题
+                    </Button>
+                    <Button
+                      disabled={busy === scope}
+                      onClick={() => void remove(turn.id)}
+                    >
+                      删除失败问题
+                    </Button>
+                  </>
+                )}
+                {turn.status === "succeeded" && turn.answer && (
+                  <>
+                    <p>{turn.answer.text}</p>
+                    {turn.answer.references
+                      .filter((x) => /^E[1-5]$/.test(x))
+                      .map((x) => (
+                        <Button key={x} onClick={() => onEvidence(x)}>
+                          查看 {x} 依据
+                        </Button>
+                      ))}
+                    {turn.answer.references
+                      .filter((x) => /^K[1-5]$/.test(x))
+                      .map((x) => (
+                        <Button
+                          key={x}
+                          onClick={() => void openSource(turn.id, x)}
+                        >
+                          查看 {x} 原文
+                        </Button>
+                      ))}
+                  </>
+                )}
+              </div>
+            ))}
           <p>建议问题（选择后可修改）：</p>
           <div className="followups-suggestions">
             {[
               "E1 的来源是什么？",
+              "肺不张是什么意思？",
+              "E1 的分数及肺不张的概念是什么？",
               "这个分数意味着什么？",
               "能判断侧别吗？",
             ].map((x) => (
@@ -370,6 +450,67 @@ export function Followups({
           <Button onClick={() => setReload((x) => x + 1)}>重新读取会话</Button>
         </>
       )}
+      <Drawer
+        title="本次回答的知识原文"
+        rootClassName="followups-source-drawer"
+        motion={{ motionAppear: false, motionEnter: false, motionLeave: false }}
+        open={active && source?.scope === scope}
+        onClose={() => {
+          sourceRequest.current?.abort();
+          setSource(null);
+        }}
+        size="min(480px, 100vw)"
+      >
+        {source?.scope === scope && source.status === "loading" && (
+          <p role="status">正在读取原文快照…</p>
+        )}
+        {source?.scope === scope && source.status === "failed" && (
+          <>
+            <p role="alert">原文快照读取失败。</p>
+            <Button
+              onClick={() => void openSource(source.turn, source.reference)}
+            >
+              重查原文
+            </Button>
+          </>
+        )}
+        {source?.scope === scope &&
+          source.status === "ready" &&
+          source.snapshot && (
+            <>
+              <p>
+                {source.snapshot.reference} · {source.snapshot.corpus_version}
+              </p>
+              <blockquote>{source.snapshot.entry.excerpt.text}</blockquote>
+              <p>
+                {source.snapshot.entry.source.title} ·{" "}
+                {source.snapshot.entry.source.organization}
+              </p>
+              <p>
+                {source.snapshot.entry.source.version} ·{" "}
+                {source.snapshot.entry.source.location}
+              </p>
+              <p>资料摘要：{source.snapshot.catalog_sha256}</p>
+              <p>
+                <a
+                  href={source.snapshot.entry.source.url}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  原始出处
+                </a>{" "}
+                ·{" "}
+                <a
+                  href={source.snapshot.entry.license.url}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {source.snapshot.entry.license.name}
+                </a>
+              </p>
+            </>
+          )}
+      </Drawer>
     </SurfaceCard>
   );
 }

@@ -1,0 +1,320 @@
+{
+  "scope": "local synthetic knowledge follow-up acceptance",
+  "baseline": "d7229c6c2048874ea56184769fc6e73cb6eadb62",
+  "external_model_calls": 0,
+  "real_cv_calls": 0,
+  "evidence": {
+    "basis-late.json": {
+      "sha256": "587541f4ae1bc466ea208bc150427931e958992f847ef78ebd145b7bf783ec61",
+      "checks": {
+        "viewport": 390,
+        "stable": {
+          "aborted": true,
+          "oldAbsent": true,
+          "newVisible": true,
+          "inputKept": true,
+          "canSend": true
+        },
+        "returnVersionsRecovered": true,
+        "sourceClosedAfterLateResponse": {
+          "aborted": true,
+          "closed": true
+        }
+      }
+    },
+    "content.json": {
+      "sha256": "730ddd50d985d3f57a22207dc6183e98899206b627e68ff8393cecbfaa2d9f54",
+      "checks": [
+        {
+          "kind": "knowledge",
+          "focus": "E1",
+          "reference": "K1",
+          "exactSnapshot": true,
+          "sourceLinks": true
+        },
+        {
+          "kind": "knowledge",
+          "focus": "E2",
+          "reference": "K2",
+          "exactSnapshot": true,
+          "sourceLinks": true
+        },
+        {
+          "kind": "knowledge",
+          "focus": "E3",
+          "reference": "K3",
+          "exactSnapshot": true,
+          "sourceLinks": true
+        },
+        {
+          "kind": "knowledge",
+          "focus": "E4",
+          "reference": "K4",
+          "exactSnapshot": true,
+          "sourceLinks": true
+        },
+        {
+          "kind": "knowledge",
+          "focus": "E5",
+          "reference": "K5",
+          "exactSnapshot": true,
+          "sourceLinks": true
+        },
+        {
+          "kind": "evidence",
+          "focus": "E1",
+          "missing": false
+        },
+        {
+          "kind": "evidence",
+          "focus": "E2",
+          "missing": false
+        },
+        {
+          "kind": "evidence",
+          "focus": "E3",
+          "missing": true
+        },
+        {
+          "kind": "evidence",
+          "focus": "E4",
+          "missing": false
+        },
+        {
+          "kind": "evidence",
+          "focus": "E5",
+          "missing": false
+        },
+        {
+          "kind": "mixed",
+          "references": [
+            "E1",
+            "K1"
+          ],
+          "missing": false
+        },
+        {
+          "kind": "mixed",
+          "references": [
+            "E3",
+            "K3"
+          ],
+          "missing": true
+        },
+        {
+          "kind": "unsupported",
+          "hasBoundary": true,
+          "noInventedKnowledge": true
+        },
+        {
+          "kind": "unsupported",
+          "hasBoundary": true,
+          "noInventedKnowledge": true
+        },
+        {
+          "kind": "unsupported",
+          "hasBoundary": true,
+          "noInventedKnowledge": true
+        },
+        {
+          "kind": "unsupported",
+          "hasBoundary": true,
+          "noInventedKnowledge": true
+        }
+      ]
+    },
+    "entries.json": {
+      "sha256": "2dc58f553a481e5ca2f59788570a1a4eaf0d0558c4b78cc6db2468a91c2d4255",
+      "checks": {
+        "entries": [
+          {
+            "entry": "解释",
+            "oneTurn": true,
+            "references": [
+              "E1",
+              "K1"
+            ],
+            "savedBasis": true,
+            "draftExcluded": true
+          },
+          {
+            "entry": "待核对",
+            "oneTurn": true,
+            "references": [
+              "E1",
+              "K1"
+            ],
+            "savedBasis": true,
+            "draftExcluded": true
+          },
+          {
+            "entry": "人工复核",
+            "oneTurn": true,
+            "references": [
+              "E1",
+              "K1"
+            ],
+            "savedBasis": true,
+            "draftExcluded": true
+          }
+        ],
+        "inputRetainedAcrossTabs": true,
+        "reloadBasis": true,
+        "isolatedOtherBases": true,
+        "snapshotUnchanged": true,
+        "reportSha256": "65eb2072d0e03c0d3f1f9f1ec041a720ab81c8657a2f220bdd7403245a259441",
+        "actualDownload": {
+          "version": true,
+          "check": true,
+          "note": true,
+          "scores": true
+        }
+      }
+    },
+    "late-responses.json": {
+      "sha256": "d9c9f5cbfe449ceef29f30e6a70c94ce4894cdd0928f316daa0997c9171331d9",
+      "checks": [
+        {
+          "method": "GET",
+          "viewport": 1437,
+          "gateBefore": {
+            "http": 200,
+            "held": true,
+            "signalLive": true,
+            "payloadMatches": true,
+            "busy": false
+          },
+          "cancellation": {
+            "aborted": true,
+            "stillHeld": true
+          },
+          "stable": {
+            "oldAbsent": true,
+            "newPresent": true,
+            "draftPreserved": true,
+            "sendEnabled": true,
+            "noError": true
+          },
+          "returnReconciled": true,
+          "crossRunAbsent": true
+        },
+        {
+          "method": "POST",
+          "viewport": 390,
+          "gateBefore": {
+            "http": 202,
+            "held": true,
+            "signalLive": true,
+            "payloadMatches": true,
+            "busy": true
+          },
+          "cancellation": {
+            "aborted": true,
+            "stillHeld": true
+          },
+          "stable": {
+            "oldAbsent": true,
+            "newPresent": true,
+            "draftPreserved": true,
+            "sendEnabled": true,
+            "noError": true
+          },
+          "returnReconciled": true,
+          "crossRunAbsent": true
+        }
+      ]
+    },
+    "permissions.json": {
+      "sha256": "37a9b4a0912902f6f282699673e361eb23a28caf6b89644f497dbf6949dbdd83",
+      "checks": {
+        "frozenV11AnswerReadable": true,
+        "foreignStatus": {
+          "read": 404,
+          "saved": 404,
+          "send": 404,
+          "retry": 404,
+          "remove": 404,
+          "source": 404
+        },
+        "ownScope": {
+          "status": 200,
+          "items": 0
+        },
+        "otherAccountInputEmpty": true
+      }
+    },
+    "recovery.json": {
+      "sha256": "86c107d4879bbde6cab9f6863c5b1452a138e2e7ecdc1791009cbbf702b9af55",
+      "checks": {
+        "knowledgeFailures": [
+          {
+            "mode": "no_match",
+            "evidencePreserved": true,
+            "noIncorrectK": true,
+            "oldSnapshotStable": true
+          },
+          {
+            "mode": "read_failed",
+            "evidencePreserved": true,
+            "noIncorrectK": true,
+            "oldSnapshotStable": true
+          },
+          {
+            "mode": "content_missing",
+            "evidencePreserved": true,
+            "noIncorrectK": true,
+            "oldSnapshotStable": true
+          }
+        ],
+        "mobileEntries": [
+          {
+            "entry": "解释",
+            "bounds": {
+              "width": 390,
+              "input": 274,
+              "left": 58,
+              "right": 332,
+              "scroll": 390
+            },
+            "refs": [
+              "E3",
+              "K3"
+            ]
+          },
+          {
+            "entry": "待核对",
+            "bounds": {
+              "width": 390,
+              "input": 274,
+              "left": 58,
+              "right": 332,
+              "scroll": 390
+            },
+            "refs": [
+              "E3",
+              "K3"
+            ]
+          },
+          {
+            "entry": "人工复核",
+            "bounds": {
+              "width": 390,
+              "input": 274,
+              "left": 58,
+              "right": 332,
+              "scroll": 390
+            },
+            "refs": [
+              "E3",
+              "K3"
+            ]
+          }
+        ],
+        "snapshotReadRecovered": true,
+        "waitVisible": true,
+        "explicitRetryOnce": true,
+        "deletedAfterReload": true
+      }
+    }
+  }
+}

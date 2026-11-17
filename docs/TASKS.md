@@ -1,5 +1,9 @@
 # Medical Vision 当前任务
 
+### v0.12 执行方案（2026-11-18）
+
+- 从 v0.11 `d7229c6` 实现 v0.12 四组功能，12 组通过 Lead 独立验收。三处入口、知识／混合问答、精确原文快照、双视口与迟到响应均实测。前端 225 项、后端常规 144 项、专用 PostgreSQL 15 项通过。问题和上下文留在本地，无新增模型或真实 CV 请求，代码与验收收录于 v0.12 交付。 [最终验收](acceptance/v0.12/LEAD-REPORT.md) · [本地复现](versions/v0.12/local-acceptance.md)
+
 ### v0.11 开发候选（2026-11-18）
 
 - 以已推送的 v0.10 `84bd1e5` 为基线，Dev 在独立候选实现 V11-01～04，Lead 助手已独立核对 12 格。Ego 补验了桌面读取和 390px 提交的跨 Run 迟到响应，两个 Run 的记录和操作均正确。前端 221 项、后端常规 142 项及专用 PostgreSQL 6 项通过。自由问题留在本地，代码与验收收录于 v0.11 交付。 [版本计划](versions/v0.11-plan.md) · [开发执行单](versions/v0.11/development-handoff.md) · [最终验收](acceptance/v0.11/LEAD-REPORT.md)

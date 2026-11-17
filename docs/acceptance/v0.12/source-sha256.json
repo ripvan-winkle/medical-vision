@@ -1,0 +1,19 @@
+{
+  "baseline": "d7229c6c2048874ea56184769fc6e73cb6eadb62",
+  "files": {
+    "apps/api/src/medical_vision_api/followups.py": "677086d51dae705757ed6302485cd14f2f7ab9a2695f8c7b06a2d8d2fda80920",
+    "apps/web/src/Followups.test.tsx": "11190b07db647bf9a8a8eb03a8cc5ab0d2f616f7c41033ddf97ab8fb64e2509c",
+    "apps/web/src/Followups.tsx": "b751599c1cc43206ea7dcafe1e914938da9b705eddd9a02582ce94a2da888584",
+    "apps/web/src/Report.test.tsx": "388e1072c1c94b097029fcb3c2ad52ff7a54b087c3e4db0df35df7c2ebf79dc6",
+    "apps/web/src/Research.tsx": "545636c255ce067495733b76c6ec54dda435c9d27682ab8a27958a52ba861178",
+    "apps/web/src/followups.css": "5dabad768753e9d918e2f5f6fecc6c6d7d99ee5f7b23a22e68bd85a2c6b0cbef",
+    "apps/api/src/medical_vision_api/followup_knowledge.py": "28d39f2662ed9022970df4050e37b53ad8e1e0bd86746a9a81b7679a3531cf17",
+    "apps/api/tests/test_followups_v12.py": "7fc248724a671ad0dc98ade1e5e9e24053b9b745fe90df7f20fdc9d74274d025",
+    "apps/web/vite.v12-station.config.ts": "287e8d3ff3155a31d946e72aa2380deab0450322e4432aaac26f26666224943b",
+    "scripts/acceptance/v12/prepare_station.sh": "070026d72b1c767c0da042df1827b64c7fad299eb4e53fcab2860f24016ae845",
+    "scripts/acceptance/v12/run_offline.sh": "4a5af0419acb69498726cdf5b5410396630bdc162944df22a8dc0822ddbdd3f8",
+    "scripts/acceptance/v12/seed_station.py": "787a304eb3bd7413247d8ec4d5e72f2ed745511e26867c551079c5f7b6632faa",
+    "scripts/acceptance/v12/serve_station.py": "7247ba27cfaeebf973fee06de0e8e1465bb10d7b1177b72521f5728c47605692",
+    "scripts/acceptance/v12/start_station.sh": "62edd3618fa59876bd4f1cac40eaadce070db3b1e80a4742f81331a6f8025383"
+  }
+}

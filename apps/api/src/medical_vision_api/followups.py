@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
-from .followup_rules import answer_question
+from .followup_knowledge import answer_question
 from .identity import COOKIE, current, require_origin
 from .identity import digest as session_digest
 from .review_drafts import owned_base, owned_record
@@ -122,14 +122,32 @@ def generate(
 ):
     try:
         value = executor(question, snapshot["evidence"], previous, snapshot["model"])
-        if not isinstance(value, dict) or set(value) != {"text", "references", "focus"}:
+        if not isinstance(value, dict) or set(value) not in (
+            {"text", "references", "focus"},
+            {"text", "references", "focus", "knowledge_refs"},
+        ):
             raise ValueError("invalid local result")
-        allowed = {item["reference"] for item in snapshot["evidence"]}
+        evidence_refs = {item["reference"] for item in snapshot["evidence"]}
+        allowed = set(evidence_refs)
+        knowledge_refs = value.get("knowledge_refs", [])
+        if not isinstance(knowledge_refs, list) or any(
+            not isinstance(x, dict)
+            or x.get("reference") not in {f"K{i}" for i in range(1, 6)}
+            or not isinstance(x.get("entry"), dict)
+            or x["entry"].get("knowledge_id") != x["reference"]
+            or not isinstance(x.get("catalog_sha256"), str)
+            or not isinstance(x.get("corpus_version"), str)
+            for x in knowledge_refs
+        ):
+            raise ValueError("invalid knowledge snapshot")
+        allowed |= {x["reference"] for x in knowledge_refs}
         if (
             not isinstance(value["text"], str)
             or not isinstance(value["references"], list)
             or not set(value["references"]).issubset(allowed)
-            or value["focus"] not in (None, *allowed)
+            or {x for x in value["references"] if x.startswith("K")}
+            != {x["reference"] for x in knowledge_refs}
+            or value["focus"] not in (None, *evidence_refs)
         ):
             raise ValueError("invalid local references")
         with engine.begin() as conn:
@@ -176,6 +194,51 @@ def generate(
                 )
         except SQLAlchemyError:
             pass  # Stale pending is later resolved as interrupted.
+
+
+@router.get("/research-runs/{run_id}/followups/{turn_id}/knowledge/{reference}")
+def read_knowledge_snapshot(
+    run_id: uuid.UUID,
+    turn_id: uuid.UUID,
+    reference: str,
+    request: Request,
+    base: str = "machine",
+):
+    user = current(request)
+    if reference not in {f"K{i}" for i in range(1, 6)}:
+        raise HTTPException(404, "引用不存在")
+    try:
+        with request.app.state.engine.connect() as conn:
+            scope = context(conn, run_id, user["id"], base)
+            answer = conn.execute(
+                text(
+                    "SELECT answer FROM vision_followup_turns WHERE id=:id AND owner_id=:owner AND run_id=:run AND body_key=:key AND status='succeeded' AND NOT deleted AND superseded_by IS NULL"
+                ),
+                {
+                    "id": turn_id,
+                    "owner": user["id"],
+                    "run": run_id,
+                    "key": scope["key"],
+                },
+            ).scalar_one_or_none()
+        if not isinstance(answer, dict):
+            raise HTTPException(404, "引用不存在或无权访问")
+        found = [
+            x
+            for x in answer.get("knowledge_refs", [])
+            if isinstance(x, dict) and x.get("reference") == reference
+        ]
+        if len(found) != 1:
+            raise HTTPException(404, "引用不存在或无权访问")
+        reader = getattr(
+            request.app.state, "followup_snapshot_reader", lambda value: value
+        )
+        try:
+            return {"snapshot": reader(found[0])}
+        except (OSError, ValueError):
+            raise HTTPException(503, "引用原文读取失败") from None
+    except SQLAlchemyError as exc:
+        raise HTTPException(503, "引用服务暂不可用") from exc
 
 
 @router.get("/research-runs/{run_id}/followups")
@@ -271,7 +334,7 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None):
         raise HTTPException(409, "请等待当前问题完成")
     previous = conn.execute(
         text(
-                "SELECT focus FROM vision_followup_turns WHERE owner_id=:owner AND run_id=:run AND body_key=:key AND status='succeeded' ORDER BY created_at DESC,id DESC LIMIT 1"
+            "SELECT focus FROM vision_followup_turns WHERE owner_id=:owner AND run_id=:run AND body_key=:key AND status='succeeded' ORDER BY created_at DESC,id DESC LIMIT 1"
         ),
         {"owner": user["id"], "run": run_id, "key": scope["key"]},
     ).scalar_one_or_none()

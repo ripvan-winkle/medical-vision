@@ -13,6 +13,8 @@
 - [v0.11 开发执行单](versions/v0.11/development-handoff.md)
 - [v0.11 最终验收](acceptance/v0.11/LEAD-REPORT.md)
 - [v0.11 复盘与交接](versions/v0.11-retrospective.md)
+- [v0.12 最终验收](acceptance/v0.12/LEAD-REPORT.md)
+- [v0.12 复盘与本地复现](versions/v0.12-retrospective.md)
 - [v0.2 交付复盘](versions/v0.2-retrospective.md)
 - [v0.3 单图研究闭环](versions/v0.3-plan.md)
 - [v0.3 交付复盘](versions/v0.3-retrospective.md)
