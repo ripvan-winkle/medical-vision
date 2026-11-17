@@ -426,3 +426,61 @@ it("opens sample provenance and read-only preview without staging or starting a 
   expect(image.getAttribute("src")).toContain("attempt=1");
   expect(fetchMock.mock.calls).toHaveLength(1);
 });
+
+it.each([
+  ["candidate", "计划使用 v0.15-five-label-cnn-v2", true],
+  ["missing", "模型配置缺失，无法确认计划版本", false],
+  ["invalid", "模型配置无效，无法确认计划版本", false],
+  ["legacy", "配置信息不足，无法确认计划版本", false],
+])(
+  "shows %s configuration before confirmation without running a model",
+  async (status, message, hasCandidate) => {
+    const fetchMock = vi.fn((path: string) => {
+      if (!path.startsWith("/api/image-inputs/"))
+        throw new Error("Unexpected request");
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            source_label: "合成输入",
+            source_kind: "upload",
+            view_evidence: "未知",
+            width: 2,
+            height: 2,
+            research_settings:
+              status === "legacy"
+                ? { cv_configured: true }
+                : {
+                    cv_configured: status === "candidate",
+                    cv_status: status,
+                    cv_model_version:
+                      status === "candidate" ? "v0.15-five-label-cnn-v2" : null,
+                    cv_preprocessing_version:
+                      status === "candidate"
+                        ? "grayscale-bilinear-224-div255-v1"
+                        : null,
+                  },
+          }),
+        ),
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(
+      <MemoryRouter initialEntries={["/confirm/a"]}>
+        <Routes>
+          <Route
+            path="/confirm/:id"
+            element={<Confirm onIdentityFailure={() => {}} />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText(new RegExp(message))).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "确认并创建待分析记录" }),
+    ).toBeTruthy();
+    expect(!!screen.queryByText(/权重尚未验证/)).toBe(hasCandidate);
+    expect(
+      fetchMock.mock.calls.every(([path]) => !String(path).includes("/runs")),
+    ).toBe(true);
+  },
+);

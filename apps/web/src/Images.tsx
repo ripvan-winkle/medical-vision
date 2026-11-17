@@ -45,6 +45,9 @@ type Details = {
   updated_at?: string;
   research_settings?: {
     cv_configured: boolean;
+    cv_status?: "missing" | "invalid" | "candidate";
+    cv_model_version?: string | null;
+    cv_preprocessing_version?: string | null;
     explanation_source: string | null;
     explanation_provider: string | null;
     explanation_model: string | null;
@@ -580,10 +583,16 @@ function ConfirmForId({
               <div>支持范围：单张 PNG / JPEG 正位胸片；视位需人工确认。</div>
               <div>
                 本地研究模型：
-                {details.research_settings?.cv_configured
-                  ? "已提供模型配置，具体版本以实际运行记录为准"
-                  : "未提供完整模型配置，具体版本以实际运行记录为准"}
-                （本步不运行）
+                {details.research_settings?.cv_status === "candidate" &&
+                details.research_settings.cv_model_version &&
+                details.research_settings.cv_preprocessing_version
+                  ? `计划使用 ${details.research_settings.cv_model_version}；预处理 ${details.research_settings.cv_preprocessing_version}。配置可识别，权重尚未验证，实际运行结果以运行记录为准。`
+                  : details.research_settings?.cv_status === "invalid"
+                    ? "模型配置无效，无法确认计划版本。"
+                    : details.research_settings?.cv_status === "missing"
+                      ? "模型配置缺失，无法确认计划版本。"
+                      : "配置信息不足，无法确认计划版本。"}
+                本步不运行。
               </div>
               <div>本步仅在本地保存，不向外部服务发送图片。</div>
               <details>

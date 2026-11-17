@@ -128,5 +128,5 @@ def test_input_configuration_summary_does_not_expose_credentials(monkeypatch):
     with TestClient(app) as client:
         result = client.get("/api/image-inputs/00000000-0000-0000-0000-000000000001")
     assert result.status_code == 200
-    assert result.json()["research_settings"] == {"cv_configured": False, "explanation_source": "external", "explanation_provider": "aliyun-bailian-beijing", "explanation_model": "test-model"}
+    assert result.json()["research_settings"] == {"cv_configured": False, "cv_status": "missing", "cv_model_version": None, "cv_preprocessing_version": None, "explanation_source": "external", "explanation_provider": "aliyun-bailian-beijing", "explanation_model": "test-model"}
     assert "SECRET" not in result.text and "private.invalid" not in result.text

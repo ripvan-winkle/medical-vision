@@ -18,6 +18,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from .cursors import decode_cursor, encode_cursor
+from .cv_contract import configuration_summary
 from .identity import COOKIE, current, require_origin
 from .images import MAX_BYTES, ImageInputError, normalize_image
 from .sample_provenance import processing_for_sample
@@ -309,11 +310,9 @@ def input_details(input_id: uuid.UUID, request: Request) -> dict:
             "saved_sha256",
         )
     }
-    cv_paths = [os.environ.get(key, "") for key in ("VISION_V03_CV_PYTHON", "VISION_V03_CV_MANIFEST", "VISION_V03_CV_WEIGHTS")]
-    cv_configured = all(value and Path(value).is_absolute() and Path(value).is_file() for value in cv_paths)
     service = getattr(request.app.state, "explanation_service", None)
     result["research_settings"] = {
-        "cv_configured": bool(cv_configured),
+        **configuration_summary(),
         "explanation_source": getattr(service, "source", None),
         "explanation_provider": "aliyun-bailian-beijing" if getattr(service, "source", None) == "external" else None,
         "explanation_model": getattr(getattr(service, "config", None), "model", None) if service else None,

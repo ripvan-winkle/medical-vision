@@ -7,6 +7,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+from .cv_contract import MODEL_VERSION, PREPROCESSING_VERSION
 from .image_routes import private_file
 from .run_contract import evidence_items
 
@@ -56,8 +57,8 @@ def run_cv(row: dict[str, Any]) -> dict[str, Any]:
         )
         output = json.loads(result.stdout)
         if (
-            output.get("model") != "v0.15-five-label-cnn-v2"
-            or output.get("preprocessing") != "grayscale-bilinear-224-div255-v1"
+            output.get("model") != MODEL_VERSION
+            or output.get("preprocessing") != PREPROCESSING_VERSION
         ):
             raise ValueError("unexpected worker metadata")
         evidence_items(output["scores"])
