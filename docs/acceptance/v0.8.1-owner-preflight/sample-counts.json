@@ -1,0 +1,12 @@
+{
+  "before": {
+    "inputs": 3,
+    "records": 3,
+    "runs": 3
+  },
+  "after": {
+    "inputs": 3,
+    "records": 3,
+    "runs": 3
+  }
+}

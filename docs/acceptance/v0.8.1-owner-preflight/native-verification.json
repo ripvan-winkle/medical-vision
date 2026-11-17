@@ -1,0 +1,45 @@
+{
+  "pages": [
+    {
+      "page": 1,
+      "bodyNonWhitespaceCharacters": 929
+    },
+    {
+      "page": 2,
+      "bodyNonWhitespaceCharacters": 1005
+    },
+    {
+      "page": 3,
+      "bodyNonWhitespaceCharacters": 1001
+    },
+    {
+      "page": 4,
+      "bodyNonWhitespaceCharacters": 1003
+    },
+    {
+      "page": 5,
+      "bodyNonWhitespaceCharacters": 1003
+    },
+    {
+      "page": 6,
+      "bodyNonWhitespaceCharacters": 508
+    }
+  ],
+  "binding": {
+    "recordId": "56820bdf-9fb7-4622-8d89-722497544f69",
+    "runId": "28b70f11-5a59-4661-a824-f6d9ee1bde7b",
+    "revisionId": "4070af35-5c36-42b4-9257-16dac40aa95c",
+    "contentDigest": "44e7c4cd27edbe67288a3c063f84cc1e5873ac240069f509a83a523cd0cab1ef",
+    "sourceDigest": "6eda8902854181240b387003baa70829c07c9b7c121ec738bf72fa6d2736edac",
+    "attemptId": "c9fdb0c7-72c1-4409-a4a5-0b62613dbff9"
+  },
+  "embeddedImageDimensions": [
+    360,
+    225
+  ],
+  "allFiveRowsIncludingHumanText": true,
+  "noteCheckAndLimitations": true,
+  "pendingCheckExcluded": true,
+  "pdfCreator": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36",
+  "pdfProducer": "Skia/PDF m156"
+}

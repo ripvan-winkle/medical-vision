@@ -1,0 +1,104 @@
+{
+  "login": [
+    {
+      "width": 1440,
+      "delayedRequests": 1,
+      "incorrectAndUnavailableErrors": true,
+      "successfulRetry": true
+    },
+    {
+      "width": 390,
+      "delayedRequests": 1,
+      "incorrectAndUnavailableErrors": true,
+      "successfulRetry": true
+    }
+  ],
+  "account": [
+    {
+      "role": "viewer",
+      "width": 1440,
+      "managementVisible": false,
+      "logoutVisible": true
+    },
+    {
+      "role": "viewer",
+      "width": 390,
+      "managementVisible": false,
+      "logoutVisible": true
+    },
+    {
+      "role": "admin",
+      "width": 1440,
+      "managementVisible": true,
+      "logoutVisible": true
+    },
+    {
+      "role": "admin",
+      "width": 390,
+      "managementVisible": true,
+      "logoutVisible": true
+    }
+  ],
+  "samples": [
+    {
+      "sample": 1,
+      "width": 1440,
+      "loadedOwnImage": true,
+      "returnedToCard": true
+    },
+    {
+      "sample": 2,
+      "width": 1440,
+      "loadedOwnImage": true,
+      "returnedToCard": true
+    },
+    {
+      "sample": 3,
+      "width": 1440,
+      "loadedOwnImage": true,
+      "returnedToCard": true
+    },
+    {
+      "sample": 4,
+      "width": 1440,
+      "loadedOwnImage": true,
+      "returnedToCard": true
+    },
+    {
+      "sample": 5,
+      "width": 1440,
+      "loadedOwnImage": true,
+      "returnedToCard": true
+    },
+    {
+      "sample": 1,
+      "width": 390,
+      "loadedOwnImage": true,
+      "returnedToCard": true
+    },
+    {
+      "sample": 2,
+      "width": 390,
+      "loadedOwnImage": true,
+      "returnedToCard": true
+    },
+    {
+      "sample": 3,
+      "width": 390,
+      "loadedOwnImage": true,
+      "returnedToCard": true
+    },
+    {
+      "sample": 4,
+      "width": 390,
+      "loadedOwnImage": true,
+      "returnedToCard": true
+    },
+    {
+      "sample": 5,
+      "width": 390,
+      "loadedOwnImage": true,
+      "returnedToCard": true
+    }
+  ]
+}

@@ -1,5 +1,5 @@
-59c23f791c15a418d627c519c00a0bf03cd9732e8c9d8147ca9148b259dd8625  docs/acceptance/v0.8.1-e/MATRIX.md
-36d1d27f9eaf86c81c6612646a2b9d6c6a2bd1d580e19256ae4b389abdecea43  docs/acceptance/v0.8.1-e/REPORT.md
+7d7e3b4a47624aef3a81484e6141b5d9f4fdca839bc7ea642ccc01aac479fc1a  docs/acceptance/v0.8.1-e/MATRIX.md
+78a414e11b46ec7a536f2b55e7ba1fda328acce53b688770bcc7ed0f4cfbead3  docs/acceptance/v0.8.1-e/REPORT.md
 afe73bb7fad765086e18cd44ae4354fcf2cc596e021dd726c064aef5178dc674  docs/acceptance/v0.8.1-e/invite.json
 a5c02c647021e73c8b0322614c5fba2ddbea17b0a8198290fbc082ffce897a7a  docs/acceptance/v0.8.1-e/late-ok.json
 0bf8271758056e29d25efc510954669e1507cb90cb84c18904cac4d6d9e7d28a  docs/acceptance/v0.8.1-e/permissions.json
