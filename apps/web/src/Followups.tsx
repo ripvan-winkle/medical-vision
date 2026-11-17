@@ -1,0 +1,375 @@
+import { useEffect, useRef, useState } from "react";
+import { useDraftMemory } from "./DraftMemory";
+import { request } from "./identity";
+import { Alert, Button, SurfaceCard } from "./ui-contract/components";
+import "./followups.css";
+type Turn = {
+  id: string;
+  operation_id: string;
+  question: string;
+  status: "pending" | "failed" | "succeeded";
+  answer: { text: string; references: string[] } | null;
+};
+type Response = { run_id: string; base: string; label: string; items: Turn[] };
+type Marker = { key: string; question: string };
+function readMarker(k: string): Marker | null {
+  try {
+    const m = JSON.parse(sessionStorage.getItem(k) || "null");
+    return typeof m?.key === "string" && typeof m?.question === "string"
+      ? m
+      : null;
+  } catch {
+    return null;
+  }
+}
+function writeMarker(k: string, m: Marker | null) {
+  try {
+    if (m) sessionStorage.setItem(k, JSON.stringify(m));
+    else sessionStorage.removeItem(k);
+    return true;
+  } catch {
+    return false;
+  }
+}
+export function Followups({
+  runId,
+  ready,
+  onEvidence,
+  onIdentityFailure,
+}: {
+  runId: string;
+  ready: boolean;
+  onEvidence: (r: string) => void;
+  onIdentityFailure: (r: "401" | "503") => void;
+}) {
+  const memory = useDraftMemory(),
+    active = memory ? memory.active && !!memory.owner : true,
+    owner = memory?.owner ?? "standalone",
+    epoch = memory?.epoch ?? 0;
+  const basisKey = `vision-followup-base:${owner}:${runId}`;
+  const [base, setBase] = useState(() => {
+      try {
+        return sessionStorage.getItem(basisKey) || "machine";
+      } catch {
+        return "machine";
+      }
+    }),
+    [question, setQuestion] = useState(""),
+    [reload, setReload] = useState(0),
+    [busy, setBusy] = useState<string | null>(null),
+    [notice, setNotice] = useState("");
+  const [state, setState] = useState<{
+      scope: string;
+      status: "loading" | "failed" | "ready";
+      value?: Response;
+    } | null>(null),
+    [versions, setVersions] = useState<{
+      scope: string;
+      items: { id: string; number: number }[];
+      failed: boolean;
+    } | null>(null);
+  const scope = JSON.stringify([owner, epoch, runId, base]),
+    markerKey = `vision-followup:${owner}:${runId}:${base}`,
+    root = `/api/research-runs/${runId}/followups`,
+    action = useRef<AbortController | null>(null);
+  useEffect(
+    () => () => {
+      action.current?.abort();
+      action.current = null;
+    },
+    [scope, active],
+  );
+  useEffect(() => {
+    if (!active || !ready) return;
+    const c = new AbortController();
+    void (async () => {
+      try {
+        let cursor: string | null = null,
+          items: { id: string; number: number }[] = [];
+        do {
+          const page: {
+            items: { id: string; number: number }[];
+            next_cursor: string | null;
+          } = await request(
+            `/api/research-runs/${runId}/revisions${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`,
+            { signal: c.signal },
+          );
+          if (!Array.isArray(page.items)) throw Error("invalid");
+          items = [...items, ...page.items];
+          cursor = page.next_cursor;
+        } while (cursor && !c.signal.aborted);
+        if (!c.signal.aborted)
+          setVersions({
+            scope: JSON.stringify([owner, epoch, runId]),
+            items,
+            failed: false,
+          });
+      } catch (e) {
+        if (c.signal.aborted) return;
+        if (e instanceof Error && e.message === "401") onIdentityFailure("401");
+        else
+          setVersions({
+            scope: JSON.stringify([owner, epoch, runId]),
+            items: [],
+            failed: true,
+          });
+      }
+    })();
+    return () => c.abort();
+  }, [active, ready, owner, epoch, runId, onIdentityFailure]);
+  useEffect(() => {
+    if (!active || !ready) return;
+    const c = new AbortController();
+    setState({ scope, status: "loading" });
+    void request<Response>(`${root}?base=${encodeURIComponent(base)}`, {
+      signal: c.signal,
+    })
+      .then((value) => {
+        if (c.signal.aborted) return;
+        if (
+          value.run_id !== runId ||
+          value.base !== base ||
+          !Array.isArray(value.items)
+        )
+          throw Error("invalid");
+        setState({ scope, status: "ready", value });
+        const marker = readMarker(markerKey);
+        if (marker && value.items.some((x) => x.operation_id === marker.key)) {
+          writeMarker(markerKey, null);
+          setQuestion("");
+          setNotice("");
+        } else if (marker) {
+          setQuestion(marker.question);
+          setNotice("上次操作回执未确认；可用原操作标识再次发送。");
+        }
+      })
+      .catch((e) => {
+        if (c.signal.aborted) return;
+        if (e instanceof Error && e.message === "401") onIdentityFailure("401");
+        else setState({ scope, status: "failed" });
+      });
+    return () => c.abort();
+  }, [
+    active,
+    ready,
+    scope,
+    runId,
+    base,
+    reload,
+    root,
+    markerKey,
+    onIdentityFailure,
+  ]);
+  const current = active && state?.scope === scope ? state : null,
+    items = current?.value?.items ?? [],
+    pending = items.some((x) => x.status === "pending");
+  useEffect(() => {
+    if (!pending || !active) return;
+    const t = setTimeout(() => setReload((x) => x + 1), 1000);
+    return () => clearTimeout(t);
+  }, [pending, active, reload]);
+  async function perform(path: string, body: object, key: string) {
+    if (!active || action.current) return;
+    const c = new AbortController();
+    action.current = c;
+    setBusy(scope);
+    setNotice("");
+    try {
+      await request(path, {
+        method: "POST",
+        headers: { "Idempotency-Key": key },
+        body: JSON.stringify(body),
+        signal: c.signal,
+      });
+      if (!c.signal.aborted) setReload((x) => x + 1);
+    } catch (e) {
+      if (c.signal.aborted) return;
+      if (e instanceof Error && e.message === "401") onIdentityFailure("401");
+      else {
+        setNotice("操作回执未确认，请重新读取会话。");
+        setReload((x) => x + 1);
+      }
+    } finally {
+      if (action.current === c) {
+        action.current = null;
+        setBusy(null);
+      }
+    }
+  }
+  function send() {
+    const q = question.trim();
+    if (!q || q.length > 500 || pending || busy === scope) return;
+    const saved = readMarker(markerKey);
+    if (saved && saved.question !== q) {
+      setNotice("上一操作回执未确认，请先用原问题确认。");
+      return;
+    }
+    const marker = saved ?? { key: crypto.randomUUID(), question: q };
+    if (!writeMarker(markerKey, marker)) {
+      setNotice("浏览器无法保存操作标识，暂不能安全提交，请检查浏览器存储。");
+      return;
+    }
+    void perform(root, { base, question: q }, marker.key);
+  }
+  async function remove(id: string) {
+    if (action.current) return;
+    const c = new AbortController();
+    action.current = c;
+    setBusy(scope);
+    try {
+      await request(`${root}/${id}?base=${encodeURIComponent(base)}`, {
+        method: "DELETE",
+        signal: c.signal,
+      });
+      if (!c.signal.aborted) setReload((x) => x + 1);
+    } catch (e) {
+      if (!c.signal.aborted) {
+        if (e instanceof Error && e.message === "401") onIdentityFailure("401");
+        else setNotice("删除失败，请重新读取。");
+      }
+    } finally {
+      if (action.current === c) {
+        action.current = null;
+        setBusy(null);
+      }
+    }
+  }
+  if (!ready)
+    return (
+      <SurfaceCard title="证据追问">
+        <p>原稿或证据尚未就绪，暂不能追问。</p>
+      </SurfaceCard>
+    );
+  return (
+    <SurfaceCard
+      className="followups"
+      title="证据追问"
+      description="问题仅在本项目内处理；未保存草稿不会作为依据。"
+    >
+      <label htmlFor="followup-base">正文依据</label>{" "}
+      <select
+        id="followup-base"
+        value={base}
+        onChange={(e) => {
+          setBase(e.target.value);
+          try {
+            sessionStorage.setItem(basisKey, e.target.value);
+          } catch {
+            /* storage unavailable */
+          }
+          setNotice("");
+          setQuestion("");
+        }}
+      >
+        <option value="machine">机器原稿</option>
+        {versions?.scope === JSON.stringify([owner, epoch, runId]) &&
+          versions.items.map((x) => (
+            <option key={x.id} value={x.id}>
+              已保存版本 v{x.number}
+            </option>
+          ))}
+      </select>
+      {versions?.scope === JSON.stringify([owner, epoch, runId]) &&
+        versions.failed && (
+          <p role="alert">保存版本列表暂不可用，机器原稿仍可选择。</p>
+        )}
+      {!current || current.status === "loading" ? (
+        <p role="status">正在读取会话…</p>
+      ) : null}
+      {current?.status === "failed" && (
+        <>
+          <Alert
+            type="warning"
+            showIcon
+            title="会话读取失败，已有问题不会丢失。"
+          />
+          <Button onClick={() => setReload((x) => x + 1)}>重新读取会话</Button>
+        </>
+      )}
+      {current?.status === "ready" && (
+        <>
+          <p>
+            当前依据：{current.value?.label}；模型分数未经校准，不是概率或诊断。
+          </p>
+          {items.length === 0 && <p>当前正文还没有追问。</p>}
+          {items.map((turn) => (
+            <div key={turn.id}>
+              <p>
+                <strong>问题：</strong>
+                {turn.question}
+              </p>
+              {turn.status === "pending" && (
+                <p role="status">正在处理，问题已保存…</p>
+              )}
+              {turn.status === "failed" && (
+                <>
+                  <p role="alert">处理失败，问题已保留。</p>
+                  <Button
+                    disabled={busy === scope || pending}
+                    onClick={() =>
+                      void perform(
+                        `${root}/${turn.id}/retry`,
+                        { base },
+                        crypto.randomUUID(),
+                      )
+                    }
+                  >
+                    重试此问题
+                  </Button>
+                  <Button
+                    disabled={busy === scope}
+                    onClick={() => void remove(turn.id)}
+                  >
+                    删除失败问题
+                  </Button>
+                </>
+              )}
+              {turn.status === "succeeded" && turn.answer && (
+                <>
+                  <p>{turn.answer.text}</p>
+                  {turn.answer.references
+                    .filter((x) => /^E[1-5]$/.test(x))
+                    .map((x) => (
+                      <Button key={x} onClick={() => onEvidence(x)}>
+                        查看 {x} 依据
+                      </Button>
+                    ))}
+                </>
+              )}
+            </div>
+          ))}
+          <p>建议问题（选择后可修改）：</p>
+          <div className="followups-suggestions">
+            {[
+              "E1 的来源是什么？",
+              "这个分数意味着什么？",
+              "能判断侧别吗？",
+            ].map((x) => (
+              <Button key={x} disabled={pending} onClick={() => setQuestion(x)}>
+                {x}
+              </Button>
+            ))}
+          </div>
+          <label htmlFor="followup-question">输入问题</label>
+          <textarea
+            id="followup-question"
+            value={question}
+            maxLength={500}
+            onChange={(e) => setQuestion(e.target.value)}
+            rows={3}
+          />
+          <p>{question.length}/500</p>
+          {notice && <p role="alert">{notice}</p>}
+          <Button
+            type="primary"
+            disabled={!question.trim() || pending || busy === scope}
+            onClick={send}
+          >
+            发送问题
+          </Button>
+          <Button onClick={() => setReload((x) => x + 1)}>重新读取会话</Button>
+        </>
+      )}
+    </SurfaceCard>
+  );
+}

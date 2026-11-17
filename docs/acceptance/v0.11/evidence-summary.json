@@ -1,0 +1,129 @@
+{
+  "scope": "synthetic local evidence follow-up acceptance",
+  "baseline": "84bd1e5f49ab8ed19845cf701de4725174f1907c",
+  "external_model_calls": 0,
+  "real_cv_calls": 0,
+  "evidence": {
+    "lead-browser.json": {
+      "sha256": "0a5153e5288d64bc058a9d71c4612fbc18e35e02c9c27e32cfa5480e5fc46c98",
+      "checks": {
+        "newTurns": 3,
+        "visiblePending": true,
+        "inheritFocus": "E1",
+        "savedScopesChecked": 2,
+        "versionRestoredAfterReload": true,
+        "crossImageClean": true,
+        "crossAccount": 404,
+        "desktop": {
+          "width": 1437,
+          "overflow": false
+        },
+        "mobile": {
+          "width": 390,
+          "left": 277.2890625,
+          "right": 379.2890625,
+          "overflow": false
+        }
+      }
+    },
+    "lead-failure.json": {
+      "sha256": "5d73115b10a45eef56adb1923de05c629f41e72d36dfb2ea78d73c26dc2b6b4f",
+      "checks": {
+        "mobile": {
+          "width": 390,
+          "inputWidth": 274,
+          "visible": true
+        },
+        "failurePersisted": true,
+        "retrySucceededOnce": true,
+        "deletePersistedAfterReload": true
+      }
+    },
+    "lead-report-compat.json": {
+      "sha256": "f841ed14fca7ccc3fa76cbf7ca8044f778de98ebb1dbb1f4731c458901cd1eec",
+      "checks": {
+        "stable_report_sha256": "8a8176f2b6f83b8709fee75798d130d6e75c5f2cf69345e0ffac4672ee2f042e",
+        "saved_version_turn_succeeded": true,
+        "same_version_check": true,
+        "scope_isolated": true,
+        "evidence_unchanged": true
+      }
+    },
+    "lead-v11-report-browser.json": {
+      "sha256": "6214c33c4b3f7dff8eb5a67a43ba103b8f336bbb4145dfd719adefddbc532080",
+      "checks": {
+        "mobileSavedTurns": 3,
+        "correctReference": true,
+        "v2AndMachineIsolated": true,
+        "actualDownloaded": true,
+        "exactVersion": true,
+        "exactCheck": true,
+        "exactScores": true,
+        "exactNote": true
+      }
+    },
+    "lead-restart.json": {
+      "sha256": "4b7237ac7f349952dddf5bc55f6d94f0c436528dfc64ec5baf30bc929dfd8ccc",
+      "checks": {
+        "pendingBeforeForcedStop": true,
+        "pendingVisibleAfterRestart": true,
+        "agedPendingFailedAsInterrupted": true,
+        "oldOperationDeduplicated": true,
+        "explicitRetrySucceededOnce": true
+      }
+    },
+    "lead-late-responses.json": {
+      "sha256": "d9c9f5cbfe449ceef29f30e6a70c94ce4894cdd0928f316daa0997c9171331d9",
+      "cases": [
+        {
+          "method": "GET",
+          "viewport": 1437,
+          "gateBefore": {
+            "http": 200,
+            "held": true,
+            "signalLive": true,
+            "payloadMatches": true,
+            "busy": false
+          },
+          "cancellation": {
+            "aborted": true,
+            "stillHeld": true
+          },
+          "stable": {
+            "oldAbsent": true,
+            "newPresent": true,
+            "draftPreserved": true,
+            "sendEnabled": true,
+            "noError": true
+          },
+          "returnReconciled": true,
+          "crossRunAbsent": true
+        },
+        {
+          "method": "POST",
+          "viewport": 390,
+          "gateBefore": {
+            "http": 202,
+            "held": true,
+            "signalLive": true,
+            "payloadMatches": true,
+            "busy": true
+          },
+          "cancellation": {
+            "aborted": true,
+            "stillHeld": true
+          },
+          "stable": {
+            "oldAbsent": true,
+            "newPresent": true,
+            "draftPreserved": true,
+            "sendEnabled": true,
+            "noError": true
+          },
+          "returnReconciled": true,
+          "crossRunAbsent": true
+        }
+      ]
+    }
+  }
+}

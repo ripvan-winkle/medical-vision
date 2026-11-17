@@ -6,6 +6,7 @@ import { Check } from "lucide-react";
 import { BackIconButton } from "./BackIconButton";
 import { KnowledgeDrawer } from "./KnowledgeDrawer";
 import { LocalExplanation } from "./LocalExplanation";
+import { Followups } from "./Followups";
 import { TrialExplanations } from "./TrialExplanations";
 import { request } from "./identity";
 import { Viewer } from "./Images";
@@ -249,7 +250,7 @@ function RunResultForId({
     [busy, setBusy] = useState(false),
     [revision, setRevision] = useState(0),
     [reviewOpen, setReviewOpen] = useState(false),
-    [tab, setTab] = useState<"explanation" | "checks" | "review">(
+    [tab, setTab] = useState<"explanation" | "checks" | "review" | "followups">(
       "explanation",
     ),
     [selectedEvidence, setSelectedEvidence] = useState<string | null>(null),
@@ -669,6 +670,7 @@ function RunResultForId({
                       ["explanation", "解释"],
                       ["checks", "待核对"],
                       ["review", "人工复核"],
+                      ["followups", "追问"],
                     ] as const
                   ).map(([key, text]) => (
                     <button
@@ -686,6 +688,17 @@ function RunResultForId({
                     </button>
                   ))}
                 </div>
+                {tab === "followups" && (
+                  <div role="tabpanel" aria-label="追问">
+                    <Followups
+                      key={`${run.id}:${memory?.owner ?? "anonymous"}`}
+                      runId={run.id}
+                      ready={!!reviewOriginals}
+                      onEvidence={setSelectedEvidence}
+                      onIdentityFailure={onIdentityFailure}
+                    />
+                  </div>
+                )}
                 <div
                   hidden={tab !== "explanation"}
                   role="tabpanel"

@@ -1,0 +1,386 @@
+"""Local, owner-scoped evidence follow-ups with durable operation identities."""
+
+import hashlib
+import json
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Request
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+
+from .followup_rules import answer_question
+from .identity import COOKIE, current, require_origin
+from .identity import digest as session_digest
+from .review_drafts import owned_base, owned_record
+from .revisions import source_snapshot
+from .run_contract import evidence_items
+
+router = APIRouter(prefix="/api")
+
+
+class Submission(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    base: str
+    question: str = Field(max_length=500)
+
+    @field_validator("question", mode="before")
+    @classmethod
+    def clean(cls, value):
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError("empty")
+        return value.strip()
+
+
+class RetryBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    base: str
+
+
+def context(conn, run_id, owner, base):
+    owned_record(conn, run_id, owner)
+    if base == "machine":
+        _, digest = owned_base(conn, run_id, owner)
+        snapshot = source_snapshot(conn, run_id)
+        body_key = "machine:" + digest
+        label = "机器原稿"
+    else:
+        try:
+            revision = uuid.UUID(base)
+        except (ValueError, TypeError) as exc:
+            raise HTTPException(422, "正文身份无效") from exc
+        row = (
+            conn.execute(
+                text(
+                    "SELECT id,number,content_digest,source_digest,source_snapshot FROM vision_revisions WHERE id=:id AND run_id=:run AND owner_id=:owner"
+                ),
+                {"id": revision, "run": run_id, "owner": owner},
+            )
+            .mappings()
+            .first()
+        )
+        if row is None:
+            raise HTTPException(404, "版本不存在或无权访问")
+        snapshot = row["source_snapshot"]
+        body_key = (
+            f"revision:{row['id']}:{row['content_digest']}:{row['source_digest']}"
+        )
+        label = f"已保存版本 v{row['number']}"
+    try:
+        evidence = snapshot["evidence"]
+        if evidence != evidence_items([item["score"] for item in evidence]):
+            raise TypeError
+        model = snapshot.get("model_version") or "未提供"
+        if not isinstance(model, str):
+            raise TypeError
+    except (KeyError, ValueError, TypeError) as exc:
+        raise HTTPException(409, "证据快照不可用") from exc
+    return {"key": body_key, "label": label, "evidence": evidence, "model": model}
+
+
+def lock(conn, owner, run_id, key):
+    conn.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:key,0))"),
+        {"key": f"followup:{owner}:{run_id}:{key}"},
+    )
+
+
+def expire_pending(conn, owner, run_id, key):
+    conn.execute(
+        text(
+            "UPDATE vision_followup_turns SET status='failed',error_code='interrupted',finished_at=now() WHERE owner_id=:owner AND run_id=:run AND body_key=:key AND status='pending' AND created_at < now()-interval '30 seconds'"
+        ),
+        {"owner": owner, "run": run_id, "key": key},
+    )
+
+
+def view_turn(row):
+    return {
+        "id": str(row["id"]),
+        "operation_id": str(row["operation_id"]),
+        "question": row["question"],
+        "status": row["status"],
+        "answer": row["answer"],
+        "error_code": row["error_code"],
+        "created_at": row["created_at"].isoformat(),
+    }
+
+
+def generate(
+    engine,
+    turn_id,
+    owner,
+    run_id,
+    base,
+    body_key,
+    session_hash,
+    snapshot,
+    previous,
+    question,
+    executor,
+):
+    try:
+        value = executor(question, snapshot["evidence"], previous, snapshot["model"])
+        if not isinstance(value, dict) or set(value) != {"text", "references", "focus"}:
+            raise ValueError("invalid local result")
+        allowed = {item["reference"] for item in snapshot["evidence"]}
+        if (
+            not isinstance(value["text"], str)
+            or not isinstance(value["references"], list)
+            or not set(value["references"]).issubset(allowed)
+            or value["focus"] not in (None, *allowed)
+        ):
+            raise ValueError("invalid local references")
+        with engine.begin() as conn:
+            lock(conn, owner, run_id, body_key)
+            active = conn.execute(
+                text(
+                    "SELECT EXISTS(SELECT 1 FROM vision_sessions WHERE token_hash=:token AND user_id=:owner AND expires_at>now())"
+                ),
+                {"token": session_hash, "owner": owner},
+            ).scalar_one()
+            try:
+                same = context(conn, run_id, owner, base)["key"] == body_key
+            except HTTPException:
+                same = False
+            if active and same:
+                conn.execute(
+                    text(
+                        "UPDATE vision_followup_turns SET status='succeeded',answer=CAST(:answer AS jsonb),focus=:focus,finished_at=now() WHERE id=:id AND owner_id=:owner AND run_id=:run AND body_key=:key AND status='pending'"
+                    ),
+                    {
+                        "id": turn_id,
+                        "owner": owner,
+                        "run": run_id,
+                        "key": body_key,
+                        "answer": json.dumps(value, ensure_ascii=False),
+                        "focus": value["focus"],
+                    },
+                )
+            else:
+                conn.execute(
+                    text(
+                        "UPDATE vision_followup_turns SET status='failed',error_code='identity_changed',finished_at=now() WHERE id=:id AND status='pending'"
+                    ),
+                    {"id": turn_id},
+                )
+    except Exception:  # noqa: BLE001 - never log question or local context
+        try:
+            with engine.begin() as conn:
+                conn.execute(
+                    text(
+                        "UPDATE vision_followup_turns SET status='failed',error_code='local_failed',finished_at=now() WHERE id=:id AND status='pending'"
+                    ),
+                    {"id": turn_id},
+                )
+        except SQLAlchemyError:
+            pass  # Stale pending is later resolved as interrupted.
+
+
+@router.get("/research-runs/{run_id}/followups")
+def list_turns(run_id: uuid.UUID, request: Request, base: str = "machine"):
+    user = current(request)
+    try:
+        with request.app.state.engine.begin() as conn:
+            scope = context(conn, run_id, user["id"], base)
+            lock(conn, user["id"], run_id, scope["key"])
+            expire_pending(conn, user["id"], run_id, scope["key"])
+            rows = (
+                conn.execute(
+                    text(
+                        "SELECT id,operation_id,question,status,answer,error_code,created_at FROM vision_followup_turns WHERE owner_id=:owner AND run_id=:run AND body_key=:key AND NOT deleted AND superseded_by IS NULL ORDER BY created_at,id"
+                    ),
+                    {"owner": user["id"], "run": run_id, "key": scope["key"]},
+                )
+                .mappings()
+                .all()
+            )
+            return {
+                "run_id": str(run_id),
+                "base": base,
+                "body_key": scope["key"],
+                "label": scope["label"],
+                "items": [view_turn(x) for x in rows],
+            }
+    except SQLAlchemyError as exc:
+        raise HTTPException(503, "追问服务暂不可用") from exc
+
+
+def submit(conn, user, run_id, base, question, operation_id, retry_id=None):
+    scope = context(conn, run_id, user["id"], base)
+    lock(conn, user["id"], run_id, scope["key"])
+    expire_pending(conn, user["id"], run_id, scope["key"])
+    if retry_id is not None:
+        original = (
+            conn.execute(
+                text(
+                    "SELECT id,question,status,deleted,superseded_by FROM vision_followup_turns WHERE id=:id AND owner_id=:owner AND run_id=:run AND body_key=:key FOR UPDATE"
+                ),
+                {
+                    "id": retry_id,
+                    "owner": user["id"],
+                    "run": run_id,
+                    "key": scope["key"],
+                },
+            )
+            .mappings()
+            .first()
+        )
+        if original is None:
+            raise HTTPException(404, "问题不存在或无权访问")
+        question = original["question"]
+    fingerprint = hashlib.sha256(
+        json.dumps(
+            {
+                "key": scope["key"],
+                "question": question,
+                "retry": str(retry_id) if retry_id else None,
+            },
+            ensure_ascii=False,
+            sort_keys=True,
+        ).encode()
+    ).hexdigest()
+    prior = (
+        conn.execute(
+            text(
+                "SELECT id,fingerprint,status FROM vision_followup_turns WHERE owner_id=:owner AND run_id=:run AND operation_id=:op"
+            ),
+            {"owner": user["id"], "run": run_id, "op": operation_id},
+        )
+        .mappings()
+        .first()
+    )
+    if prior:
+        if prior["fingerprint"] != fingerprint:
+            raise HTTPException(409, "操作标识与请求不一致")
+        return scope, prior["id"], False, None, question
+    if retry_id is not None and (
+        original["status"] != "failed"
+        or original["deleted"]
+        or original["superseded_by"] is not None
+    ):
+        raise HTTPException(409, "该问题不能重试")
+    pending = conn.execute(
+        text(
+            "SELECT EXISTS(SELECT 1 FROM vision_followup_turns WHERE owner_id=:owner AND run_id=:run AND body_key=:key AND status='pending')"
+        ),
+        {"owner": user["id"], "run": run_id, "key": scope["key"]},
+    ).scalar_one()
+    if pending:
+        raise HTTPException(409, "请等待当前问题完成")
+    previous = conn.execute(
+        text(
+                "SELECT focus FROM vision_followup_turns WHERE owner_id=:owner AND run_id=:run AND body_key=:key AND status='succeeded' ORDER BY created_at DESC,id DESC LIMIT 1"
+        ),
+        {"owner": user["id"], "run": run_id, "key": scope["key"]},
+    ).scalar_one_or_none()
+    turn_id = uuid.uuid4()
+    conn.execute(
+        text(
+            "INSERT INTO vision_followup_turns(id,owner_id,run_id,body_key,operation_id,question,fingerprint,status,retry_of) VALUES(:id,:owner,:run,:key,:op,:question,:fingerprint,'pending',:retry)"
+        ),
+        {
+            "id": turn_id,
+            "owner": user["id"],
+            "run": run_id,
+            "key": scope["key"],
+            "op": operation_id,
+            "question": question,
+            "fingerprint": fingerprint,
+            "retry": retry_id,
+        },
+    )
+    if retry_id is not None:
+        conn.execute(
+            text("UPDATE vision_followup_turns SET superseded_by=:new WHERE id=:old"),
+            {"new": turn_id, "old": retry_id},
+        )
+    return scope, turn_id, True, previous, question
+
+
+def execute(
+    request, background, user, run_id, base, question, operation_id, retry_id=None
+):
+    try:
+        with request.app.state.engine.begin() as conn:
+            scope, turn_id, created, previous, question = submit(
+                conn, user, run_id, base, question, operation_id, retry_id
+            )
+        if created:
+            background.add_task(
+                generate,
+                request.app.state.engine,
+                turn_id,
+                user["id"],
+                run_id,
+                base,
+                scope["key"],
+                session_digest(request.cookies[COOKIE]),
+                scope,
+                previous,
+                question,
+                getattr(request.app.state, "followup_executor", answer_question),
+            )
+        return {"id": str(turn_id), "created": created}
+    except SQLAlchemyError as exc:
+        raise HTTPException(503, "追问服务暂不可用") from exc
+
+
+@router.post("/research-runs/{run_id}/followups", status_code=202)
+def create_turn(
+    run_id: uuid.UUID,
+    body: Submission,
+    request: Request,
+    background: BackgroundTasks,
+    operation_id: Annotated[uuid.UUID, Header(alias="Idempotency-Key")],
+):
+    require_origin(request)
+    user = current(request)
+    return execute(
+        request, background, user, run_id, body.base, body.question, operation_id
+    )
+
+
+@router.post("/research-runs/{run_id}/followups/{turn_id}/retry", status_code=202)
+def retry_turn(
+    run_id: uuid.UUID,
+    turn_id: uuid.UUID,
+    body: RetryBody,
+    request: Request,
+    background: BackgroundTasks,
+    operation_id: Annotated[uuid.UUID, Header(alias="Idempotency-Key")],
+):
+    require_origin(request)
+    user = current(request)
+    return execute(
+        request, background, user, run_id, body.base, None, operation_id, turn_id
+    )
+
+
+@router.delete("/research-runs/{run_id}/followups/{turn_id}")
+def delete_turn(
+    run_id: uuid.UUID, turn_id: uuid.UUID, request: Request, base: str = "machine"
+):
+    require_origin(request)
+    user = current(request)
+    try:
+        with request.app.state.engine.begin() as conn:
+            scope = context(conn, run_id, user["id"], base)
+            lock(conn, user["id"], run_id, scope["key"])
+            row = conn.execute(
+                text(
+                    "UPDATE vision_followup_turns SET deleted=true WHERE id=:id AND owner_id=:owner AND run_id=:run AND body_key=:key AND status='failed' AND superseded_by IS NULL RETURNING id"
+                ),
+                {
+                    "id": turn_id,
+                    "owner": user["id"],
+                    "run": run_id,
+                    "key": scope["key"],
+                },
+            ).first()
+            if row is None:
+                raise HTTPException(404, "失败问题不存在或无权访问")
+            return {"deleted": True}
+    except SQLAlchemyError as exc:
+        raise HTTPException(503, "追问服务暂不可用") from exc

@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 
 from .config import Settings
+from .followups import router as followups_router
 from .db import build_engine
 from .identity import router as identity_router
 from .image_routes import cleanup_expired
@@ -192,6 +193,7 @@ def create_app(
 
     app.include_router(router)
     app.include_router(identity_router)
+    app.include_router(followups_router)
     app.include_router(knowledge_router)
     app.include_router(v10_local_router)
     app.include_router(v10_trial_read_router)
