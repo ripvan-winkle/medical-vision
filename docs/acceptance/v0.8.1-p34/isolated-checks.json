@@ -1,0 +1,21 @@
+{
+  "version": {
+    "versions": [
+      {
+        "number": 1,
+        "originalNotePreserved": true,
+        "unknownReceiptNote": false
+      },
+      {
+        "number": 2,
+        "originalNotePreserved": false,
+        "unknownReceiptNote": true
+      }
+    ],
+    "remainingDrafts": 0
+  },
+  "identity": {
+    "foreignRun": 404,
+    "foreignDraft": 404
+  }
+}

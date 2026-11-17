@@ -1,6 +1,6 @@
 # v0.8.1 E 逐项证据审计
 
-基线 `819cc87`。逐行对照[批准清单](../../versions/v0.8.1/prototype-checklist.md)。历史 A–D 证据保留原候选和边界。E 的实际回归及仍未测项见[汇总报告](REPORT.md)。E 补证已通过限定技术独立复核，Owner 判定待完成。候选补验结论和 P05/P09 补拍证据已更新到对应行，P34 与真机仍待处理。
+A–E 基线 `819cc87`。P34 另在 `de1031c` 复核。逐行对照[批准清单](../../versions/v0.8.1/prototype-checklist.md)。历史 A–D 证据保留原候选和边界。E 的实际回归及仍未测项见[汇总报告](REPORT.md)。E 补证已通过限定技术独立复核，Owner 判定待完成。候选补验结论和 P05/P09 补拍证据已更新到对应行，真机和 Owner 整版签收仍待验。
 
 ## 50 项适用 P0 图
 
@@ -33,7 +33,7 @@
 | P31 | 08e-interp-edited.png | R09/R12，U05 | 双宽实际同步，页头明确已同步但尚无正式版本 | [1440](supplement/P31-synced-1440.png) · [390](supplement/P31-synced-390.png) |
 | P32 | 08f-checks-stale.png | R09/R12/R13/R18，U05/S01 | 实际未同步草稿存在时，运行级核对明示只适用机器稿 | [1440](supplement/P32-stale-check-1440.png) · [390](supplement/P32-stale-check-390.png) · 数据库预置合成事项 |
 | P33 | 08g-review-reason-error.png | R09/R12/R13/R18，U05/S01 | B 缺理由保存禁用并保留输入，双视口 [包证据](../v0.8.1-b/REPORT.md) | 真机未测 |
-| P34 | 08h-leave-unsaved.png | R09/R12/R13/R18，U05/S01 | B 应用内三选一，D 回修验证保存/放弃/取消/未知回执 [包证据](../v0.8.1-b/REPORT.md) | 同站浏览器前后退保留同会话输入，未提示三选一。未决 |
+| P34 | 08h-leave-unsaved.png | R09/R12/R13/R18，U05/S01 | B/D 应用内守卫已验证。Owner 退回后，`de1031c` 的真实桌面浏览器前后退三选一、原目标、回执恢复和身份隔离通过限定复核 | [P34 独立证据](../v0.8.1-p34/LEAD-REPORT.md) · 真机及整版签收待验 |
 | P47 | 10-save-checking.png | R09/R12/R13/R18，U05/S01 | B 双视口排队、完成、注入失败、版本重试 [包证据](../v0.8.1-b/REPORT.md) | 受控调度，E 复跑本地 Check 集成 |
 | P48 | 10b-save-saved.png | R09/R12/R13/R18，U05/S01 | B 双视口排队、完成、注入失败、版本重试 [包证据](../v0.8.1-b/REPORT.md) | 受控调度，E 复跑本地 Check 集成 |
 | P49 | 11-export.png | R14/R16，U07/U08 | D 两视口报告弹窗和直达，P2 关闭返回复验 [包证据](../v0.8.1-d/REPORT.md) | P2 回修截图沿用初版，独立复验为自动化 |

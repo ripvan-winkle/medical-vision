@@ -2,9 +2,13 @@
 
 > v0.0 记录为历史；其中哈希和路径代表当时工件。目录迁移后脚本哈希会变化，以本轮候选为准。
 
-**当前状态（2026-11-17）**：v0.8.1 应用候选为 `819cc87`。A–E 的限定技术复核已完成，E 补证独立通过。候选离线独立复核确认 P01–P03 双视口功能、P09 只读放大功能和 P58/P60 原生打印另存／取消在归档证据范围内通过。P05 双角色交互通过。P05 与 P09 的 16 张双视口稳定截图已通过限定离线独立复核。P34 与整版签收待 Owner 决定，真机待实际设备。目前无另行获批可独立执行的验收余项。 [候选补验](acceptance/v0.8.1-owner-preflight/REPORT.md) · [E 独立复核](acceptance/v0.8.1-e/REPORT.md#e-补证独立复核结论) · [复盘与余项](versions/v0.8.1-retrospective.md) · [B 中验入口](acceptance/v0.8.1-b/REPORT.md#lead-独立复核与-owner-中验入口)
+**当前状态（2026-11-17）**：v0.8.1 A–E 主功能已交付，原应用候选为 `819cc87`。P01–P03 双视口功能、P05/P09 稳定视觉和 P58/P60 原生另存／取消均通过限定独立复核。Owner 将 P34 退回原 P0 包后，Dev 修复并通过限定独立复核，新候选为 `de1031c`。真机待实际设备，Owner 整版签收待验。 [Owner 审核](acceptance/v0.8.1-owner-status-review.md) · [已验收证据](acceptance/v0.8.1-owner-preflight/REPORT.md) · [复盘与余项](versions/v0.8.1-retrospective.md)
 
-### 当前工作检查点
+### 当前交付与验收
+
+- P34 已冻结新候选。Lead 独立复跑前端 191 项，并用 Chrome 原生后退、前进和刷新点验草稿保护、历史状态、保存失败、原键恢复、报告返回及切号隔离。真机及整版浏览器链路留在 Owner 验收。 [P34 独立证据和复验步骤](acceptance/v0.8.1-p34/LEAD-REPORT.md)
+
+### v0.8.1 A–E 过程检查点（历史）
 
 - A 已核对同版同 Check 的影像与 PDF/JSON 绑定、打印等待、退出和迟到影像隔离，以及仅运行级核对失败时的草稿与保存。保留实际程序化 PDF 与前一构建原生取消边界。 [A 独立复核](acceptance/v0.8-owner-fix/REPORT.md#v081-a-包-lead-独立复核)
 - B 核心工作区已派原 Dev。B 通过 Lead 技术复核后，Owner 可并行中验结果布局、解释／待核对／复核标签、Evidence 抽屉及交互状态。C、D、E 仍按序独立复核。
