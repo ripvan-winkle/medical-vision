@@ -758,7 +758,7 @@ function RunResultForId({
               size="min(480px, 100vw)"
             >
               {selected && (
-                <>
+                <div className="evidence-details">
                   <h3>
                     {selected.label} · {selected.reference}
                   </h3>
@@ -782,7 +782,7 @@ function RunResultForId({
                     </p>
                     <p>区域：未提供；侧别：未提供</p>
                   </details>
-                </>
+                </div>
               )}
             </Drawer>
           </>

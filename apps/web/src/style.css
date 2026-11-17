@@ -46,6 +46,10 @@
   overflow-wrap: anywhere;
 }
 
+.evidence-details {
+  overflow-wrap: anywhere;
+}
+
 /* The frame and interaction geometry belong to the image viewer. */
 .confirm-layout {
   display: grid;
