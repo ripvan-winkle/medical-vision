@@ -4,11 +4,13 @@ import { request, type User } from "./identity";
 import { Login, Setup, Shell } from "./pages";
 import { Alert, Button, UIProvider } from "./ui-contract/components";
 import { DraftMemoryProvider, useDraftMemory } from "./DraftMemory";
+import { HistoryNavigationGuard } from "./HistoryNavigationGuard";
 
-export function App() {
+export function App({ historyBlocking = false }: { historyBlocking?: boolean }) {
   return (
     <UIProvider>
       <DraftMemoryProvider>
+        {historyBlocking && <HistoryNavigationGuard />}
         <SessionGate />
       </DraftMemoryProvider>
     </UIProvider>

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -8,7 +9,8 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { useEffect } from "react";
-import { MemoryRouter, Route, Routes, useNavigate } from "react-router";
+import { createMemoryRouter, MemoryRouter, Route, RouterProvider, Routes, useNavigate } from "react-router";
+import { HistoryNavigationGuard } from "./HistoryNavigationGuard";
 import {
   DraftMemoryProvider,
   useDraftMemory,
@@ -739,6 +741,33 @@ it.each([201, 409, 500])(
         (screen.getByLabelText("肺不张的人工解释") as HTMLTextAreaElement)
           .value,
       ).toBe("待保存");
+    }
+  },
+);
+
+it.each(["取消", "保存后继续", "放弃草稿并继续"])(
+  "handles browser back with a draft: %s",
+  async (choice) => {
+    vi.stubGlobal("fetch", vi.fn((path: string, options?: RequestInit) => {
+      if (path.endsWith("/revisions") && options?.method === "POST") return reply({ outcome: "created", revision: { id: "v1", number: 1, saved_at: "now" }, initial_check: { status: "queued" } }, 201);
+      if (path.endsWith("/revision-head")) return reply({ latest: null, content: null, source_digest: base });
+      if (path.endsWith("/draft")) return reply({ base, draft: null });
+      return reply({ stages: [{ name: "explanation", result: { items: originals } }] });
+    }));
+    const router = createMemoryRouter([{ path: "*", element: <DraftMemoryProvider><HistoryNavigationGuard /><Routes><Route path={workspacePath} element={<Editor />} /><Route path="/records" element={<p>记录页已打开</p>} /></Routes></DraftMemoryProvider> }], { initialEntries: ["/records", workspacePath], initialIndex: 1 });
+    render(<RouterProvider router={router} />);
+    const input = await screen.findByLabelText("肺不张的人工解释") as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: "浏览器后退草稿" } });
+    await act(async () => { await router.navigate(-1); });
+    expect(screen.getByRole("dialog", { name: "离开前处理草稿" })).toBeTruthy();
+    if (choice === "保存后继续") await waitFor(() => expect((screen.getByRole("button", { name: "保存版本" }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole("button", { name: choice === "取消" ? /取\s*消/ : choice }));
+    if (choice === "取消") {
+      expect(router.state.location.pathname).toBe(workspacePath);
+      expect(input.value).toBe("浏览器后退草稿");
+    } else {
+      await waitFor(() => expect(router.state.location.pathname).toBe("/records"));
+      expect(router.state.historyAction).toBe("POP");
     }
   },
 );

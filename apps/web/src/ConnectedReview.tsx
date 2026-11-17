@@ -456,6 +456,10 @@ function DraftReview({
     onDraftStatusChange?.(status);
   }, [mode, entry, onDraftStatusChange]);
   navigationHandler.current = (target: NavigationTarget) => {
+    if (historyPrompt || emptyExit) {
+      target.rejectWithoutPrompt?.();
+      return true;
+    }
     const current = entryRef.current;
     if (!current || !active || !owner) {
       const retained = drafts.get(runId);
@@ -470,7 +474,7 @@ function DraftReview({
       ) {
         destination.current = target;
         setEmptyExit(true);
-      }
+      } else target.rejectWithoutPrompt?.();
       onRequestAttention?.();
       return true;
     }
@@ -489,6 +493,13 @@ function DraftReview({
     }
     return false;
   };
+  useEffect(() => {
+    if (!active) {
+      destination.current.cancel?.();
+      setHistoryPrompt(false);
+      setEmptyExit(false);
+    }
+  }, [active, epoch]);
   useEffect(
     () =>
       memory.registerNavigationGuard((target) =>
@@ -501,8 +512,9 @@ function DraftReview({
     if (!navigationHandler.current({ to: path })) navigate(path);
   }
   function resumeNavigation() {
-    const { to, options } = destination.current;
-    navigate(to, options);
+    const { to, options, resume } = destination.current;
+    if (resume) resume();
+    else navigate(to, options);
   }
   function historySaved(content: DraftContent) {
     const current = entryRef.current;
@@ -766,7 +778,7 @@ function DraftReview({
             >
               确认离开
             </Button>
-            <Button onClick={() => setEmptyExit(false)}>留在此处</Button>
+            <Button onClick={() => { destination.current.cancel?.(); setEmptyExit(false); }}>留在此处</Button>
           </div>
         )}
       </div>
@@ -856,6 +868,7 @@ function DraftReview({
                   historySaveGeneration.current = null;
                   historySaveOperation.current = null;
                   historySourceGeneration.current = null;
+                  destination.current.cancel?.();
                   setHistoryPrompt(false);
                   document.getElementById("history-open")?.focus();
                 }}

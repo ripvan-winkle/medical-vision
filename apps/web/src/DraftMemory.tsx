@@ -42,6 +42,9 @@ export type Marker = { owner: string; key: string };
 export type NavigationTarget = {
   to: string;
   options?: Pick<NavigateOptions, "state" | "replace">;
+  resume?: () => void;
+  cancel?: () => void;
+  rejectWithoutPrompt?: () => void;
 };
 type Memory = {
   owner: string | null;
