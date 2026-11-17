@@ -1,0 +1,116 @@
+[
+  {
+    "viewport": [
+      390,
+      844
+    ],
+    "page": [
+      390,
+      390
+    ],
+    "drawer": [
+      390,
+      390
+    ],
+    "input": {
+      "byteExact": true,
+      "characters": 64,
+      "lineCount": 2,
+      "lineBoundsOK": true,
+      "size": [
+        342,
+        342
+      ]
+    },
+    "saved": {
+      "byteExact": true,
+      "characters": 64,
+      "lineCount": 2,
+      "lineBoundsOK": true,
+      "size": [
+        342,
+        342
+      ]
+    },
+    "model": {
+      "byteExact": true,
+      "characters": 16,
+      "lineCount": 1,
+      "lineBoundsOK": true,
+      "size": [
+        342,
+        342
+      ]
+    },
+    "preprocessing": {
+      "byteExact": true,
+      "characters": 16,
+      "lineCount": 1,
+      "lineBoundsOK": true,
+      "size": [
+        342,
+        342
+      ]
+    },
+    "timesIntact": true,
+    "closeVisible": true,
+    "closedToOriginalRun": true
+  },
+  {
+    "viewport": [
+      1440,
+      900
+    ],
+    "page": [
+      1440,
+      1440
+    ],
+    "drawer": [
+      480,
+      480
+    ],
+    "input": {
+      "byteExact": true,
+      "characters": 64,
+      "lineCount": 2,
+      "lineBoundsOK": true,
+      "size": [
+        432,
+        432
+      ]
+    },
+    "saved": {
+      "byteExact": true,
+      "characters": 64,
+      "lineCount": 2,
+      "lineBoundsOK": true,
+      "size": [
+        432,
+        432
+      ]
+    },
+    "model": {
+      "byteExact": true,
+      "characters": 16,
+      "lineCount": 1,
+      "lineBoundsOK": true,
+      "size": [
+        432,
+        432
+      ]
+    },
+    "preprocessing": {
+      "byteExact": true,
+      "characters": 16,
+      "lineCount": 1,
+      "lineBoundsOK": true,
+      "size": [
+        432,
+        432
+      ]
+    },
+    "timesIntact": true,
+    "closeVisible": true,
+    "closedToOriginalRun": true
+  }
+]

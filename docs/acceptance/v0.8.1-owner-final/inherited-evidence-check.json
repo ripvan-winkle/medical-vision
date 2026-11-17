@@ -1,0 +1,12 @@
+[
+  {
+    "manifest": "docs/acceptance/v0.8.1-e/evidence-sha256.txt",
+    "matching": 56,
+    "mismatches": []
+  },
+  {
+    "manifest": "docs/acceptance/v0.8.1-p34/evidence-sha256.txt",
+    "matching": 5,
+    "mismatches": []
+  }
+]

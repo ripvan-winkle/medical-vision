@@ -1,0 +1,98 @@
+The following is a diff from the previous accessibility tree for Window: "Medical Vision" with ~ and + representing changed and added elements, respectively. Removed elements are summarized by ID range.
+Removed element IDs: 90-118
+~									87 tab (settable, integer) 解释, Value: 0
+~									89 tab (selected) 人工复核, Value: 1
++								139 container 人工复核
++									140 container 人工复核区域
++										141 container 人工复核
++											142 container
++												143 text 人工复核
++												144 text 逐项核对模型输出与解释，意见不是医学真值。
++												145 container 正式保存
++													146 container
++														147 image info-circle
++														148 text 最新正式版本：人工 v3。
++													149 container
++														150 text 最新正式版本：人工 v 3 。
++													151 container 版本工程检查
++														152 container
++															153 image info-circle
++															154 text 工程检查完成 · 未发现已定义冲突。
++														155 container
++															156 text 规则： reference-score-check-v1 ；完成时间： 2026-11-17T05:36:44.071585+00:00 。工程核对不代表医学正确。
++													157 button 保存版本
++												158 button 查看正式版本历史
++												159 image exclamation-circle
++												160 text 有未同步内容；刷新或关闭可能丢失。
++												161 button 同步草稿
++												162 text 模型分数未经校准。例如 0.8 不等于 80% 患病概率，也不代表有 80% 的判断把握；分数不表示病情严重程度，低分也不能排除疾病。 本地复核内容未经过工程核对；原机器稿的检查结果不适用于人工稿。 还有 5 项未完成。
++											163 container
++												164 text 肺不张 （ E1 ） 未完成 模型分数原值（未经校准）： 0.12
++												165 container 肺不张的复核意见
++													166 container
++														167 text 肺不张 的复核意见
++													168 radio button 未复核, Value: 1
++													169 radio button 认可, Value: 0
++													170 radio button 存疑, Value: 0
++													171 radio button 不同意, Value: 0
++												172 text 肺不张 的理由 （可选）
++												173 text entry area (settable) 肺不张的理由（可选）
++												174 disclosure triangle 机器原稿与人工稿对照
++													175 text 机器原稿与人工稿对照
++											176 container
++												177 text 心影增大 （ E2 ） 未完成 模型分数原值（未经校准）： 0.23
++												178 container 心影增大的复核意见
++													179 container
++														180 text 心影增大 的复核意见
++													181 radio button 未复核, Value: 1
++													182 radio button 认可, Value: 0
++													183 radio button 存疑, Value: 0
++													184 radio button 不同意, Value: 0
++												185 text 心影增大 的理由 （可选）
++												186 text entry area (settable) 心影增大的理由（可选）
++												187 disclosure triangle 机器原稿与人工稿对照
++													188 text 机器原稿与人工稿对照
++											189 container
++												190 text 积液 （ E3 ） 未完成 模型分数原值（未经校准）： 缺失
++												191 container 积液的复核意见
++													192 container
++														193 text 积液 的复核意见
++													194 radio button 未复核, Value: 1
++													195 radio button 认可, Value: 0
++													196 radio button 存疑, Value: 0
++													197 radio button 不同意, Value: 0
++												198 text 积液 的理由 （可选）
++												199 text entry area (settable) 积液的理由（可选）
++												200 disclosure triangle 机器原稿与人工稿对照
++													201 text 机器原稿与人工稿对照
++											202 container
++												203 text 气胸 （ E4 ） 未完成 模型分数原值（未经校准）： 0.45
++												204 container 气胸的复核意见
++													205 container
++														206 text 气胸 的复核意见
++													207 radio button 未复核, Value: 1
++													208 radio button 认可, Value: 0
++													209 radio button 存疑, Value: 0
++													210 radio button 不同意, Value: 0
++												211 text 气胸 的理由 （可选）
++												212 text entry area (settable) 气胸的理由（可选）
++												213 disclosure triangle 机器原稿与人工稿对照
++													214 text 机器原稿与人工稿对照
++											215 container
++												216 text 肿块 （ E5 ） 未完成 模型分数原值（未经校准）： 0.56
++												217 container 肿块的复核意见
++													218 container
++														219 text 肿块 的复核意见
++													220 radio button 未复核, Value: 1
++													221 radio button 认可, Value: 0
++													222 radio button 存疑, Value: 0
++													223 radio button 不同意, Value: 0
++												224 text 肿块 的理由 （可选）
++												225 text entry area (settable) 肿块的理由（可选）
++												226 disclosure triangle 机器原稿与人工稿对照
++													227 text 机器原稿与人工稿对照
++											228 container
++												229 text 总体备注
++												230 text 总体备注
++												231 text entry area (settable) 总体备注, Value: Owner O081-01 复验：切换标签和证据抽屉后保留草稿
+The focused UI element is 89 tab (selected) 人工复核, Value: 1

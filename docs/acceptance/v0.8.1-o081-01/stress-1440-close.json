@@ -1,0 +1,22 @@
+{
+  "stress": {
+    "viewport": [
+      1440,
+      900
+    ],
+    "page": [
+      1440,
+      1440
+    ],
+    "drawer": [
+      480,
+      480
+    ],
+    "allParagraphsFit": true
+  },
+  "close": {
+    "closed": true,
+    "originalTextVisible": true,
+    "sameRun": true
+  }
+}

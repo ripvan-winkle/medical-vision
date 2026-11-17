@@ -1,0 +1,55 @@
+{
+  "viewport": [
+    390,
+    844
+  ],
+  "modelIntact": true,
+  "preprocessingIntact": true,
+  "timeIntact": true,
+  "page": {
+    "scrollWidth": 390,
+    "clientWidth": 390
+  },
+  "drawer": {
+    "scrollWidth": 390,
+    "clientWidth": 390
+  },
+  "paragraphs": [
+    {
+      "scrollWidth": 342,
+      "clientWidth": 342
+    },
+    {
+      "scrollWidth": 342,
+      "clientWidth": 342
+    },
+    {
+      "scrollWidth": 342,
+      "clientWidth": 342
+    },
+    {
+      "scrollWidth": 342,
+      "clientWidth": 342
+    },
+    {
+      "scrollWidth": 342,
+      "clientWidth": 342
+    },
+    {
+      "scrollWidth": 342,
+      "clientWidth": 342
+    },
+    {
+      "scrollWidth": 342,
+      "clientWidth": 342
+    },
+    {
+      "scrollWidth": 342,
+      "clientWidth": 342
+    },
+    {
+      "scrollWidth": 342,
+      "clientWidth": 342
+    }
+  ]
+}

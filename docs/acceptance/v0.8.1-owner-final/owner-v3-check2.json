@@ -1,0 +1,106 @@
+{
+  "schema": "medical-vision-report-snapshot/0.1",
+  "binding": {
+    "recordId": "d4aacd0f-e2f4-4914-b2ac-fd438cef30cf",
+    "runId": "754fb35f-56e1-4379-99e2-cc395011b01a",
+    "revisionId": "0c667335-8477-415c-9829-c1ad7655e809",
+    "contentDigest": "a320e489cb3fb2c108c5845be1519a37c2a73f104f456617c9362b78c7fd6df0",
+    "sourceDigest": "7f8c3f3c6a061e30772723d6c8d2623fad872a3cd3a305d203398fa99a7670cc",
+    "attemptId": "7831be02-6a40-4ea4-8630-18fa38bad4a4"
+  },
+  "revision": {
+    "number": 3,
+    "savedAt": "2026-11-17T05:33:28.031042+00:00"
+  },
+  "source": {
+    "label": "合成测试样例 1",
+    "kind": "sample",
+    "viewEvidence": "未知（合成测试）",
+    "modelVersion": "synthetic-preset",
+    "preprocessingVersion": "synthetic-preset",
+    "isSynthetic": true,
+    "inputSha256": "43e8a9e535832fe75053b21a486164284736e0943e410e13347d59b3dd0004a0",
+    "savedSha256": "43e8a9e535832fe75053b21a486164284736e0943e410e13347d59b3dd0004a0",
+    "width": 330,
+    "height": 240
+  },
+  "items": [
+    {
+      "reference": "E1",
+      "label": "肺不张",
+      "score": {
+        "state": "present",
+        "value": 0.12
+      },
+      "originalText": "合成原稿，仅用于身份测试。",
+      "humanText": "合成原稿，仅用于身份测试。",
+      "opinion": "未复核",
+      "reason": ""
+    },
+    {
+      "reference": "E2",
+      "label": "心影增大",
+      "score": {
+        "state": "present",
+        "value": 0.23
+      },
+      "originalText": "合成原稿，仅用于身份测试。",
+      "humanText": "合成原稿，仅用于身份测试。",
+      "opinion": "未复核",
+      "reason": ""
+    },
+    {
+      "reference": "E3",
+      "label": "积液",
+      "score": {
+        "state": "missing",
+        "value": null
+      },
+      "originalText": "合成原稿，仅用于身份测试。",
+      "humanText": "合成原稿，仅用于身份测试。",
+      "opinion": "未复核",
+      "reason": ""
+    },
+    {
+      "reference": "E4",
+      "label": "气胸",
+      "score": {
+        "state": "present",
+        "value": 0.45
+      },
+      "originalText": "合成原稿，仅用于身份测试。",
+      "humanText": "合成原稿，仅用于身份测试。",
+      "opinion": "未复核",
+      "reason": ""
+    },
+    {
+      "reference": "E5",
+      "label": "肿块",
+      "score": {
+        "state": "present",
+        "value": 0.56
+      },
+      "originalText": "合成原稿，仅用于身份测试。",
+      "humanText": "合成原稿，仅用于身份测试。",
+      "opinion": "未复核",
+      "reason": ""
+    }
+  ],
+  "note": "Owner P34 验收：未同步后退取消保留 2026-11-17",
+  "check": {
+    "id": "7831be02-6a40-4ea4-8630-18fa38bad4a4",
+    "attempt": 2,
+    "status": "completed",
+    "ruleVersion": "reference-score-check-v1",
+    "createdAt": "2026-11-17T05:36:43.704045+00:00",
+    "finishedAt": "2026-11-17T05:36:44.071585+00:00",
+    "errorCode": null,
+    "issues": [],
+    "coverage": "仅核对引用、标签、分数一致性及文本缺失、数字提示；不验证医学正确性。"
+  },
+  "limitations": [
+    "仅供研究和学习，不构成诊断、治疗或临床决策。",
+    "模型分数未经校准；不是患病概率、判断把握或严重程度，低分不能排除疾病。",
+    "人工意见及工程核对均不代表医学正确。"
+  ]
+}

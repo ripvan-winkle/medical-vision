@@ -1,0 +1,17 @@
+{
+  "fixture": "P34 synthetic isolated PostgreSQL 15476",
+  "revisionCountAfterOwnerSave": 3,
+  "runCountAfterExplicitSample5Start": 2,
+  "checkStatuses": [
+    {
+      "status": "completed",
+      "count": 1
+    },
+    {
+      "status": "interrupted",
+      "count": 3
+    }
+  ],
+  "worker": "bounded local checker, 180 seconds, finished; one retry completed with zero defined issues",
+  "externalModelCalls": 0
+}

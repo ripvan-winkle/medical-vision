@@ -1,0 +1,29 @@
+{
+  "pages": 3,
+  "textCharactersPerPage": [
+    869,
+    560,
+    244
+  ],
+  "checks": {
+    "recordId": true,
+    "runId": true,
+    "revisionId": true,
+    "contentDigest": true,
+    "sourceDigest": true,
+    "attemptId": true,
+    "note": true,
+    "items": true,
+    "image": true
+  },
+  "binding": {
+    "recordId": "d4aacd0f-e2f4-4914-b2ac-fd438cef30cf",
+    "runId": "754fb35f-56e1-4379-99e2-cc395011b01a",
+    "revisionId": "0c667335-8477-415c-9829-c1ad7655e809",
+    "contentDigest": "a320e489cb3fb2c108c5845be1519a37c2a73f104f456617c9362b78c7fd6df0",
+    "sourceDigest": "7f8c3f3c6a061e30772723d6c8d2623fad872a3cd3a305d203398fa99a7670cc",
+    "attemptId": "7831be02-6a40-4ea4-8630-18fa38bad4a4"
+  },
+  "checkAttempt": 2,
+  "textNormalization": "NFKC for CJK compatibility glyphs + whitespace removal; rendered pages reviewed separately"
+}

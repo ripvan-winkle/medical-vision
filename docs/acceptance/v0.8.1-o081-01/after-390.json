@@ -1,0 +1,57 @@
+{
+  "viewport": [
+    390,
+    844
+  ],
+  "page": {
+    "scrollWidth": 390,
+    "clientWidth": 390
+  },
+  "drawer": {
+    "scrollWidth": 390,
+    "clientWidth": 390
+  },
+  "paragraphs": [
+    {
+      "text": "记录：d4aacd0f-e2f4-4914-b2ac-fd438cef30cf",
+      "scrollWidth": 342,
+      "clientWidth": 342
+    },
+    {
+      "text": "运行：754fb35f-56e1-4379-99e2-cc395011b01a",
+      "scrollWidth": 342,
+      "clientWidth": 342
+    },
+    {
+      "text": "输入摘要：43e8a9e535832fe75053b21a486164284736e0943e410e13347d59b3dd0004a0",
+      "scrollWidth": 342,
+      "clientWidth": 342
+    },
+    {
+      "text": "保存摘要：43e8a9e535832fe75053b21a486164284736e0943e410e13347d59b3dd0004a0",
+      "scrollWidth": 342,
+      "clientWidth": 342
+    },
+    {
+      "text": "预处理：synthetic-preset",
+      "scrollWidth": 342,
+      "clientWidth": 342
+    },
+    {
+      "text": "运行创建时间：2026-11-17T05:01:22.800737+00:00；证据快照时间：2026-11-17T05:01:22.800737+00:00",
+      "scrollWidth": 342,
+      "clientWidth": 342
+    },
+    {
+      "text": "区域：未提供；侧别：未提供",
+      "scrollWidth": 342,
+      "clientWidth": 342
+    }
+  ],
+  "apiHashes": [
+    "43e8a9e535832fe75053b21a486164284736e0943e410e13347d59b3dd0004a0",
+    "43e8a9e535832fe75053b21a486164284736e0943e410e13347d59b3dd0004a0"
+  ],
+  "hashesMatch": true,
+  "closeButton": true
+}
