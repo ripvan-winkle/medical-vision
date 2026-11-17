@@ -119,3 +119,18 @@ def test_ordinary_mode_allows_only_approved_sample(monkeypatch):
         with pytest.raises(CVUnavailable):
             ordinary.research.run_cv(row)
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "VISION_V03_TEST_IMAGE_HASHES",
+        "VISION_V03_TEST_FAIL_STAGE",
+        "VISION_V03_INTEGRATION_URL",
+        "VISION_REVIEW_REAL",
+    ],
+)
+def test_ordinary_mode_rejects_acceptance_flags(monkeypatch, key):
+    monkeypatch.setenv(key, "test-only")
+    with pytest.raises(ValueError, match="rejects acceptance"):
+        ordinary.create_ordinary_app()

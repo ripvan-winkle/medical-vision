@@ -1,0 +1,15 @@
+{
+  "environment": "dedicated synthetic local PG 127.0.0.1:15556",
+  "run_synthetic": true,
+  "statuses": {
+    "owner_valid": 200,
+    "other_user": 404,
+    "cross_run": 422,
+    "altered_score": 422,
+    "wrong_corpus": 422,
+    "unmatched_knowledge": 422,
+    "injected_output": 422
+  },
+  "external_calls": "none: synthetic stub without configured external service",
+  "note": "TestClient in-process; no frontend or deployed server"
+}

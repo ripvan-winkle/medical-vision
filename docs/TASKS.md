@@ -1,5 +1,13 @@
 # Medical Vision 当前任务
 
+### v0.10 本地候选验收（2026-11-18）
+
+- Lead 助手已独立验收 v0.10 本地候选。保留首笔 E1/K1，修复版 E2–E5 四条真实结构与内容通过，普通页双视口 5/5，可回看精确原文及分数限制。首轮语义和结构失败证据保留。前端 217 项，后端常规 141 项、专用 54 项通过。代码与证据收录于 v0.10 交付。 [最终验收](acceptance/v0.10/BAILIAN-COVERAGE-LEAD-REPORT.md)
+- V10-04 阶段 A 本地累积回归通过。普通入口、合成 PNG/JPEG、草稿刷新与正式保存、历史选定 Check、固定报告／下载 JSON 及合成旧快照均已核对。前端 210 项、后端 117 项通过（89 项跳过）。 [V10-04 Lead 复核](acceptance/v0.10/V10-04-LEAD-REPORT.md) · [本地复盘](versions/v0.10-retrospective.md)
+- 历史首笔合成 E1 与公开 K1 真实请求 HTTP 200，结构、引用和材料支持通过。正文引用大小写补丁合入后独立复跑 14 项通过，首笔响应散列相同。 [首笔验收与补验](acceptance/v0.10/BAILIAN-E1-K1-LEAD-REPORT.md) · [来源与字段](versions/v0.10/bailian-source-review.md)
+- V10-03 页面和失败恢复已通过独立复核。双视口可信关闭 10/10，重试双触发只发一次，切图和切号后释放的旧响应没有覆盖页面，隔离 Run／CV 尝试／版本计数相同。 [V10-03 Lead 复核](acceptance/v0.10/V10-03-LEAD-REPORT.md)
+- V10-01 和 V10-02 在独立候选 `/private/tmp/medical-vision-v10-candidate` 通过 Lead 独立复核，基线 `710c67f`。检索 25 格命中、5 格无匹配；本地替身 30 格通过机器断言与 Lead 逐条语义核对，隔离合成数据库验证归属和错误引用。 [V10-01](acceptance/v0.10/V10-01-LEAD-REPORT.md) · [V10-02](acceptance/v0.10/V10-02-LEAD-REPORT.md) · [执行单](versions/v0.10/development-handoff.md)
+
 ### v0.9 交付状态（2026-11-17）
 
 - v0.9 Dev 隔离候选已交付，并通过 [Lead 本机复核](acceptance/v0.9/LEAD-REPORT.md)，已完成助手代验，[本机步骤](acceptance/v0.9/LOCAL-ACCEPTANCE.md)保留供复现。已验证一张获准样例本机 CV、五项原文、PNG／JPEG 输入、知识故障恢复、切号与保存报告；最终规则用已存 Evidence 回放，旧版兼容为合成回放。v0.9 [复盘](versions/v0.9-retrospective.md)已整理，v0.10–v0.17 继续规划。

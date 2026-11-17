@@ -1,0 +1,18 @@
+{
+  "database": "synthetic isolated PG 15556",
+  "owner_explanation": 200,
+  "other_user": 404,
+  "knowledge_version_bound": true,
+  "bad_version": 409,
+  "repeated_reads_do_not_create_runs_cv_or_revisions": true,
+  "before": {
+    "runs": 4,
+    "cv_attempts": 4,
+    "revisions": 0
+  },
+  "after": {
+    "runs": 4,
+    "cv_attempts": 4,
+    "revisions": 0
+  }
+}

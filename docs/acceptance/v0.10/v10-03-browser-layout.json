@@ -1,0 +1,84 @@
+[
+  {
+    "width": 1440,
+    "label": "肺不张",
+    "pos": {
+      "x": 995,
+      "y": 27,
+      "hit": "关闭"
+    },
+    "event": {
+      "trusted": true,
+      "label": "关闭",
+      "x": 995,
+      "y": 27
+    },
+    "closed": true
+  },
+  {
+    "width": 1440,
+    "label": "心影增大",
+    "pos": {
+      "x": 995,
+      "y": 27,
+      "hit": "关闭"
+    },
+    "event": {
+      "trusted": true,
+      "label": "关闭",
+      "x": 995,
+      "y": 27
+    },
+    "closed": true
+  },
+  {
+    "width": 1440,
+    "before": {
+      "width": 1440,
+      "scroll": 1440,
+      "text": true,
+      "source": true
+    }
+  },
+  {
+    "width": 390,
+    "label": "肺不张",
+    "pos": {
+      "x": 35,
+      "y": 27,
+      "hit": "关闭"
+    },
+    "event": {
+      "trusted": true,
+      "label": "关闭",
+      "x": 35,
+      "y": 27
+    },
+    "closed": true
+  },
+  {
+    "width": 390,
+    "label": "心影增大",
+    "pos": {
+      "x": 35,
+      "y": 27,
+      "hit": "关闭"
+    },
+    "event": {
+      "trusted": true,
+      "label": "关闭",
+      "x": 35,
+      "y": 27
+    },
+    "closed": true
+  },
+  {
+    "width": 390,
+    "before": {
+      "width": 390,
+      "scroll": 390,
+      "text": true,
+      "source": true
+    }
+  }
+]

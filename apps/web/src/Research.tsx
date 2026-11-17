@@ -5,6 +5,8 @@ import { LoadingOutlined } from "@ant-design/icons";
 import { Check } from "lucide-react";
 import { BackIconButton } from "./BackIconButton";
 import { KnowledgeDrawer } from "./KnowledgeDrawer";
+import { LocalExplanation } from "./LocalExplanation";
+import { TrialExplanations } from "./TrialExplanations";
 import { request } from "./identity";
 import { Viewer } from "./Images";
 import { RouteButton } from "./RouteButton";
@@ -77,7 +79,8 @@ function stageTone(status: string): StatusType {
   return "neutral";
 }
 const errors: Record<string, string> = {
-  cv_unavailable: "本机研究模型不可用或当前输入尚未获准，未生成分数；请核对配置与许可。",
+  cv_unavailable:
+    "本机研究模型不可用或当前输入尚未获准，未生成分数；请核对配置与许可。",
   explanation_unavailable: "解释服务不可用，已完成的证据仍保留。",
   explanation_timeout: "解释服务超时，已完成的证据仍保留。",
   explanation_provider_json: "解释服务返回格式无效，证据已保留。",
@@ -251,6 +254,9 @@ function RunResultForId({
     ),
     [selectedEvidence, setSelectedEvidence] = useState<string | null>(null),
     [selectedKnowledge, setSelectedKnowledge] = useState<string | null>(null),
+    [selectedKnowledgeCatalog, setSelectedKnowledgeCatalog] = useState<
+      string | null
+    >(null),
     [located, setLocated] = useState<string | null>(null),
     [draftStatus, setDraftStatus] = useState("草稿状态核对中"),
     [formalStatus, setFormalStatus] = useState("正式版本状态核对中");
@@ -607,7 +613,10 @@ function RunResultForId({
                             <Button
                               type="link"
                               aria-label={`查看${label}的通用知识`}
-                              onClick={() => setSelectedKnowledge(reference)}
+                              onClick={() => {
+                                setSelectedKnowledgeCatalog(null);
+                                setSelectedKnowledge(reference);
+                              }}
                             >
                               查看知识
                             </Button>
@@ -758,6 +767,24 @@ function RunResultForId({
                       ))}
                     </Disclosure>
                   </SurfaceCard>
+                  {run.evidence && (
+                    <TrialExplanations
+                      runId={run.id}
+                      evidence={run.evidence.items}
+                      onEvidence={setSelectedEvidence}
+                      onIdentityFailure={onIdentityFailure}
+                    />
+                  )}
+                  {run.evidence && (
+                    <LocalExplanation
+                      runId={run.id}
+                      onOpenKnowledge={(reference, catalogSha) => {
+                        setSelectedKnowledgeCatalog(catalogSha);
+                        setSelectedKnowledge(reference);
+                      }}
+                      onIdentityFailure={onIdentityFailure}
+                    />
+                  )}
                 </div>
                 <div
                   hidden={tab !== "checks"}
@@ -843,6 +870,7 @@ function RunResultForId({
             <KnowledgeDrawer
               runId={run.id}
               reference={selectedKnowledge}
+              catalogSha={selectedKnowledgeCatalog}
               onClose={() => setSelectedKnowledge(null)}
               onIdentityFailure={onIdentityFailure}
             />

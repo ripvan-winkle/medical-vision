@@ -18,18 +18,27 @@ type Entry = {
 type State = {
   reference: string;
   scope: string;
-  status: "loading" | "ready" | "not_configured" | "not_found" | "read_failed";
+  catalogSha: string | null;
+  status:
+    | "loading"
+    | "ready"
+    | "not_configured"
+    | "not_found"
+    | "read_failed"
+    | "version_changed";
   entry?: Entry;
 };
 
 export function KnowledgeDrawer({
   runId,
   reference,
+  catalogSha,
   onClose,
   onIdentityFailure,
 }: {
   runId: string;
   reference: string | null;
+  catalogSha?: string | null;
   onClose: () => void;
   onIdentityFailure: (reason: "401" | "503") => void;
 }) {
@@ -41,11 +50,18 @@ export function KnowledgeDrawer({
   useEffect(() => {
     if (!reference || !active) return;
     const controller = new AbortController();
-    setState({ reference, scope, status: "loading" });
+    setState({
+      reference,
+      scope,
+      catalogSha: catalogSha || null,
+      status: "loading",
+    });
     void (async () => {
       try {
         const response = await fetch(
-          `/api/research-runs/${runId}/knowledge/${reference}`,
+          catalogSha
+            ? `/api/research-runs/${runId}/v10-local-knowledge/${reference}?catalog_sha256=${encodeURIComponent(catalogSha)}`
+            : `/api/research-runs/${runId}/knowledge/${reference}`,
           {
             credentials: "same-origin",
             cache: "no-store",
@@ -63,23 +79,46 @@ export function KnowledgeDrawer({
           setState({
             reference,
             scope,
+            catalogSha: catalogSha || null,
             status:
-              code === "not_configured" || code === "not_found"
+              code === "not_configured" ||
+              code === "not_found" ||
+              code === "version_changed"
                 ? code
                 : "read_failed",
           });
         } else if (data.reference === reference)
-          setState({ reference, scope, status: "ready", entry: data });
-        else setState({ reference, scope, status: "read_failed" });
+          setState({
+            reference,
+            scope,
+            catalogSha: catalogSha || null,
+            status: "ready",
+            entry: data,
+          });
+        else
+          setState({
+            reference,
+            scope,
+            catalogSha: catalogSha || null,
+            status: "read_failed",
+          });
       } catch {
         if (!controller.signal.aborted)
-          setState({ reference, scope, status: "read_failed" });
+          setState({
+            reference,
+            scope,
+            catalogSha: catalogSha || null,
+            status: "read_failed",
+          });
       }
     })();
     return () => controller.abort();
-  }, [runId, reference, retry, onIdentityFailure, active, scope]);
+  }, [runId, reference, catalogSha, retry, onIdentityFailure, active, scope]);
   const current =
-    state?.reference === reference && state.scope === scope && active
+    state?.reference === reference &&
+    state.scope === scope &&
+    state.catalogSha === (catalogSha || null) &&
+    active
       ? state
       : null;
   return (
@@ -103,6 +142,13 @@ export function KnowledgeDrawer({
         )}
         {current?.status === "not_found" && (
           <Alert type="info" showIcon title="该知识条目暂缺。" />
+        )}
+        {current?.status === "version_changed" && (
+          <Alert
+            type="warning"
+            showIcon
+            title="知识版本已变更，请重新读取本地解释。"
+          />
         )}
         {current?.status === "read_failed" && (
           <>

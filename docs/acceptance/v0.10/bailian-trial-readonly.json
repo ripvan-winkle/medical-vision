@@ -1,0 +1,9 @@
+{
+  "trial_db": "127.0.0.1:15567/vision_app",
+  "synthetic_evidence": true,
+  "status": "not_started",
+  "attempt_rows_before": 0,
+  "attempt_rows_after": 0,
+  "provider_calls": 0,
+  "outbound_guard": "all non-TestClient HTTP blocked"
+}

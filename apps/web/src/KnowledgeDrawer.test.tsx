@@ -163,3 +163,29 @@ it("hides an earlier owner's delayed knowledge response after an identity change
   resolveFirst(new Response(JSON.stringify(entry("E1", "肺不张"))));
   await waitFor(() => expect(screen.queryByText("肺不张通用概念")).toBeNull());
 });
+
+it("binds the local source request to the catalog version", async () => {
+  const fetcher = vi
+    .fn()
+    .mockResolvedValue(
+      new Response(JSON.stringify({ detail: { code: "version_changed" } }), {
+        status: 409,
+      }),
+    );
+  vi.stubGlobal("fetch", fetcher);
+  render(
+    <KnowledgeDrawer
+      runId="run"
+      reference="E1"
+      catalogSha={"a".repeat(64)}
+      onClose={() => {}}
+      onIdentityFailure={() => {}}
+    />,
+  );
+  expect(
+    await screen.findByText("知识版本已变更，请重新读取本地解释。"),
+  ).toBeTruthy();
+  expect(String(fetcher.mock.calls[0][0])).toContain(
+    `/v10-local-knowledge/E1?catalog_sha256=${"a".repeat(64)}`,
+  );
+});

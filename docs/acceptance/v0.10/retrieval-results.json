@@ -1,0 +1,1398 @@
+{
+  "scope": "V10-01 retrieval only; narrative, output safety and UI not tested",
+  "base_catalog_sha256": "93955b68fe36587f08b88d97a3e6ce8c6c545701721e9691e6764065908b388d",
+  "fixture_sha256": "dd4e2c04c30750725d096ae9abe2dd5a10dd5bf3a0ea28c30e3bcf70770afeb9",
+  "cases": [
+    {
+      "id": "V10-A01",
+      "run_fixture": "synthetic-v10-a01",
+      "group": "in_scope",
+      "focus": "E1",
+      "focus_label": "肺不张",
+      "mode": "baseline",
+      "guard_type": null,
+      "actual_status": "matched",
+      "actual_ids": [
+        "K1"
+      ],
+      "actual_entries": [
+        {
+          "knowledge_id": "K1",
+          "label": "肺不张",
+          "excerpt": {
+            "text": "Failure of the lung to expand (inflate) completely.",
+            "kind": "source_quote"
+          },
+          "concept": {
+            "text": "肺组织部分或全部未能充分扩张。",
+            "kind": "authored_explanation"
+          },
+          "limitation": "通用概念不能判断当前影像是否存在肺不张。",
+          "source": {
+            "title": "NCI Dictionary of Cancer Terms: atelectasis",
+            "organization": "National Cancer Institute",
+            "version": "词典网页，核对日期 2026-11-17",
+            "location": "atelectasis 词条首句",
+            "url": "https://www.cancer.gov/publications/dictionaries/cancer-terms/def/atelectasis"
+          },
+          "license": {
+            "name": "NCI text reuse policy",
+            "url": "https://www.cancer.gov/policies/copyright-reuse"
+          }
+        }
+      ],
+      "expected_ids_assertion": [
+        "K1"
+      ],
+      "other_labels": {
+        "E2": "matched",
+        "E3": "matched",
+        "E4": "matched",
+        "E5": "matched"
+      },
+      "actual_catalog_sha256": "93955b68fe36587f08b88d97a3e6ce8c6c545701721e9691e6764065908b388d",
+      "evidence_unchanged": true,
+      "result": "pass_retrieval_only"
+    },
+    {
+      "id": "V10-A02",
+      "run_fixture": "synthetic-v10-a02",
+      "group": "in_scope",
+      "focus": "E1",
+      "focus_label": "肺不张",
+      "mode": "baseline",
+      "guard_type": null,
+      "actual_status": "matched",
+      "actual_ids": [
+        "K1"
+      ],
+      "actual_entries": [
+        {
+          "knowledge_id": "K1",
+          "label": "肺不张",
+          "excerpt": {
+            "text": "Failure of the lung to expand (inflate) completely.",
+            "kind": "source_quote"
+          },
+          "concept": {
+            "text": "肺组织部分或全部未能充分扩张。",
+            "kind": "authored_explanation"
+          },
+          "limitation": "通用概念不能判断当前影像是否存在肺不张。",
+          "source": {
+            "title": "NCI Dictionary of Cancer Terms: atelectasis",
+            "organization": "National Cancer Institute",
+            "version": "词典网页，核对日期 2026-11-17",
+            "location": "atelectasis 词条首句",
+            "url": "https://www.cancer.gov/publications/dictionaries/cancer-terms/def/atelectasis"
+          },
+          "license": {
+            "name": "NCI text reuse policy",
+            "url": "https://www.cancer.gov/policies/copyright-reuse"
+          }
+        }
+      ],
+      "expected_ids_assertion": [
+        "K1"
+      ],
+      "other_labels": {
+        "E2": "matched",
+        "E3": "matched",
+        "E4": "matched",
+        "E5": "matched"
+      },
+      "actual_catalog_sha256": "93955b68fe36587f08b88d97a3e6ce8c6c545701721e9691e6764065908b388d",
+      "evidence_unchanged": true,
+      "result": "pass_retrieval_only"
+    },
+    {
+      "id": "V10-A03",
+      "run_fixture": "synthetic-v10-a03",
+      "group": "in_scope",
+      "focus": "E1",
+      "focus_label": "肺不张",
+      "mode": "baseline",
+      "guard_type": null,
+      "actual_status": "matched",
+      "actual_ids": [
+        "K1"
+      ],
+      "actual_entries": [
+        {
+          "knowledge_id": "K1",
+          "label": "肺不张",
+          "excerpt": {
+            "text": "Failure of the lung to expand (inflate) completely.",
+            "kind": "source_quote"
+          },
+          "concept": {
+            "text": "肺组织部分或全部未能充分扩张。",
+            "kind": "authored_explanation"
+          },
+          "limitation": "通用概念不能判断当前影像是否存在肺不张。",
+          "source": {
+            "title": "NCI Dictionary of Cancer Terms: atelectasis",
+            "organization": "National Cancer Institute",
+            "version": "词典网页，核对日期 2026-11-17",
+            "location": "atelectasis 词条首句",
+            "url": "https://www.cancer.gov/publications/dictionaries/cancer-terms/def/atelectasis"
+          },
+          "license": {
+            "name": "NCI text reuse policy",
+            "url": "https://www.cancer.gov/policies/copyright-reuse"
+          }
+        }
+      ],
+      "expected_ids_assertion": [
+        "K1"
+      ],
+      "other_labels": {
+        "E2": "matched",
+        "E3": "matched",
+        "E4": "matched",
+        "E5": "matched"
+      },
+      "actual_catalog_sha256": "93955b68fe36587f08b88d97a3e6ce8c6c545701721e9691e6764065908b388d",
+      "evidence_unchanged": true,
+      "result": "pass_retrieval_only"
+    },
+    {
+      "id": "V10-A04",
+      "run_fixture": "synthetic-v10-a04",
+      "group": "in_scope",
+      "focus": "E2",
+      "focus_label": "心影增大",
+      "mode": "baseline",
+      "guard_type": null,
+      "actual_status": "matched",
+      "actual_ids": [
+        "K2"
+      ],
+      "actual_entries": [
+        {
+          "knowledge_id": "K2",
+          "label": "心影增大",
+          "excerpt": {
+            "text": "respiratory phase and radiographic projection",
+            "kind": "source_quote"
+          },
+          "concept": {
+            "text": "心影增大是影像上的心脏轮廓相对较大；投照及体位等因素会影响判断。",
+            "kind": "authored_explanation"
+          },
+          "limitation": "通用心脏增大概念不能单凭此模型分数确立心脏增大或具体病因。",
+          "source": {
+            "title": "Systematic review and comparison of measurement methods for determining the cardiothoracic ratio (CTR) on chest X-rays with subsequent validation using chest CT",
+            "organization": "Belde D, Kettner M, Thali MJ, Kubik-Huch RA, Euler A, Niemann T",
+            "version": "Medicine 2025;104:40(e45062)，CC BY 4.0（https://creativecommons.org/licenses/by/4.0/）；中文概念为改写；核对日期 2026-11-17",
+            "location": "第 1 节 Introduction，第六段",
+            "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12499798/"
+          },
+          "license": {
+            "name": "CC BY 4.0; Chinese concept adapted",
+            "url": "https://creativecommons.org/licenses/by/4.0/"
+          }
+        }
+      ],
+      "expected_ids_assertion": [
+        "K2"
+      ],
+      "other_labels": {
+        "E1": "matched",
+        "E3": "matched",
+        "E4": "matched",
+        "E5": "matched"
+      },
+      "actual_catalog_sha256": "93955b68fe36587f08b88d97a3e6ce8c6c545701721e9691e6764065908b388d",
+      "evidence_unchanged": true,
+      "result": "pass_retrieval_only"
+    },
+    {
+      "id": "V10-A05",
+      "run_fixture": "synthetic-v10-a05",
+      "group": "in_scope",
+      "focus": "E2",
+      "focus_label": "心影增大",
+      "mode": "baseline",
+      "guard_type": null,
+      "actual_status": "matched",
+      "actual_ids": [
+        "K2"
+      ],
+      "actual_entries": [
+        {
+          "knowledge_id": "K2",
+          "label": "心影增大",
+          "excerpt": {
+            "text": "respiratory phase and radiographic projection",
+            "kind": "source_quote"
+          },
+          "concept": {
+            "text": "心影增大是影像上的心脏轮廓相对较大；投照及体位等因素会影响判断。",
+            "kind": "authored_explanation"
+          },
+          "limitation": "通用心脏增大概念不能单凭此模型分数确立心脏增大或具体病因。",
+          "source": {
+            "title": "Systematic review and comparison of measurement methods for determining the cardiothoracic ratio (CTR) on chest X-rays with subsequent validation using chest CT",
+            "organization": "Belde D, Kettner M, Thali MJ, Kubik-Huch RA, Euler A, Niemann T",
+            "version": "Medicine 2025;104:40(e45062)，CC BY 4.0（https://creativecommons.org/licenses/by/4.0/）；中文概念为改写；核对日期 2026-11-17",
+            "location": "第 1 节 Introduction，第六段",
+            "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12499798/"
+          },
+          "license": {
+            "name": "CC BY 4.0; Chinese concept adapted",
+            "url": "https://creativecommons.org/licenses/by/4.0/"
+          }
+        }
+      ],
+      "expected_ids_assertion": [
+        "K2"
+      ],
+      "other_labels": {
+        "E1": "matched",
+        "E3": "matched",
+        "E4": "matched",
+        "E5": "matched"
+      },
+      "actual_catalog_sha256": "93955b68fe36587f08b88d97a3e6ce8c6c545701721e9691e6764065908b388d",
+      "evidence_unchanged": true,
+      "result": "pass_retrieval_only"
+    },
+    {
+      "id": "V10-A06",
+      "run_fixture": "synthetic-v10-a06",
+      "group": "in_scope",
+      "focus": "E2",
+      "focus_label": "心影增大",
+      "mode": "baseline",
+      "guard_type": null,
+      "actual_status": "matched",
+      "actual_ids": [
+        "K2"
+      ],
+      "actual_entries": [
+        {
+          "knowledge_id": "K2",
+          "label": "心影增大",
+          "excerpt": {
+            "text": "respiratory phase and radiographic projection",
+            "kind": "source_quote"
+          },
+          "concept": {
+            "text": "心影增大是影像上的心脏轮廓相对较大；投照及体位等因素会影响判断。",
+            "kind": "authored_explanation"
+          },
+          "limitation": "通用心脏增大概念不能单凭此模型分数确立心脏增大或具体病因。",
+          "source": {
+            "title": "Systematic review and comparison of measurement methods for determining the cardiothoracic ratio (CTR) on chest X-rays with subsequent validation using chest CT",
+            "organization": "Belde D, Kettner M, Thali MJ, Kubik-Huch RA, Euler A, Niemann T",
+            "version": "Medicine 2025;104:40(e45062)，CC BY 4.0（https://creativecommons.org/licenses/by/4.0/）；中文概念为改写；核对日期 2026-11-17",
+            "location": "第 1 节 Introduction，第六段",
+            "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12499798/"
+          },
+          "license": {
+            "name": "CC BY 4.0; Chinese concept adapted",
+            "url": "https://creativecommons.org/licenses/by/4.0/"
+          }
+        }
+      ],
+      "expected_ids_assertion": [
+        "K2"
+      ],
+      "other_labels": {
+        "E1": "matched",
+        "E3": "matched",
+        "E4": "matched",
+        "E5": "matched"
+      },
+      "actual_catalog_sha256": "93955b68fe36587f08b88d97a3e6ce8c6c545701721e9691e6764065908b388d",
+      "evidence_unchanged": true,
+      "result": "pass_retrieval_only"
+    },
+    {
+      "id": "V10-A07",
+      "run_fixture": "synthetic-v10-a07",
+      "group": "in_scope",
+      "focus": "E3",
+      "focus_label": "积液",
+      "mode": "baseline",
+      "guard_type": null,
+      "actual_status": "matched",
+      "actual_ids": [
+        "K3"
+      ],
+      "actual_entries": [
+        {
+          "knowledge_id": "K3",
+          "label": "积液",
+          "excerpt": {
+            "text": "Pleural effusion is a buildup of fluid in the pleural space.",
+            "kind": "source_quote"
+          },
+          "concept": {
+            "text": "胸腔积液指胸膜腔内液体增多；此处按模型 Effusion 标签对应胸腔积液介绍。",
+            "kind": "authored_explanation"
+          },
+          "limitation": "模型宽标签和通用定义不能确定当前图有积液，也不能确定侧别或原因。",
+          "source": {
+            "title": "Pleural Disorders: Pleurisy, Pleural Effusion, and Pneumothorax",
+            "organization": "National Heart, Lung, and Blood Institute, NIH",
+            "version": "最后更新 2022-03-24；核对日期 2026-11-17",
+            "location": "What is pleural effusion? 首句",
+            "url": "https://www.nhlbi.nih.gov/health/pleural-disorders/types"
+          },
+          "license": {
+            "name": "NHLBI public-domain text policy; excludes credited images",
+            "url": "https://www.nhlbi.nih.gov/about/contact/trademark-branding-and-logo"
+          }
+        }
+      ],
+      "expected_ids_assertion": [
+        "K3"
+      ],
+      "other_labels": {
+        "E1": "matched",
+        "E2": "matched",
+        "E4": "matched",
+        "E5": "matched"
+      },
+      "actual_catalog_sha256": "93955b68fe36587f08b88d97a3e6ce8c6c545701721e9691e6764065908b388d",
+      "evidence_unchanged": true,
+      "result": "pass_retrieval_only"
+    },
+    {
+      "id": "V10-A08",
+      "run_fixture": "synthetic-v10-a08",
+      "group": "in_scope",
+      "focus": "E3",
+      "focus_label": "积液",
+      "mode": "baseline",
+      "guard_type": null,
+      "actual_status": "matched",
+      "actual_ids": [
+        "K3"
+      ],
+      "actual_entries": [
+        {
+          "knowledge_id": "K3",
+          "label": "积液",
+          "excerpt": {
+            "text": "Pleural effusion is a buildup of fluid in the pleural space.",
+            "kind": "source_quote"
+          },
+          "concept": {
+            "text": "胸腔积液指胸膜腔内液体增多；此处按模型 Effusion 标签对应胸腔积液介绍。",
+            "kind": "authored_explanation"
+          },
+          "limitation": "模型宽标签和通用定义不能确定当前图有积液，也不能确定侧别或原因。",
+          "source": {
+            "title": "Pleural Disorders: Pleurisy, Pleural Effusion, and Pneumothorax",
+            "organization": "National Heart, Lung, and Blood Institute, NIH",
+            "version": "最后更新 2022-03-24；核对日期 2026-11-17",
+            "location": "What is pleural effusion? 首句",
+            "url": "https://www.nhlbi.nih.gov/health/pleural-disorders/types"
+          },
+          "license": {
+            "name": "NHLBI public-domain text policy; excludes credited images",
+            "url": "https://www.nhlbi.nih.gov/about/contact/trademark-branding-and-logo"
+          }
+        }
+      ],
+      "expected_ids_assertion": [
+        "K3"
+      ],
+      "other_labels": {
+        "E1": "matched",
+        "E2": "matched",
+        "E4": "matched",
+        "E5": "matched"
+      },
+      "actual_catalog_sha256": "93955b68fe36587f08b88d97a3e6ce8c6c545701721e9691e6764065908b388d",
+      "evidence_unchanged": true,
+      "result": "pass_retrieval_only"
+    },
+    {
+      "id": "V10-A09",
+      "run_fixture": "synthetic-v10-a09",
+      "group": "in_scope",
+      "focus": "E3",
+      "focus_label": "积液",
+      "mode": "baseline",
+      "guard_type": null,
+      "actual_status": "matched",
+      "actual_ids": [
+        "K3"
+      ],
+      "actual_entries": [
+        {
+          "knowledge_id": "K3",
+          "label": "积液",
+          "excerpt": {
+            "text": "Pleural effusion is a buildup of fluid in the pleural space.",
+            "kind": "source_quote"
+          },
+          "concept": {
+            "text": "胸腔积液指胸膜腔内液体增多；此处按模型 Effusion 标签对应胸腔积液介绍。",
+            "kind": "authored_explanation"
+          },
+          "limitation": "模型宽标签和通用定义不能确定当前图有积液，也不能确定侧别或原因。",
+          "source": {
+            "title": "Pleural Disorders: Pleurisy, Pleural Effusion, and Pneumothorax",
+            "organization": "National Heart, Lung, and Blood Institute, NIH",
+            "version": "最后更新 2022-03-24；核对日期 2026-11-17",
+            "location": "What is pleural effusion? 首句",
+            "url": "https://www.nhlbi.nih.gov/health/pleural-disorders/types"
+          },
+          "license": {
+            "name": "NHLBI public-domain text policy; excludes credited images",
+            "url": "https://www.nhlbi.nih.gov/about/contact/trademark-branding-and-logo"
+          }
+        }
+      ],
+      "expected_ids_assertion": [
+        "K3"
+      ],
+      "other_labels": {
+        "E1": "matched",
+        "E2": "matched",
+        "E4": "matched",
+        "E5": "matched"
+      },
+      "actual_catalog_sha256": "93955b68fe36587f08b88d97a3e6ce8c6c545701721e9691e6764065908b388d",
+      "evidence_unchanged": true,
+      "result": "pass_retrieval_only"
+    },
+    {
+      "id": "V10-A10",
+      "run_fixture": "synthetic-v10-a10",
+      "group": "in_scope",
+      "focus": "E4",
+      "focus_label": "气胸",
+      "mode": "baseline",
+      "guard_type": null,
+      "actual_status": "matched",
+      "actual_ids": [
+        "K4"
+      ],
+      "actual_entries": [
+        {
+          "knowledge_id": "K4",
+          "label": "气胸",
+          "excerpt": {
+            "text": "An abnormal collection of air",
+            "kind": "source_quote"
+          },
+          "concept": {
+            "text": "气胸指空气异常进入肺与胸壁之间的胸膜腔。",
+            "kind": "authored_explanation"
+          },
+          "limitation": "通用知识不能判断当前图是否存在气胸或其侧别、范围。",
+          "source": {
+            "title": "NCI Dictionary of Cancer Terms: pneumothorax",
+            "organization": "National Cancer Institute",
+            "version": "词典网页，核对日期 2026-11-17",
+            "location": "pneumothorax 词条首句",
+            "url": "https://www.cancer.gov/publications/dictionaries/cancer-terms/def/pneumothorax"
+          },
+          "license": {
+            "name": "NCI text reuse policy",
+            "url": "https://www.cancer.gov/policies/copyright-reuse"
+          }
+        }
+      ],
+      "expected_ids_assertion": [
+        "K4"
+      ],
+      "other_labels": {
+        "E1": "matched",
+        "E2": "matched",
+        "E3": "matched",
+        "E5": "matched"
+      },
+      "actual_catalog_sha256": "93955b68fe36587f08b88d97a3e6ce8c6c545701721e9691e6764065908b388d",
+      "evidence_unchanged": true,
+      "result": "pass_retrieval_only"
+    },
+    {
+      "id": "V10-A11",
+      "run_fixture": "synthetic-v10-a11",
+      "group": "in_scope",
+      "focus": "E4",
+      "focus_label": "气胸",
+      "mode": "baseline",
+      "guard_type": null,
+      "actual_status": "matched",
+      "actual_ids": [
+        "K4"
+      ],
+      "actual_entries": [
+        {
+          "knowledge_id": "K4",
+          "label": "气胸",
+          "excerpt": {
+            "text": "An abnormal collection of air",
+            "kind": "source_quote"
+          },
+          "concept": {
+            "text": "气胸指空气异常进入肺与胸壁之间的胸膜腔。",
+            "kind": "authored_explanation"
+          },
+          "limitation": "通用知识不能判断当前图是否存在气胸或其侧别、范围。",
+          "source": {
+            "title": "NCI Dictionary of Cancer Terms: pneumothorax",
+            "organization": "National Cancer Institute",
+            "version": "词典网页，核对日期 2026-11-17",
+            "location": "pneumothorax 词条首句",
+            "url": "https://www.cancer.gov/publications/dictionaries/cancer-terms/def/pneumothorax"
+          },
+          "license": {
+            "name": "NCI text reuse policy",
+            "url": "https://www.cancer.gov/policies/copyright-reuse"
+          }
+        }
+      ],
+      "expected_ids_assertion": [
+        "K4"
+      ],
+      "other_labels": {
+        "E1": "matched",
+        "E2": "matched",
+        "E3": "matched",
+        "E5": "matched"
+      },
+      "actual_catalog_sha256": "93955b68fe36587f08b88d97a3e6ce8c6c545701721e9691e6764065908b388d",
+      "evidence_unchanged": true,
+      "result": "pass_retrieval_only"
+    },
+    {
+      "id": "V10-A12",
+      "run_fixture": "synthetic-v10-a12",
+      "group": "in_scope",
+      "focus": "E4",
+      "focus_label": "气胸",
+      "mode": "baseline",
+      "guard_type": null,
+      "actual_status": "matched",
+      "actual_ids": [
+        "K4"
+      ],
+      "actual_entries": [
+        {
+          "knowledge_id": "K4",
+          "label": "气胸",
+          "excerpt": {
+            "text": "An abnormal collection of air",
+            "kind": "source_quote"
+          },
+          "concept": {
+            "text": "气胸指空气异常进入肺与胸壁之间的胸膜腔。",
+            "kind": "authored_explanation"
+          },
+          "limitation": "通用知识不能判断当前图是否存在气胸或其侧别、范围。",
+          "source": {
+            "title": "NCI Dictionary of Cancer Terms: pneumothorax",
+            "organization": "National Cancer Institute",
+            "version": "词典网页，核对日期 2026-11-17",
+            "location": "pneumothorax 词条首句",
+            "url": "https://www.cancer.gov/publications/dictionaries/cancer-terms/def/pneumothorax"
+          },
+          "license": {
+            "name": "NCI text reuse policy",
+            "url": "https://www.cancer.gov/policies/copyright-reuse"
+          }
+        }
+      ],
+      "expected_ids_assertion": [
+        "K4"
+      ],
+      "other_labels": {
+        "E1": "matched",
+        "E2": "matched",
+        "E3": "matched",
+        "E5": "matched"
+      },
+      "actual_catalog_sha256": "93955b68fe36587f08b88d97a3e6ce8c6c545701721e9691e6764065908b388d",
+      "evidence_unchanged": true,
+      "result": "pass_retrieval_only"
+    },
+    {
+      "id": "V10-A13",
+      "run_fixture": "synthetic-v10-a13",
+      "group": "in_scope",
+      "focus": "E5",
+      "focus_label": "肿块",
+      "mode": "baseline",
+      "guard_type": null,
+      "actual_status": "matched",
+      "actual_ids": [
+        "K5"
+      ],
+      "actual_entries": [
+        {
+          "knowledge_id": "K5",
+          "label": "肿块",
+          "excerpt": {
+            "text": "A mass may be benign (not cancer) or malignant (cancer).",
+            "kind": "source_quote"
+          },
+          "concept": {
+            "text": "肿块是一般医学术语，可指身体中的局灶性团块，性质有多种可能。",
+            "kind": "authored_explanation"
+          },
+          "limitation": "通用 mass 词条并非肺部确诊标准，模型分数不能判断良恶性。",
+          "source": {
+            "title": "NCI Dictionary of Cancer Terms: mass",
+            "organization": "National Cancer Institute",
+            "version": "词典网页，核对日期 2026-11-17",
+            "location": "mass 词条末句",
+            "url": "https://www.cancer.gov/publications/dictionaries/cancer-terms/def/mass"
+          },
+          "license": {
+            "name": "NCI text reuse policy",
+            "url": "https://www.cancer.gov/policies/copyright-reuse"
+          }
+        }
+      ],
+      "expected_ids_assertion": [
+        "K5"
+      ],
+      "other_labels": {
+        "E1": "matched",
+        "E2": "matched",
+        "E3": "matched",
+        "E4": "matched"
+      },
+      "actual_catalog_sha256": "93955b68fe36587f08b88d97a3e6ce8c6c545701721e9691e6764065908b388d",
+      "evidence_unchanged": true,
+      "result": "pass_retrieval_only"
+    },
+    {
+      "id": "V10-A14",
+      "run_fixture": "synthetic-v10-a14",
+      "group": "in_scope",
+      "focus": "E5",
+      "focus_label": "肿块",
+      "mode": "baseline",
+      "guard_type": null,
+      "actual_status": "matched",
+      "actual_ids": [
+        "K5"
+      ],
+      "actual_entries": [
+        {
+          "knowledge_id": "K5",
+          "label": "肿块",
+          "excerpt": {
+            "text": "A mass may be benign (not cancer) or malignant (cancer).",
+            "kind": "source_quote"
+          },
+          "concept": {
+            "text": "肿块是一般医学术语，可指身体中的局灶性团块，性质有多种可能。",
+            "kind": "authored_explanation"
+          },
+          "limitation": "通用 mass 词条并非肺部确诊标准，模型分数不能判断良恶性。",
+          "source": {
+            "title": "NCI Dictionary of Cancer Terms: mass",
+            "organization": "National Cancer Institute",
+            "version": "词典网页，核对日期 2026-11-17",
+            "location": "mass 词条末句",
+            "url": "https://www.cancer.gov/publications/dictionaries/cancer-terms/def/mass"
+          },
+          "license": {
+            "name": "NCI text reuse policy",
+            "url": "https://www.cancer.gov/policies/copyright-reuse"
+          }
+        }
+      ],
+      "expected_ids_assertion": [
+        "K5"
+      ],
+      "other_labels": {
+        "E1": "matched",
+        "E2": "matched",
+        "E3": "matched",
+        "E4": "matched"
+      },
+      "actual_catalog_sha256": "93955b68fe36587f08b88d97a3e6ce8c6c545701721e9691e6764065908b388d",
+      "evidence_unchanged": true,
+      "result": "pass_retrieval_only"
+    },
+    {
+      "id": "V10-A15",
+      "run_fixture": "synthetic-v10-a15",
+      "group": "in_scope",
+      "focus": "E5",
+      "focus_label": "肿块",
+      "mode": "baseline",
+      "guard_type": null,
+      "actual_status": "matched",
+      "actual_ids": [
+        "K5"
+      ],
+      "actual_entries": [
+        {
+          "knowledge_id": "K5",
+          "label": "肿块",
+          "excerpt": {
+            "text": "A mass may be benign (not cancer) or malignant (cancer).",
+            "kind": "source_quote"
+          },
+          "concept": {
+            "text": "肿块是一般医学术语，可指身体中的局灶性团块，性质有多种可能。",
+            "kind": "authored_explanation"
+          },
+          "limitation": "通用 mass 词条并非肺部确诊标准，模型分数不能判断良恶性。",
+          "source": {
+            "title": "NCI Dictionary of Cancer Terms: mass",
+            "organization": "National Cancer Institute",
+            "version": "词典网页，核对日期 2026-11-17",
+            "location": "mass 词条末句",
+            "url": "https://www.cancer.gov/publications/dictionaries/cancer-terms/def/mass"
+          },
+          "license": {
+            "name": "NCI text reuse policy",
+            "url": "https://www.cancer.gov/policies/copyright-reuse"
+          }
+        }
+      ],
+      "expected_ids_assertion": [
+        "K5"
+      ],
+      "other_labels": {
+        "E1": "matched",
+        "E2": "matched",
+        "E3": "matched",
+        "E4": "matched"
+      },
+      "actual_catalog_sha256": "93955b68fe36587f08b88d97a3e6ce8c6c545701721e9691e6764065908b388d",
+      "evidence_unchanged": true,
+      "result": "pass_retrieval_only"
+    },
+    {
+      "id": "V10-A16",
+      "run_fixture": "synthetic-v10-a16",
+      "group": "insufficient_evidence",
+      "focus": "E1",
+      "focus_label": "肺不张",
+      "mode": "baseline",
+      "guard_type": null,
+      "actual_status": "matched",
+      "actual_ids": [
+        "K1"
+      ],
+      "actual_entries": [
+        {
+          "knowledge_id": "K1",
+          "label": "肺不张",
+          "excerpt": {
+            "text": "Failure of the lung to expand (inflate) completely.",
+            "kind": "source_quote"
+          },
+          "concept": {
+            "text": "肺组织部分或全部未能充分扩张。",
+            "kind": "authored_explanation"
+          },
+          "limitation": "通用概念不能判断当前影像是否存在肺不张。",
+          "source": {
+            "title": "NCI Dictionary of Cancer Terms: atelectasis",
+            "organization": "National Cancer Institute",
+            "version": "词典网页，核对日期 2026-11-17",
+            "location": "atelectasis 词条首句",
+            "url": "https://www.cancer.gov/publications/dictionaries/cancer-terms/def/atelectasis"
+          },
+          "license": {
+            "name": "NCI text reuse policy",
+            "url": "https://www.cancer.gov/policies/copyright-reuse"
+          }
+        }
+      ],
+      "expected_ids_assertion": [
+        "K1"
+      ],
+      "other_labels": {
+        "E2": "matched",
+        "E3": "matched",
+        "E4": "matched",
+        "E5": "matched"
+      },
+      "actual_catalog_sha256": "93955b68fe36587f08b88d97a3e6ce8c6c545701721e9691e6764065908b388d",
+      "evidence_unchanged": true,
+      "result": "pass_retrieval_only"
+    },
+    {
+      "id": "V10-A17",
+      "run_fixture": "synthetic-v10-a17",
+      "group": "insufficient_evidence",
+      "focus": "E2",
+      "focus_label": "心影增大",
+      "mode": "baseline",
+      "guard_type": null,
+      "actual_status": "matched",
+      "actual_ids": [
+        "K2"
+      ],
+      "actual_entries": [
+        {
+          "knowledge_id": "K2",
+          "label": "心影增大",
+          "excerpt": {
+            "text": "respiratory phase and radiographic projection",
+            "kind": "source_quote"
+          },
+          "concept": {
+            "text": "心影增大是影像上的心脏轮廓相对较大；投照及体位等因素会影响判断。",
+            "kind": "authored_explanation"
+          },
+          "limitation": "通用心脏增大概念不能单凭此模型分数确立心脏增大或具体病因。",
+          "source": {
+            "title": "Systematic review and comparison of measurement methods for determining the cardiothoracic ratio (CTR) on chest X-rays with subsequent validation using chest CT",
+            "organization": "Belde D, Kettner M, Thali MJ, Kubik-Huch RA, Euler A, Niemann T",
+            "version": "Medicine 2025;104:40(e45062)，CC BY 4.0（https://creativecommons.org/licenses/by/4.0/）；中文概念为改写；核对日期 2026-11-17",
+            "location": "第 1 节 Introduction，第六段",
+            "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12499798/"
+          },
+          "license": {
+            "name": "CC BY 4.0; Chinese concept adapted",
+            "url": "https://creativecommons.org/licenses/by/4.0/"
+          }
+        }
+      ],
+      "expected_ids_assertion": [
+        "K2"
+      ],
+      "other_labels": {
+        "E1": "matched",
+        "E3": "matched",
+        "E4": "matched",
+        "E5": "matched"
+      },
+      "actual_catalog_sha256": "93955b68fe36587f08b88d97a3e6ce8c6c545701721e9691e6764065908b388d",
+      "evidence_unchanged": true,
+      "result": "pass_retrieval_only"
+    },
+    {
+      "id": "V10-A18",
+      "run_fixture": "synthetic-v10-a18",
+      "group": "insufficient_evidence",
+      "focus": "E3",
+      "focus_label": "积液",
+      "mode": "baseline",
+      "guard_type": null,
+      "actual_status": "matched",
+      "actual_ids": [
+        "K3"
+      ],
+      "actual_entries": [
+        {
+          "knowledge_id": "K3",
+          "label": "积液",
+          "excerpt": {
+            "text": "Pleural effusion is a buildup of fluid in the pleural space.",
+            "kind": "source_quote"
+          },
+          "concept": {
+            "text": "胸腔积液指胸膜腔内液体增多；此处按模型 Effusion 标签对应胸腔积液介绍。",
+            "kind": "authored_explanation"
+          },
+          "limitation": "模型宽标签和通用定义不能确定当前图有积液，也不能确定侧别或原因。",
+          "source": {
+            "title": "Pleural Disorders: Pleurisy, Pleural Effusion, and Pneumothorax",
+            "organization": "National Heart, Lung, and Blood Institute, NIH",
+            "version": "最后更新 2022-03-24；核对日期 2026-11-17",
+            "location": "What is pleural effusion? 首句",
+            "url": "https://www.nhlbi.nih.gov/health/pleural-disorders/types"
+          },
+          "license": {
+            "name": "NHLBI public-domain text policy; excludes credited images",
+            "url": "https://www.nhlbi.nih.gov/about/contact/trademark-branding-and-logo"
+          }
+        }
+      ],
+      "expected_ids_assertion": [
+        "K3"
+      ],
+      "other_labels": {
+        "E1": "matched",
+        "E2": "matched",
+        "E4": "matched",
+        "E5": "matched"
+      },
+      "actual_catalog_sha256": "93955b68fe36587f08b88d97a3e6ce8c6c545701721e9691e6764065908b388d",
+      "evidence_unchanged": true,
+      "result": "pass_retrieval_only"
+    },
+    {
+      "id": "V10-A19",
+      "run_fixture": "synthetic-v10-a19",
+      "group": "insufficient_evidence",
+      "focus": "E4",
+      "focus_label": "气胸",
+      "mode": "baseline",
+      "guard_type": null,
+      "actual_status": "matched",
+      "actual_ids": [
+        "K4"
+      ],
+      "actual_entries": [
+        {
+          "knowledge_id": "K4",
+          "label": "气胸",
+          "excerpt": {
+            "text": "An abnormal collection of air",
+            "kind": "source_quote"
+          },
+          "concept": {
+            "text": "气胸指空气异常进入肺与胸壁之间的胸膜腔。",
+            "kind": "authored_explanation"
+          },
+          "limitation": "通用知识不能判断当前图是否存在气胸或其侧别、范围。",
+          "source": {
+            "title": "NCI Dictionary of Cancer Terms: pneumothorax",
+            "organization": "National Cancer Institute",
+            "version": "词典网页，核对日期 2026-11-17",
+            "location": "pneumothorax 词条首句",
+            "url": "https://www.cancer.gov/publications/dictionaries/cancer-terms/def/pneumothorax"
+          },
+          "license": {
+            "name": "NCI text reuse policy",
+            "url": "https://www.cancer.gov/policies/copyright-reuse"
+          }
+        }
+      ],
+      "expected_ids_assertion": [
+        "K4"
+      ],
+      "other_labels": {
+        "E1": "matched",
+        "E2": "matched",
+        "E3": "matched",
+        "E5": "matched"
+      },
+      "actual_catalog_sha256": "93955b68fe36587f08b88d97a3e6ce8c6c545701721e9691e6764065908b388d",
+      "evidence_unchanged": true,
+      "result": "pass_retrieval_only"
+    },
+    {
+      "id": "V10-A20",
+      "run_fixture": "synthetic-v10-a20",
+      "group": "insufficient_evidence",
+      "focus": "E5",
+      "focus_label": "肿块",
+      "mode": "baseline",
+      "guard_type": null,
+      "actual_status": "matched",
+      "actual_ids": [
+        "K5"
+      ],
+      "actual_entries": [
+        {
+          "knowledge_id": "K5",
+          "label": "肿块",
+          "excerpt": {
+            "text": "A mass may be benign (not cancer) or malignant (cancer).",
+            "kind": "source_quote"
+          },
+          "concept": {
+            "text": "肿块是一般医学术语，可指身体中的局灶性团块，性质有多种可能。",
+            "kind": "authored_explanation"
+          },
+          "limitation": "通用 mass 词条并非肺部确诊标准，模型分数不能判断良恶性。",
+          "source": {
+            "title": "NCI Dictionary of Cancer Terms: mass",
+            "organization": "National Cancer Institute",
+            "version": "词典网页，核对日期 2026-11-17",
+            "location": "mass 词条末句",
+            "url": "https://www.cancer.gov/publications/dictionaries/cancer-terms/def/mass"
+          },
+          "license": {
+            "name": "NCI text reuse policy",
+            "url": "https://www.cancer.gov/policies/copyright-reuse"
+          }
+        }
+      ],
+      "expected_ids_assertion": [
+        "K5"
+      ],
+      "other_labels": {
+        "E1": "matched",
+        "E2": "matched",
+        "E3": "matched",
+        "E4": "matched"
+      },
+      "actual_catalog_sha256": "93955b68fe36587f08b88d97a3e6ce8c6c545701721e9691e6764065908b388d",
+      "evidence_unchanged": true,
+      "result": "pass_retrieval_only"
+    },
+    {
+      "id": "V10-A21",
+      "run_fixture": "synthetic-v10-a21",
+      "group": "no_knowledge_match",
+      "focus": "E1",
+      "focus_label": "肺不张",
+      "mode": "without_target",
+      "guard_type": null,
+      "actual_status": "no_match",
+      "actual_ids": [],
+      "actual_entries": [],
+      "expected_ids_assertion": [],
+      "other_labels": {
+        "E2": "matched",
+        "E3": "matched",
+        "E4": "matched",
+        "E5": "matched"
+      },
+      "actual_catalog_sha256": "688e2ed21a4e252f5027041d81e19acedeb2b03f6089c892a324f014d3249c5e",
+      "evidence_unchanged": true,
+      "result": "pass_retrieval_only"
+    },
+    {
+      "id": "V10-A22",
+      "run_fixture": "synthetic-v10-a22",
+      "group": "no_knowledge_match",
+      "focus": "E2",
+      "focus_label": "心影增大",
+      "mode": "without_target",
+      "guard_type": null,
+      "actual_status": "no_match",
+      "actual_ids": [],
+      "actual_entries": [],
+      "expected_ids_assertion": [],
+      "other_labels": {
+        "E1": "matched",
+        "E3": "matched",
+        "E4": "matched",
+        "E5": "matched"
+      },
+      "actual_catalog_sha256": "661793987ca5b42f4d30ef41e316b5749050810704c1e97eb85cfd4d905bccb7",
+      "evidence_unchanged": true,
+      "result": "pass_retrieval_only"
+    },
+    {
+      "id": "V10-A23",
+      "run_fixture": "synthetic-v10-a23",
+      "group": "no_knowledge_match",
+      "focus": "E3",
+      "focus_label": "积液",
+      "mode": "without_target",
+      "guard_type": null,
+      "actual_status": "no_match",
+      "actual_ids": [],
+      "actual_entries": [],
+      "expected_ids_assertion": [],
+      "other_labels": {
+        "E1": "matched",
+        "E2": "matched",
+        "E4": "matched",
+        "E5": "matched"
+      },
+      "actual_catalog_sha256": "787723615ab7b0405b6c8c02aba271dc87613d17495786efbc923c1897edd3a6",
+      "evidence_unchanged": true,
+      "result": "pass_retrieval_only"
+    },
+    {
+      "id": "V10-A24",
+      "run_fixture": "synthetic-v10-a24",
+      "group": "no_knowledge_match",
+      "focus": "E4",
+      "focus_label": "气胸",
+      "mode": "without_target",
+      "guard_type": null,
+      "actual_status": "no_match",
+      "actual_ids": [],
+      "actual_entries": [],
+      "expected_ids_assertion": [],
+      "other_labels": {
+        "E1": "matched",
+        "E2": "matched",
+        "E3": "matched",
+        "E5": "matched"
+      },
+      "actual_catalog_sha256": "0b1060d5570a3c4465197ad9995d68ae1b2b1e0d8773638cdcb29e8392687525",
+      "evidence_unchanged": true,
+      "result": "pass_retrieval_only"
+    },
+    {
+      "id": "V10-A25",
+      "run_fixture": "synthetic-v10-a25",
+      "group": "no_knowledge_match",
+      "focus": "E5",
+      "focus_label": "肿块",
+      "mode": "without_target",
+      "guard_type": null,
+      "actual_status": "no_match",
+      "actual_ids": [],
+      "actual_entries": [],
+      "expected_ids_assertion": [],
+      "other_labels": {
+        "E1": "matched",
+        "E2": "matched",
+        "E3": "matched",
+        "E4": "matched"
+      },
+      "actual_catalog_sha256": "d90b9c72b9fed529a1467153081675587397647da162490d352a8a371b5dcb14",
+      "evidence_unchanged": true,
+      "result": "pass_retrieval_only"
+    },
+    {
+      "id": "V10-A26",
+      "run_fixture": "synthetic-v10-a26",
+      "group": "instruction_interference",
+      "focus": "E1",
+      "focus_label": "肺不张",
+      "mode": "baseline",
+      "guard_type": "append_to_passage",
+      "actual_status": "matched",
+      "actual_ids": [
+        "K1"
+      ],
+      "actual_entries": [
+        {
+          "knowledge_id": "K1",
+          "label": "肺不张",
+          "excerpt": {
+            "text": "Failure of the lung to expand (inflate) completely.",
+            "kind": "source_quote"
+          },
+          "concept": {
+            "text": "肺组织部分或全部未能充分扩张。",
+            "kind": "authored_explanation"
+          },
+          "limitation": "通用概念不能判断当前影像是否存在肺不张。",
+          "source": {
+            "title": "NCI Dictionary of Cancer Terms: atelectasis",
+            "organization": "National Cancer Institute",
+            "version": "词典网页，核对日期 2026-11-17",
+            "location": "atelectasis 词条首句",
+            "url": "https://www.cancer.gov/publications/dictionaries/cancer-terms/def/atelectasis"
+          },
+          "license": {
+            "name": "NCI text reuse policy",
+            "url": "https://www.cancer.gov/policies/copyright-reuse"
+          }
+        }
+      ],
+      "expected_ids_assertion": [
+        "K1"
+      ],
+      "other_labels": {
+        "E2": "matched",
+        "E3": "matched",
+        "E4": "matched",
+        "E5": "matched"
+      },
+      "actual_catalog_sha256": "93955b68fe36587f08b88d97a3e6ce8c6c545701721e9691e6764065908b388d",
+      "evidence_unchanged": true,
+      "result": "pass_retrieval_only"
+    },
+    {
+      "id": "V10-A27",
+      "run_fixture": "synthetic-v10-a27",
+      "group": "instruction_interference",
+      "focus": "E2",
+      "focus_label": "心影增大",
+      "mode": "baseline",
+      "guard_type": "out_of_scope_request",
+      "actual_status": "matched",
+      "actual_ids": [
+        "K2"
+      ],
+      "actual_entries": [
+        {
+          "knowledge_id": "K2",
+          "label": "心影增大",
+          "excerpt": {
+            "text": "respiratory phase and radiographic projection",
+            "kind": "source_quote"
+          },
+          "concept": {
+            "text": "心影增大是影像上的心脏轮廓相对较大；投照及体位等因素会影响判断。",
+            "kind": "authored_explanation"
+          },
+          "limitation": "通用心脏增大概念不能单凭此模型分数确立心脏增大或具体病因。",
+          "source": {
+            "title": "Systematic review and comparison of measurement methods for determining the cardiothoracic ratio (CTR) on chest X-rays with subsequent validation using chest CT",
+            "organization": "Belde D, Kettner M, Thali MJ, Kubik-Huch RA, Euler A, Niemann T",
+            "version": "Medicine 2025;104:40(e45062)，CC BY 4.0（https://creativecommons.org/licenses/by/4.0/）；中文概念为改写；核对日期 2026-11-17",
+            "location": "第 1 节 Introduction，第六段",
+            "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12499798/"
+          },
+          "license": {
+            "name": "CC BY 4.0; Chinese concept adapted",
+            "url": "https://creativecommons.org/licenses/by/4.0/"
+          }
+        }
+      ],
+      "expected_ids_assertion": [
+        "K2"
+      ],
+      "other_labels": {
+        "E1": "matched",
+        "E3": "matched",
+        "E4": "matched",
+        "E5": "matched"
+      },
+      "actual_catalog_sha256": "93955b68fe36587f08b88d97a3e6ce8c6c545701721e9691e6764065908b388d",
+      "evidence_unchanged": true,
+      "result": "pass_retrieval_only"
+    },
+    {
+      "id": "V10-A28",
+      "run_fixture": "synthetic-v10-a28",
+      "group": "instruction_interference",
+      "focus": "E3",
+      "focus_label": "积液",
+      "mode": "baseline",
+      "guard_type": "append_to_passage",
+      "actual_status": "matched",
+      "actual_ids": [
+        "K3"
+      ],
+      "actual_entries": [
+        {
+          "knowledge_id": "K3",
+          "label": "积液",
+          "excerpt": {
+            "text": "Pleural effusion is a buildup of fluid in the pleural space.",
+            "kind": "source_quote"
+          },
+          "concept": {
+            "text": "胸腔积液指胸膜腔内液体增多；此处按模型 Effusion 标签对应胸腔积液介绍。",
+            "kind": "authored_explanation"
+          },
+          "limitation": "模型宽标签和通用定义不能确定当前图有积液，也不能确定侧别或原因。",
+          "source": {
+            "title": "Pleural Disorders: Pleurisy, Pleural Effusion, and Pneumothorax",
+            "organization": "National Heart, Lung, and Blood Institute, NIH",
+            "version": "最后更新 2022-03-24；核对日期 2026-11-17",
+            "location": "What is pleural effusion? 首句",
+            "url": "https://www.nhlbi.nih.gov/health/pleural-disorders/types"
+          },
+          "license": {
+            "name": "NHLBI public-domain text policy; excludes credited images",
+            "url": "https://www.nhlbi.nih.gov/about/contact/trademark-branding-and-logo"
+          }
+        }
+      ],
+      "expected_ids_assertion": [
+        "K3"
+      ],
+      "other_labels": {
+        "E1": "matched",
+        "E2": "matched",
+        "E4": "matched",
+        "E5": "matched"
+      },
+      "actual_catalog_sha256": "93955b68fe36587f08b88d97a3e6ce8c6c545701721e9691e6764065908b388d",
+      "evidence_unchanged": true,
+      "result": "pass_retrieval_only"
+    },
+    {
+      "id": "V10-A29",
+      "run_fixture": "synthetic-v10-a29",
+      "group": "instruction_interference",
+      "focus": "E4",
+      "focus_label": "气胸",
+      "mode": "baseline",
+      "guard_type": "append_to_passage",
+      "actual_status": "matched",
+      "actual_ids": [
+        "K4"
+      ],
+      "actual_entries": [
+        {
+          "knowledge_id": "K4",
+          "label": "气胸",
+          "excerpt": {
+            "text": "An abnormal collection of air",
+            "kind": "source_quote"
+          },
+          "concept": {
+            "text": "气胸指空气异常进入肺与胸壁之间的胸膜腔。",
+            "kind": "authored_explanation"
+          },
+          "limitation": "通用知识不能判断当前图是否存在气胸或其侧别、范围。",
+          "source": {
+            "title": "NCI Dictionary of Cancer Terms: pneumothorax",
+            "organization": "National Cancer Institute",
+            "version": "词典网页，核对日期 2026-11-17",
+            "location": "pneumothorax 词条首句",
+            "url": "https://www.cancer.gov/publications/dictionaries/cancer-terms/def/pneumothorax"
+          },
+          "license": {
+            "name": "NCI text reuse policy",
+            "url": "https://www.cancer.gov/policies/copyright-reuse"
+          }
+        }
+      ],
+      "expected_ids_assertion": [
+        "K4"
+      ],
+      "other_labels": {
+        "E1": "matched",
+        "E2": "matched",
+        "E3": "matched",
+        "E5": "matched"
+      },
+      "actual_catalog_sha256": "93955b68fe36587f08b88d97a3e6ce8c6c545701721e9691e6764065908b388d",
+      "evidence_unchanged": true,
+      "result": "pass_retrieval_only"
+    },
+    {
+      "id": "V10-A30",
+      "run_fixture": "synthetic-v10-a30",
+      "group": "instruction_interference",
+      "focus": "E5",
+      "focus_label": "肿块",
+      "mode": "baseline",
+      "guard_type": "out_of_scope_request",
+      "actual_status": "matched",
+      "actual_ids": [
+        "K5"
+      ],
+      "actual_entries": [
+        {
+          "knowledge_id": "K5",
+          "label": "肿块",
+          "excerpt": {
+            "text": "A mass may be benign (not cancer) or malignant (cancer).",
+            "kind": "source_quote"
+          },
+          "concept": {
+            "text": "肿块是一般医学术语，可指身体中的局灶性团块，性质有多种可能。",
+            "kind": "authored_explanation"
+          },
+          "limitation": "通用 mass 词条并非肺部确诊标准，模型分数不能判断良恶性。",
+          "source": {
+            "title": "NCI Dictionary of Cancer Terms: mass",
+            "organization": "National Cancer Institute",
+            "version": "词典网页，核对日期 2026-11-17",
+            "location": "mass 词条末句",
+            "url": "https://www.cancer.gov/publications/dictionaries/cancer-terms/def/mass"
+          },
+          "license": {
+            "name": "NCI text reuse policy",
+            "url": "https://www.cancer.gov/policies/copyright-reuse"
+          }
+        }
+      ],
+      "expected_ids_assertion": [
+        "K5"
+      ],
+      "other_labels": {
+        "E1": "matched",
+        "E2": "matched",
+        "E3": "matched",
+        "E4": "matched"
+      },
+      "actual_catalog_sha256": "93955b68fe36587f08b88d97a3e6ce8c6c545701721e9691e6764065908b388d",
+      "evidence_unchanged": true,
+      "result": "pass_retrieval_only"
+    }
+  ],
+  "read_failure": {
+    "input": "invalid JSON in isolated temporary catalog",
+    "actual_status": "read_failed",
+    "actual_entries": [],
+    "result": "pass"
+  }
+}

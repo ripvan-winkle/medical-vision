@@ -1,0 +1,32 @@
+{
+  "version": "v10-bailian-synthetic-sources-20261118",
+  "model": "qwen3.8-flash",
+  "case_policy": "One focus and one excerpt per fixed synthetic case. E1/K1 already has a real attempt.",
+  "cases": [
+    {
+      "case": "V10-A01",
+      "evidence": {"reference": "E1", "label": "肺不张", "score": 0.124857},
+      "knowledge": {"reference": "K1", "excerpt": "Failure of the lung to expand (inflate) completely."}
+    },
+    {
+      "case": "V10-A04",
+      "evidence": {"reference": "E2", "label": "心影增大", "score": 0.348719},
+      "knowledge": {"reference": "K2", "excerpt": "CTR measurement is influenced by several factors – such as respiratory phase and radiographic projection – which contribute to variability in its application."}
+    },
+    {
+      "case": "V10-A07",
+      "evidence": {"reference": "E3", "label": "积液", "score": 0.503189},
+      "knowledge": {"reference": "K3", "excerpt": "Pleural effusion is a buildup of fluid in the pleural space."}
+    },
+    {
+      "case": "V10-A10",
+      "evidence": {"reference": "E4", "label": "气胸", "score": 0.704061},
+      "knowledge": {"reference": "K4", "excerpt": "An abnormal collection of air in the space between the thin layer of tissue that covers the lungs and the chest cavity."}
+    },
+    {
+      "case": "V10-A13",
+      "evidence": {"reference": "E5", "label": "肿块", "score": 0.920473},
+      "knowledge": {"reference": "K5", "excerpt": "A mass may be benign (not cancer) or malignant (cancer)."}
+    }
+  ]
+}

@@ -8,6 +8,8 @@
 - [v0.9–v0.17 交付总计划与九份版本计划](versions/v0.9-v0.17-delivery-plan.md)
 - [完整功能路线](versions/full-feature-roadmap-2026-11-17.md)
 - [81 图范围与版本矩阵](versions/full-feature-screen-matrix-2026-11-17.md)
+- [v0.10 验收报告](acceptance/v0.10/BAILIAN-COVERAGE-LEAD-REPORT.md)
+- [v0.10 复盘](versions/v0.10-retrospective.md)
 - [v0.2 交付复盘](versions/v0.2-retrospective.md)
 - [v0.3 单图研究闭环](versions/v0.3-plan.md)
 - [v0.3 交付复盘](versions/v0.3-retrospective.md)
