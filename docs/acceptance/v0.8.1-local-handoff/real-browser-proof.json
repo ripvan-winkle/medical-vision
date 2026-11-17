@@ -1,0 +1,26 @@
+{
+  "hasRealModel": true,
+  "hasExternal": true,
+  "hasQwen": true,
+  "syntheticBanner": false,
+  "page": [
+    1437,
+    1437
+  ],
+  "mobileWidth": [
+    390,
+    390
+  ],
+  "stableViewports": [
+    {
+      "width": 1440,
+      "documentWidth": 1440,
+      "contentLeft": 236
+    },
+    {
+      "width": 390,
+      "documentWidth": 390,
+      "contentLeft": 0
+    }
+  ]
+}

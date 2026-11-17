@@ -5,7 +5,11 @@ export const uiTheme = {
   algorithm: theme.defaultAlgorithm,
   token: {
     colorPrimary: '#005ce6',
-    colorInfo: '#13c2c2',
+    colorInfo: '#005ce6',
+    colorLink: '#005ce6',
+    colorLinkHover: '#005ce6',
+    colorLinkActive: '#005ce6',
+    fontSize: 12,
     borderRadius: 8,
     fontFamily: 'var(--font-sans)',
     colorBorder: '#e6edf5',

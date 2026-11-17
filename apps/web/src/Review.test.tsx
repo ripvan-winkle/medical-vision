@@ -85,8 +85,8 @@ it("edits five local opinions, preserves reasons and original evidence, and loca
   );
   vi.stubGlobal("fetch", fetchMock);
   renderRun();
-  expect(await screen.findByText(/0.8 不等于 80% 患病概率/)).toBeTruthy();
-  fireEvent.click(await screen.findByRole("button", { name: "开始人工复核" }));
+  fireEvent.click(await screen.findByRole("tab", { name: "人工复核" }));
+  expect(screen.getByText(/0.8 不等于 80% 患病概率/)).toBeTruthy();
   expect(screen.getByText(/刷新、离开页面或切换账号会丢失/)).toBeTruthy();
   expect(screen.getByText(/原机器稿的检查结果不适用于人工稿/)).toBeTruthy();
   const first = screen.getByRole("group", { name: "肺不张的复核意见" });
@@ -109,7 +109,7 @@ it("edits five local opinions, preserves reasons and original evidence, and loca
     target: { value: "本地备注" },
   });
   expect(screen.getAllByText(/a的肺不张机器原稿/).length).toBeGreaterThan(0);
-  expect(screen.getByText(/E3 · 缺失/)).toBeTruthy();
+  expect(within(screen.getByLabelText("积液的证据 E3")).getByText("缺失")).toBeTruthy();
   fireEvent.click(screen.getAllByText("机器原稿与人工稿对照")[0]);
   fireEvent.click(
     screen.getByRole("button", { name: "定位肺不张的原始证据（E1）" }),
@@ -143,7 +143,8 @@ it.each([
     expect(
       await screen.findByText(/完整运行和可定位的五项机器原稿就绪后/),
     ).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "开始人工复核" })).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: "人工复核" }));
+    expect(screen.queryByRole("group", { name: /的复核意见/ })).toBeNull();
   },
 );
 
@@ -172,12 +173,12 @@ it("discards local edits when switching runs", async () => {
       </Routes>
     </MemoryRouter>,
   );
-  fireEvent.click(await screen.findByRole("button", { name: "开始人工复核" }));
+  fireEvent.click(await screen.findByRole("tab", { name: "人工复核" }));
   fireEvent.change(screen.getByLabelText("肺不张的人工解释"), {
     target: { value: "A的本地草稿" },
   });
   fireEvent.click(screen.getByRole("button", { name: "切换" }));
-  fireEvent.click(await screen.findByRole("button", { name: "开始人工复核" }));
+  fireEvent.click(await screen.findByRole("tab", { name: "人工复核" }));
   expect(
     (screen.getByLabelText("肺不张的人工解释") as HTMLTextAreaElement).value,
   ).toBe("b的肺不张机器原稿");
@@ -190,7 +191,7 @@ it("marks all five opinions complete without turning a missing score into zero",
     vi.fn(() => Promise.resolve(new Response(JSON.stringify(result("a"))))),
   );
   renderRun();
-  fireEvent.click(await screen.findByRole("button", { name: "开始人工复核" }));
+  fireEvent.click(await screen.findByRole("tab", { name: "人工复核" }));
   for (const label of labels) {
     fireEvent.click(
       within(
@@ -199,5 +200,5 @@ it("marks all five opinions complete without turning a missing score into zero",
     );
   }
   expect(screen.getByText(/五项意见均已填写；内容仍仅在本页面/)).toBeTruthy();
-  expect(screen.getByText("模型分数原值（未经校准）：缺失")).toBeTruthy();
+  expect(within(screen.getByRole("tabpanel", { name: "人工复核" })).getByText("缺失")).toBeTruthy();
 });

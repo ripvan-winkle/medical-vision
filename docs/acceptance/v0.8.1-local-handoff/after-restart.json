@@ -1,0 +1,15 @@
+{
+  "vision_research_evidence": {
+    "count": 19,
+    "sha256": "80f8ff17f43923381f7fbb0475048b5f98f61143573214f1012bf564e2426428"
+  },
+  "vision_revisions": {
+    "count": 6,
+    "sha256": "597072afc27b43da7ad50359f6202ed381df1ae832792bf297806f6997c6a8ab"
+  },
+  "vision_review_drafts": {
+    "count": 3,
+    "sha256": "1db879549db0509c7d66afafc2ef42bfe9bd98e298d049cec62537677b05608d"
+  },
+  "accounts_sha256": "42a29659b4e3d289378bb1ba3dcbf5c2fe0b41a375fcd7a0651513781667af4c"
+}

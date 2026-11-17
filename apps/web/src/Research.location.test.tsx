@@ -6,6 +6,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router";
@@ -77,7 +78,7 @@ it("uses a keyboard to focus the matching evidence, including a missing score", 
     await screen.findByRole("dialog", { name: "证据详情（只读）" }),
   ).toBeTruthy();
   expect(screen.getByText("原始分数：缺失")).toBeTruthy();
-  expect(screen.getByText(/E2 · 缺失/)).toBeTruthy();
+  expect(within(screen.getByLabelText("心影增大的证据 E2")).getByText("缺失")).toBeTruthy();
   expect(screen.getByText(/未经人工核实/)).toBeTruthy();
   expect(screen.getByText(/没有依据的部位/)).toBeTruthy();
   expect(screen.getByText(/工程核对通过不代表正文已验证/)).toBeTruthy();

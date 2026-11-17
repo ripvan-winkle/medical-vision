@@ -13,6 +13,7 @@ import {
 import {
   Alert,
   Button,
+  Disclosure,
   PageFrame,
   SurfaceCard,
 } from "./ui-contract/components";
@@ -540,13 +541,13 @@ function ReportView({
                         : "否"}
                     。
                   </p>
-                  <details
+                  <Disclosure
                     key={visible.binding.attemptId}
                     className="report-json-preview"
+                    label="查看 JSON"
                   >
-                    <summary>查看 JSON</summary>
                     <pre>{JSON.stringify(visible, null, 2)}</pre>
-                  </details>
+                  </Disclosure>
                 </SurfaceCard>
                 {visible.items.map((item) => (
                   <SurfaceCard

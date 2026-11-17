@@ -1,4 +1,5 @@
 import { useRef, useState, type ReactNode } from "react";
+import { DownOutlined } from "@ant-design/icons";
 import { Alert, Button, Input, SurfaceCard } from "./ui-contract/components";
 import type { DraftContent } from "./DraftMemory";
 
@@ -33,6 +34,15 @@ export function ScoreExplanation() {
       模型分数未经校准。例如 0.8 不等于 80% 患病概率，也不代表有 80%
       的判断把握；分数不表示病情严重程度，低分也不能排除疾病。
     </p>
+  );
+}
+
+export function ReviewHeading() {
+  return (
+    <div className="review-summary-heading">
+      <h2>人工复核</h2>
+      <p>逐项核对模型输出与解释，意见不是医学真值。</p>
+    </div>
   );
 }
 
@@ -110,28 +120,33 @@ export function Review({
   });
   return (
     <div className="review-panel" aria-label="人工复核">
-      <SurfaceCard
-        title="人工复核"
-        description="逐项核对模型输出与解释，意见不是医学真值。"
-      >
-        {syncPanel ?? (
+      <SurfaceCard className="review-summary">
+        {syncPanel ?? <>
+          <ReviewHeading />
           <Alert
             type="warning"
             showIcon
             title="仅保存在本页面内存，尚未同步；刷新、离开页面或切换账号会丢失。"
           />
-        )}
-        <ScoreExplanation />
-        <p>本地复核内容未经过工程核对；原机器稿的检查结果不适用于人工稿。</p>
-        <p role="status">
+        </>}
+        <div className="review-limitations">
+          <ScoreExplanation />
+          <p>本地复核内容未经过工程核对；原机器稿的检查结果不适用于人工稿。</p>
+        </div>
+        <p className="review-completeness" role="status">
           {incomplete.length
-            ? `还有 ${incomplete.length} 项未完成。`
+            ? <><span className="review-incomplete-count" aria-hidden="true">{incomplete.length}</span><span>还有 {incomplete.length} 项未完成。</span></>
             : "五项意见均已填写；内容仍仅在本页面。"}
         </p>
         {missingReason && (
           <Button onClick={focusFirstMissingReason}>定位未填写的理由</Button>
         )}
       </SurfaceCard>
+      <div className="review-column-headings" aria-hidden="true">
+        <span>项目</span>
+        <span>对「模型输出与解释」的意见</span>
+        <span>原因 / 备注</span>
+      </div>
       {originals.map((original) => {
         const item = items[original.reference];
         const needsReason =
@@ -141,18 +156,13 @@ export function Review({
         const editId = `review-edit-${original.reference}`;
         return (
           <section className="review-finding" key={original.reference}>
-            <div className="review-row-heading">
-              <strong>
-                {original.label}（{original.reference}）
-              </strong>
-              <span>
-                {item.opinion === "未复核" || missing ? "未完成" : "本项已填写"}
-              </span>
+            <div className="review-item-info">
+              <span className="review-mobile-heading" aria-hidden="true">项目</span>
+              <strong>{original.label}（{original.reference}）</strong>
+              <p>{original.score === null ? "缺失" : original.score.toFixed(4)}</p>
             </div>
-            <p>
-              模型分数原值（未经校准）：
-              {original.score === null ? "缺失" : String(original.score)}
-            </p>
+            <div>
+            <span className="review-mobile-heading" aria-hidden="true">对「模型输出与解释」的意见</span>
             <fieldset className="review-opinions">
               <legend>{original.label}的复核意见</legend>
               {(["未复核", "认可", "存疑", "不同意"] as const).map(
@@ -170,7 +180,10 @@ export function Review({
                 ),
               )}
             </fieldset>
-            <label className="review-label" htmlFor={reasonId}>
+            </div>
+            <div className="review-reason">
+            <span className="review-mobile-heading" aria-hidden="true">原因 / 备注</span>
+            <label className="review-reason-label" htmlFor={reasonId}>
               {original.label}的理由{needsReason ? "（必填）" : "（可选）"}
             </label>
             <Input.TextArea
@@ -191,15 +204,17 @@ export function Review({
               aria-required={needsReason}
               aria-invalid={missing}
               aria-describedby={missing ? `${reasonId}-error` : undefined}
-              autoSize={{ minRows: 2 }}
+              placeholder="备注（可选；存疑或不同意时必填）"
+              autoSize={{ minRows: 1 }}
             />
             {missing && (
               <p id={`${reasonId}-error`} className="review-error">
                 请填写此意见的理由；输入会保留在本页面。
               </p>
             )}
-            <details className="review-compare">
-              <summary>机器原稿与人工稿对照</summary>
+            </div>
+            <details className="ui-native-disclosure review-compare">
+              <summary><DownOutlined aria-hidden="true" />机器原稿与人工稿对照</summary>
               <div className="review-compare-columns">
                 <div>
                   <strong>机器原稿（只读）：</strong>

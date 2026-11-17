@@ -11,6 +11,7 @@ interface StatusTagProps {
   /** 可选前置图标（如 lucide 图标） */
   icon?: ReactNode
   className?: string
+  variant?: 'filled' | 'solid'
 }
 
 /** StatusType → Ant Design Tag color 映射 */
@@ -26,9 +27,9 @@ const STATUS_COLOR: Record<StatusType, string> = {
  * 语义状态标签：封装 Ant Design Tag，收敛 success / warning / danger / info / neutral 五种状态。
  * 保留 AntD Tag 全局样式（见 antd.css .ant-tag），纯展示组件。
  */
-export function StatusTag({ status, children, icon, className }: StatusTagProps) {
+export function StatusTag({ status, children, icon, className, variant = 'filled' }: StatusTagProps) {
   return (
-    <Tag className={clsx('status-tag', className)} color={STATUS_COLOR[status]} icon={icon}>
+    <Tag className={clsx('status-tag', className)} variant={variant} color={STATUS_COLOR[status]} icon={icon}>
       {children}
     </Tag>
   )

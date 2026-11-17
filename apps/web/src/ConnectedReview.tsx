@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { Alert, Button } from "./ui-contract/components";
-import { Review, type ReviewOriginal } from "./Review";
+import { Review, ReviewHeading, type ReviewOriginal } from "./Review";
 import { FormalSave, type FormalSaveHandle } from "./FormalSave";
 import {
   readMarker,
@@ -801,6 +801,35 @@ function DraftReview({
       syncPanel={
         <div className="draft-status">
           <FormalSave
+            header={<ReviewHeading />}
+            historyAction={
+              <Button id="history-open" onClick={openHistory}>
+                查看正式版本历史
+              </Button>
+            }
+            draftStatus={
+              <Alert
+                type={mode === "clean" ? "info" : "warning"}
+                showIcon
+                title={
+                  mode === "clean"
+                    ? entry.revision
+                      ? "草稿已同步。"
+                      : "尚无已同步草稿。"
+                    : mode === "dirty"
+                      ? "有未同步内容；刷新或关闭可能丢失。"
+                      : mode === "rejected"
+                        ? "同步请求被拒绝，输入仍在本页；请检查字段后重试。"
+                        : mode === "saving"
+                          ? "正在同步草稿；请勿关闭页面。"
+                          : mode === "unknown"
+                            ? "同步结果未知；先查询原操作，未确认前不要开始新同步。"
+                            : mode === "conflict"
+                              ? "草稿或基准已变化；本标签输入仍保留。"
+                              : "草稿服务暂不可用，本标签输入可能因刷新丢失。"
+                }
+              />
+            }
             ref={saveRef}
             runId={runId}
             entry={entry}
@@ -816,9 +845,6 @@ function DraftReview({
             onConfirmedSave={confirmedSave}
             onStatusChange={onFormalStatusChange}
           />
-          <Button id="history-open" onClick={openHistory}>
-            查看正式版本历史
-          </Button>
           {historyPrompt && (
             <div
               ref={historyDialogRef}
@@ -877,27 +903,6 @@ function DraftReview({
               </Button>
             </div>
           )}
-          <Alert
-            type={mode === "clean" ? "info" : "warning"}
-            showIcon
-            title={
-              mode === "clean"
-                ? entry.revision
-                  ? "草稿已同步。"
-                  : "尚无已同步草稿。"
-                : mode === "dirty"
-                  ? "有未同步内容；刷新或关闭可能丢失。"
-                  : mode === "rejected"
-                    ? "同步请求被拒绝，输入仍在本页；请检查字段后重试。"
-                    : mode === "saving"
-                      ? "正在同步草稿；请勿关闭页面。"
-                      : mode === "unknown"
-                        ? "同步结果未知；先查询原操作，未确认前不要开始新同步。"
-                        : mode === "conflict"
-                          ? "草稿或基准已变化；本标签输入仍保留。"
-                          : "草稿服务暂不可用，本标签输入可能因刷新丢失。"
-            }
-          />
           {(mode === "dirty" || mode === "rejected") && (
             <Button disabled={historyBusy} onClick={sync}>
               同步草稿

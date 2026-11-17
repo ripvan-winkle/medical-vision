@@ -585,7 +585,7 @@ it("saves v1 then v2 directly through the authenticated Run page", async () => {
       <App />
     </MemoryRouter>,
   );
-  fireEvent.click(await screen.findByRole("button", { name: "开始人工复核" }));
+  fireEvent.click(await screen.findByRole("tab", { name: "人工复核" }));
   fireEvent.change(await screen.findByLabelText("肺不张的人工解释"), {
     target: { value: "人工解释" },
   });
@@ -696,7 +696,7 @@ it.each(["原稿不一致", "摘要不一致"])(
       </MemoryRouter>,
     );
     fireEvent.click(
-      await screen.findByRole("button", { name: "开始人工复核" }),
+      await screen.findByRole("tab", { name: "人工复核" }),
     );
     const field = (await screen.findByLabelText(
       "肺不张的人工解释",

@@ -1,5 +1,7 @@
 # Medical Vision 项目约定
 
+- 项目通用交互约定见 [交互样式记录](docs/product/interaction-style-notes.md)。“返回 icon-btn”复用 `BackIconButton`，由使用处传入要返回的站内页面。
+
 - 唯一需求标准是 [PRD](docs/PRD.md)，四页认可的视觉方向见 [原型](docs/prototype/key-pages.html)；其他图板仅供参考。
 - `apps/web/` 为前端，`apps/api/` 为后端，`deployment/` 为隔离基础设施，`scripts/` 为探针和验证工具，`docs/` 保存计划、证据和 [任务状态](docs/TASKS.md)。
 - Lead/Product 维护范围及验收，Dev/QA 执行获批包、记录验证与风险，交付后等待独立验收；不自动进入下一包。验收证据见 [任务记录](docs/TASKS.md)。

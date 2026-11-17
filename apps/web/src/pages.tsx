@@ -44,6 +44,34 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
     [busy, setBusy] = useState(false);
   const nav = useNavigate();
   const submitting = useRef(false);
+  const loginEdited = useRef(false);
+  useEffect(() => {
+    if (
+      !import.meta.env.DEV ||
+      window.location.hostname !== "127.0.0.1" ||
+      window.location.port !== "15173"
+    )
+      return;
+    const controller = new AbortController();
+    void fetch("/__local_acceptance_credentials", {
+      signal: controller.signal,
+      cache: "no-store",
+    })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((value: { username?: unknown; password?: unknown } | null) => {
+        if (
+          !controller.signal.aborted &&
+          !loginEdited.current &&
+          value?.username === "review_a" &&
+          typeof value.password === "string"
+        ) {
+          setName(value.username);
+          setPassword(value.password);
+        }
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
   function onLoginKeyDown(e: KeyboardEvent<HTMLFormElement>) {
     if (
       e.key !== "Enter" ||
@@ -115,7 +143,10 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
             <Input
               autoComplete="username"
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => {
+                loginEdited.current = true;
+                setName(e.target.value);
+              }}
               required
             />
           </label>
@@ -125,7 +156,10 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
               type="password"
               autoComplete="current-password"
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={(e) => {
+                loginEdited.current = true;
+                setPassword(e.target.value);
+              }}
               required
             />
           </label>

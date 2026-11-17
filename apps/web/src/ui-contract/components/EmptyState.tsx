@@ -34,7 +34,7 @@ const iconStyle: CSSProperties = {
 const titleStyle: CSSProperties = {
   color: 'var(--color-text)',
   fontFamily: 'var(--font-display)',
-  fontSize: '15px',
+  fontSize: '12px',
   fontWeight: 600,
   lineHeight: 1.4,
 }
@@ -42,7 +42,7 @@ const titleStyle: CSSProperties = {
 const descStyle: CSSProperties = {
   maxWidth: '360px',
   color: 'var(--color-text-muted)',
-  fontSize: '13px',
+  fontSize: '12px',
   lineHeight: 1.5,
 }
 

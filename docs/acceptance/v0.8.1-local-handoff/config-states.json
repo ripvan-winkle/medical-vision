@@ -1,0 +1,17 @@
+[
+  {
+    "port": 15190,
+    "status": "candidate",
+    "model": "v0.15-five-label-cnn-v2"
+  },
+  {
+    "port": 15191,
+    "status": "missing",
+    "model": null
+  },
+  {
+    "port": 15192,
+    "status": "invalid",
+    "model": null
+  }
+]

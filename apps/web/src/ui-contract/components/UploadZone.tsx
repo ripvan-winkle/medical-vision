@@ -16,12 +16,6 @@ interface UploadZoneProps {
   onFile: (file: File) => void
 }
 
-function blockDrop(event: DragEvent) {
-  event.preventDefault()
-  event.stopPropagation()
-  event.dataTransfer.dropEffect = 'none'
-}
-
 export function UploadZone({
   accept, label, hint, pendingHint, pending, disabled, pickerOnly, pickerRef, onFile,
 }: UploadZoneProps) {
@@ -29,8 +23,15 @@ export function UploadZone({
   const unavailable = disabled || pending
 
   return (
-    <div className="ui-upload-zone" onDragOverCapture={pickerOnly ? blockDrop : undefined}
-      onDropCapture={pickerOnly ? blockDrop : undefined}>
+    <div className="ui-upload-zone" onDragOverCapture={pickerOnly ? (event: DragEvent) => {
+      event.preventDefault()
+      event.dataTransfer.dropEffect = unavailable ? 'none' : 'copy'
+    } : undefined}
+      onDropCapture={pickerOnly ? (event: DragEvent) => {
+        event.preventDefault()
+        event.stopPropagation()
+        if (!unavailable && event.dataTransfer.files.length === 1) onFile(event.dataTransfer.files[0])
+      } : undefined}>
       <Upload.Dragger ref={uploadRef} className="knowledge-upload-dragger" accept={accept}
         disabled={unavailable} multiple={false} maxCount={1} showUploadList={false}
         hasControlInside={pickerOnly ?? false} openFileDialogOnClick={!pickerOnly}

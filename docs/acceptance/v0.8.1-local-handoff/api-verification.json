@@ -1,0 +1,190 @@
+[
+  {
+    "actor": "a",
+    "scene": "success",
+    "status": 200,
+    "run_state": "succeeded"
+  },
+  {
+    "actor": "a",
+    "scene": "missing_score",
+    "status": 200,
+    "run_state": "succeeded"
+  },
+  {
+    "actor": "a",
+    "scene": "partial",
+    "status": 200,
+    "run_state": "failed"
+  },
+  {
+    "actor": "a",
+    "scene": "fail_prepare",
+    "status": 200,
+    "run_state": "failed"
+  },
+  {
+    "actor": "a",
+    "scene": "fail_cv",
+    "status": 200,
+    "run_state": "failed"
+  },
+  {
+    "actor": "a",
+    "scene": "fail_evidence",
+    "status": 200,
+    "run_state": "failed"
+  },
+  {
+    "actor": "a",
+    "scene": "fail_explanation",
+    "status": 200,
+    "run_state": "failed"
+  },
+  {
+    "actor": "a",
+    "scene": "fail_check",
+    "status": 200,
+    "run_state": "failed"
+  },
+  {
+    "historical": "sample-1-v4",
+    "raw_evidence_and_explanation_equal": true
+  },
+  {
+    "historical": "sample-2",
+    "raw_evidence_and_explanation_equal": true
+  },
+  {
+    "historical": "sample-3",
+    "raw_evidence_and_explanation_equal": true
+  },
+  {
+    "historical": "sample-4",
+    "raw_evidence_and_explanation_equal": true
+  },
+  {
+    "historical": "sample-5",
+    "raw_evidence_and_explanation_equal": true
+  },
+  {
+    "historical": "upload-png-from-2",
+    "raw_evidence_and_explanation_equal": true
+  },
+  {
+    "historical": "upload-jpeg-from-3",
+    "raw_evidence_and_explanation_equal": true
+  },
+  {
+    "actor": "b",
+    "scene": "success",
+    "status": 404,
+    "run_state": null
+  },
+  {
+    "actor": "b",
+    "scene": "missing_score",
+    "status": 404,
+    "run_state": null
+  },
+  {
+    "actor": "b",
+    "scene": "partial",
+    "status": 404,
+    "run_state": null
+  },
+  {
+    "actor": "b",
+    "scene": "fail_prepare",
+    "status": 404,
+    "run_state": null
+  },
+  {
+    "actor": "b",
+    "scene": "fail_cv",
+    "status": 404,
+    "run_state": null
+  },
+  {
+    "actor": "b",
+    "scene": "fail_evidence",
+    "status": 404,
+    "run_state": null
+  },
+  {
+    "actor": "b",
+    "scene": "fail_explanation",
+    "status": 404,
+    "run_state": null
+  },
+  {
+    "actor": "b",
+    "scene": "fail_check",
+    "status": 404,
+    "run_state": null
+  },
+  {
+    "actor": "admin",
+    "scene": "success",
+    "status": 404,
+    "run_state": null
+  },
+  {
+    "actor": "admin",
+    "scene": "missing_score",
+    "status": 404,
+    "run_state": null
+  },
+  {
+    "actor": "admin",
+    "scene": "partial",
+    "status": 404,
+    "run_state": null
+  },
+  {
+    "actor": "admin",
+    "scene": "fail_prepare",
+    "status": 404,
+    "run_state": null
+  },
+  {
+    "actor": "admin",
+    "scene": "fail_cv",
+    "status": 404,
+    "run_state": null
+  },
+  {
+    "actor": "admin",
+    "scene": "fail_evidence",
+    "status": 404,
+    "run_state": null
+  },
+  {
+    "actor": "admin",
+    "scene": "fail_explanation",
+    "status": 404,
+    "run_state": null
+  },
+  {
+    "actor": "admin",
+    "scene": "fail_check",
+    "status": 404,
+    "run_state": null
+  },
+  {
+    "private_path": "/acceptance/accounts.json",
+    "status": 404
+  },
+  {
+    "private_path": "/acceptance/runtime/accounts.json",
+    "status": 404
+  },
+  {
+    "private_path": "/acceptance/materials/../accounts.json",
+    "status": 404
+  },
+  {
+    "private_path": "/accounts.json",
+    "status": 404
+  }
+]

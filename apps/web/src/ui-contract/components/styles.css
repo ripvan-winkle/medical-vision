@@ -205,7 +205,7 @@ html {
 .app-header-title {
     color: #1e293b;
     overflow: hidden;
-    font-size: 14px;
+    font-size: 12px;
     font-weight: 700;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -293,7 +293,7 @@ button.app-header-title:hover {
 }
 .ant-table-tbody > tr > td {
     border-bottom-color: #eef2f6 !important;
-    font-size: 13px
+    font-size: 12px
 }
 .ant-btn {
     border-radius: var(--radius-sm)
@@ -337,7 +337,7 @@ button.app-header-title {
     font-family: var(--font-sans);
 }
 
-.ui-page-workspace { margin-inline: auto; }
+.ui-page-workspace { margin-inline: auto; padding-block: calc(var(--space-7) - 10px); }
 .ui-page-overview { gap: var(--space-4); }
 
 .ui-page .studio-page-head {
@@ -349,7 +349,7 @@ button.app-header-title {
     border-bottom: 1px solid var(--border-subtle);
 }
 
-.ui-page-workspace .studio-page-head { align-items: flex-start; }
+.ui-page-workspace .studio-page-head { align-items: flex-start; border-bottom: 0; }
 .ui-page-overview .studio-page-head {
     margin-bottom: var(--space-5);
     padding-bottom: var(--space-5);
@@ -371,13 +371,13 @@ button.app-header-title {
     max-width: 760px;
     margin: 2px 0 0;
     color: var(--color-text-muted);
-    font-size: 13px;
+    font-size: 12px;
 }
 .ui-page-workspace .ui-page-description,
 .ui-page-overview .ui-page-description { line-height: 1.5; }
 .ui-page-overview .ui-page-description {
     margin-top: var(--space-4);
-    font-size: 14px;
+    font-size: 12px;
 }
 
 .ui-page-kicker {
@@ -427,7 +427,7 @@ button.app-header-title {
 .knowledge-upload-dragger .ant-upload-drag {
     padding: var(--space-4);
     background: rgba(248, 250, 252, 0.5);
-    border: 1px dashed var(--border-strong);
+    border: 1px dashed var(--color-primary);
     border-radius: 10px;
     transition: border-color 0.15s ease, background-color 0.15s ease;
 }
@@ -447,12 +447,31 @@ button.app-header-title {
     cursor: pointer;
 }
 .ui-upload-picker:disabled { cursor: default; }
+.ui-disclosure.ant-collapse > .ant-collapse-item > .ant-collapse-header {
+    padding: 4px 0;
+    color: var(--color-primary);
+    background: transparent;
+}
+.ui-disclosure.ant-collapse > .ant-collapse-item > .ant-collapse-panel > .ant-collapse-body {
+    padding-inline: 0;
+}
+.ui-native-disclosure > summary {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: 4px 0;
+    color: var(--color-primary);
+    cursor: pointer;
+    list-style: none;
+}
+.ui-native-disclosure > summary::-webkit-details-marker { display: none; }
+.ui-native-disclosure[open] > summary .anticon { transform: rotate(180deg); }
 .knowledge-upload-dragger .ant-upload-drag-icon { margin-bottom: var(--space-2); line-height: 1; }
-.knowledge-upload-dragger .ant-upload-drag-icon svg { color: var(--color-slate-400); }
+.knowledge-upload-dragger .ant-upload-drag-icon svg { color: var(--color-primary); }
 .knowledge-upload-dragger .ant-upload-hint {
     margin: 0;
     color: #475569;
-    font-size: 14px;
+    font-size: 12px;
     line-height: 1.5;
 }
 .knowledge-upload-dragger .ant-upload-disabled { opacity: 0.6; }
@@ -491,6 +510,7 @@ button.app-header-title {
 }
 @media (max-width: 640px) {
     .ui-page-overview, .ui-page-workspace { padding: var(--space-5) var(--space-4) var(--space-7); }
+    .ui-page-workspace { padding-block: max(0px, calc(var(--space-5) - 10px)) calc(var(--space-7) - 10px); }
     .ui-page-overview .ui-page-title.ant-typography { font-size: 24px; }
     .ui-page-overview .ui-page-actions { width: 100%; }
 }

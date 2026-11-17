@@ -1,5 +1,5 @@
-00c0744e53bd8b02ee63a080e0fb53c58a633454fd246c40acbff753f674c4fa  docs/acceptance/v0.8.1-user-review/USER-REVIEW.md
-1bd96f9a432ced9bc71d6869d6aff804464f6960bd39837088669e725dccad5a  docs/acceptance/v0.8.1-user-review/review-items.json
-920dbc5919fe8a54410d6e4b8edb6a6dbcb267ae6ef3de7b574ec016d1188962  docs/acceptance/v0.8.1-user-review/validation.json
-004122f4adabce3e8cbe7396875461db3a6b65ef008cfc2ccb75ff288a4a424e  docs/PRD.md
+e023bb786e3f9fe3396ffd79c2d9b0ca59920e1e1d42f5eb9d45fd0f696ed718  docs/acceptance/v0.8.1-user-review/USER-REVIEW.md
+3c8b08a9ee4c95571b6b68f57e15cd411f7bc209bfa8a8e8283d87cf2dc58945  docs/acceptance/v0.8.1-user-review/review-items.json
+bb27581204ee5b757faebd44e42145e0f9b1f2c5b8c534d19452966f09ee7495  docs/acceptance/v0.8.1-user-review/validation.json
+7c42424f38a59c3a489f949c77949cb3d156cb7e919ff2bd8b3f1aced96ed58a  docs/PRD.md
 85996c3c4702f4fc545e1ca6daf19c5a620b64ddfa7abb56bd7511ee1f0d08d3  docs/versions/v0.8.1/prototype-checklist.json

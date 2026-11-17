@@ -1,18 +1,28 @@
 // @vitest-environment jsdom
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   cleanup,
   fireEvent,
   render,
   screen,
+  within,
   waitFor,
 } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { RunEntry, RunResult } from "./Research";
 
+beforeEach(() => {
+  vi.stubGlobal("ResizeObserver", class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  });
+});
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 it("requires an explicit action before starting a record run", async () => {
   const f = vi.fn((path: string, options?: RequestInit) =>
@@ -40,6 +50,22 @@ it("requires an explicit action before starting a record run", async () => {
       1,
     ),
   );
+});
+it.each([true, false])("reveals a newly started result manually when DEV is %s", async (dev) => {
+  vi.stubEnv("DEV", dev);
+  vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response(JSON.stringify({
+    id: "r", record_id: "a", status: "succeeded",
+    stages: [{ name: "prepare", status: "succeeded", error_code: null, result: null }],
+    evidence: null,
+  })))));
+  render(<MemoryRouter initialEntries={[{ pathname: "/runs/r", state: { showProgress: true } }]}>
+    <Routes><Route path="/runs/:id" element={<RunResult onIdentityFailure={() => {}} />} /></Routes>
+  </MemoryRouter>);
+  expect(await screen.findByText("输入检查 · 完成")).toBeTruthy();
+  expect(screen.queryByText("固定五项结果")).toBeNull();
+  if (dev) fireEvent.click(screen.getByRole("button", { name: "查看分析结果" }));
+  else expect(screen.queryByRole("button", { name: "查看分析结果" })).toBeNull();
+  expect(await screen.findByText("固定五项结果", {}, { timeout: 4000 })).toBeTruthy();
 });
 it("shows fixed evidence including missing values and warns about synthetic output", async () => {
   const evidence = {
@@ -86,7 +112,7 @@ it("shows fixed evidence including missing values and warns about synthetic outp
     </MemoryRouter>,
   );
   expect(await screen.findByText(/0\.1235/)).toBeTruthy();
-  expect(screen.getByText(/E2 · 缺失/)).toBeTruthy();
+  expect(within(screen.getByLabelText("心影增大的证据 E2")).getByText("缺失")).toBeTruthy();
   expect(screen.getByText(/合成测试替身结果/)).toBeTruthy();
   fireEvent.click(
     screen.getByLabelText("肺不张的证据 E1").querySelector("button")!,
@@ -167,7 +193,7 @@ it.each([
     fireEvent.click(screen.getByRole("tab", { name: "人工复核" }));
     await waitFor(() =>
       expect(
-        Boolean(screen.queryByRole("button", { name: "开始人工复核" })),
+        Boolean(screen.queryByRole("group", { name: "肺不张的复核意见" })),
       ).toBe(allowed),
     );
     if (allowed)
@@ -224,7 +250,7 @@ it.each([
         </Routes>
       </MemoryRouter>,
     );
-    expect(await screen.findByText(message)).toBeTruthy();
+    expect(await screen.findByText(text => text.includes(message))).toBeTruthy();
     expect(screen.getByText(/0\.1235/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "重试未完成阶段" })).toBeTruthy();
   },
@@ -315,7 +341,7 @@ it("allows an explicit reload when run polling fails", async () => {
   fireEvent.click(
     await screen.findByRole("button", { name: "重新查询运行状态" }),
   );
-  expect(await screen.findByText("运行阶段与限制")).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "固定五项结果" })).toBeTruthy();
 });
 
 it("only permits another explicit start after a successful lookup finds no run", async () => {

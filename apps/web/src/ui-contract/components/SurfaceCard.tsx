@@ -32,8 +32,7 @@ const headStyle: CSSProperties = {
   justifyContent: 'space-between',
   gap: 'var(--space-4)',
   padding: 'var(--space-4) var(--space-5)',
-  background: 'var(--color-bg-subtle)',
-  borderBottom: '1px solid var(--color-border)',
+  background: 'var(--color-bg)',
 }
 
 const headTitleWrapStyle: CSSProperties = {
@@ -57,7 +56,7 @@ const iconChipStyle: CSSProperties = {
 const titleTextStyle: CSSProperties = {
   color: 'var(--color-text)',
   fontFamily: 'var(--font-display)',
-  fontSize: '15px',
+  fontSize: '12px',
   fontWeight: 600,
   lineHeight: 1.4,
 }
@@ -65,7 +64,7 @@ const titleTextStyle: CSSProperties = {
 const descStyle: CSSProperties = {
   marginTop: 'var(--space-1)',
   color: 'var(--color-text-muted)',
-  fontSize: '13px',
+  fontSize: '12px',
   lineHeight: 1.5,
 }
 

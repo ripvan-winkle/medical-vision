@@ -1,0 +1,24 @@
+{
+  "records_error_then_recovery": [
+    503,
+    200
+  ],
+  "private_files": {
+    "/acceptance/real-config.json": 404,
+    "/acceptance/runtime/real-config.json": 404,
+    "/acceptance/accounts.json": 404,
+    "/acceptance/materials/real-config.json": 404
+  },
+  "scene_ids": [
+    "S01",
+    "S02",
+    "S03",
+    "S04",
+    "S05",
+    "S06",
+    "S07",
+    "S08",
+    "S09"
+  ],
+  "real_result_survived_restart": true
+}

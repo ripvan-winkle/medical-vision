@@ -2,6 +2,7 @@ export { Alert, Button, Input, Select, Switch, Table, Tag, Typography } from 'an
 export { AppShell } from './AppShell'
 export type { AppShellProps, ShellUser } from './AppShell'
 export { EmptyState } from './EmptyState'
+export { Disclosure } from './Disclosure'
 export { PageFrame, PageHeader } from './PageHeader'
 export type { PageKind } from './PageHeader'
 export { StatusTag } from './StatusTag'

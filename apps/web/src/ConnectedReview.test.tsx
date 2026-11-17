@@ -361,7 +361,7 @@ it.each([false, true])(
       </MemoryRouter>,
     );
     fireEvent.click(
-      await screen.findByRole("button", { name: "开始人工复核" }),
+      await screen.findByRole("tab", { name: "人工复核" }),
     );
     expect(
       await screen.findByText(/草稿服务暂不可用，已暂停编辑/),

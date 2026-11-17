@@ -7,13 +7,17 @@ import {
   type PointerEvent,
 } from "react";
 import { useNavigate, useParams } from "react-router";
-import { Checkbox, Modal } from "antd";
+import { Checkbox, Modal, Tooltip } from "antd";
+import { Eye, RotateCcw, ZoomIn, ZoomOut } from "lucide-react";
+import { BackIconButton } from "./BackIconButton";
 import { RouteButton } from "./RouteButton";
 import { request } from "./identity";
-import { RunEntry } from "./Research";
+import { RunEntry, startResearchRun } from "./Research";
+import { canonicalLabels } from "./Review";
 import {
   Alert,
   Button,
+  Disclosure,
   EmptyState,
   PageFrame,
   PageHeader,
@@ -105,7 +109,7 @@ async function stage(form: FormData, signal: AbortSignal) {
 }
 export function Workspace({ onIdentityFailure }: Props) {
   const [samples, setSamples] = useState<Sample[]>([]),
-    [file, setFile] = useState<File | null>(null),
+    [selectedSample, setSelectedSample] = useState<string | null>(null),
     [fileError, setFileError] = useState(""),
     [sampleError, setSampleError] = useState(""),
     [pending, setPending] = useState<"file" | "sample" | null>(null),
@@ -116,7 +120,6 @@ export function Workspace({ onIdentityFailure }: Props) {
     } | null>(null);
   const lifetime = useRef<AbortController | null>(null);
   const pickerRef = useRef<HTMLButtonElement>(null);
-  const submitRef = useRef<HTMLButtonElement>(null);
   const restoreFileFocus = useRef(false);
   const nav = useNavigate();
   useEffect(() => {
@@ -153,12 +156,11 @@ export function Workspace({ onIdentityFailure }: Props) {
       lifetime.current = null;
     };
   }, [onIdentityFailure]);
-  async function choose(sample?: string) {
+  async function choose(sample?: string, file?: File) {
     const signal = lifetime.current?.signal;
     if (!signal || signal.aborted || pending) return;
     const setError = sample ? setSampleError : setFileError;
-    const restoreFocus =
-      !sample && document.activeElement === submitRef.current;
+    const restoreFocus = !sample;
     setError("");
     const form = new FormData();
     if (sample) form.append("sample_id", sample);
@@ -182,7 +184,7 @@ export function Workspace({ onIdentityFailure }: Props) {
     }
   }
   return (
-    <PageFrame kind="workspace">
+    <PageFrame kind="workspace" className="image-workspace">
       <PageHeader
         title="影像工作台"
         description="选择一张胸部正位图片，预览并确认后创建记录。选择图片不会运行模型。"
@@ -195,42 +197,26 @@ export function Workspace({ onIdentityFailure }: Props) {
       <SurfaceCard
         title="上传自己的图片"
         description="PNG / JPEG · 单张 · 最大 10 MiB"
-        bodyStyle={{ display: "grid", gap: "var(--space-4)" }}
+        bodyStyle={{ paddingBlockStart: "calc(var(--space-5) - 15px)", display: "grid", gap: "var(--space-4)" }}
       >
         <UploadZone
           label="选择影像文件"
           pickerRef={pickerRef}
           pickerOnly
           accept="image/png,image/jpeg"
-          hint="点击选择一张 PNG 或 JPEG 图片"
+          hint="点击选择png/jpg，或把图片拖到这里"
           pendingHint="正在准备图片预览…"
           pending={pending === "file"}
           disabled={pending === "sample"}
           onFile={(selected) => {
-            setFile(selected);
-            setFileError("");
+            void choose(undefined, selected);
           }}
         />
-        {file && (
-          <Typography.Text className="file-name" role="status">
-            已选择 {file.name}
-          </Typography.Text>
-        )}
         {fileError && <Alert type="error" showIcon title={fileError} />}
-        <div>
-          <Button
-            ref={submitRef}
-            type="primary"
-            disabled={!!pending}
-            loading={pending === "file"}
-            onClick={() => void choose()}
-          >
-            查看并确认
-          </Button>
-        </div>
       </SurfaceCard>
       <SurfaceCard
-        title="或者选择一张样例"
+        title="或者选择一张示例"
+        bodyStyle={{ paddingBlockStart: "calc(var(--space-5) - 15px)" }}
         description={
           <>
             各样例的实际来源请查看卡片。以下为 NIH 数据集参考资料：{" "}
@@ -266,11 +252,13 @@ export function Workspace({ onIdentityFailure }: Props) {
         ) : samples.length ? (
           <div className="sample-grid">
             {samples.map((sample) => (
-              <SurfaceCard
-                className="sample-card"
-                key={sample.id}
-                bodyStyle={{ padding: "var(--space-4)" }}
-              >
+              <div key={sample.id} className="sample-card-wrap">
+              <SurfaceCard className={`sample-card${selectedSample === sample.id ? " is-selected" : ""}`}
+                style={selectedSample === sample.id ? { background: "var(--color-primary-soft)" } : undefined}
+                bodyStyle={{ padding: "var(--space-4)" }}>
+                <button type="button" className="sample-select" disabled={!sample.available || !!pending}
+                  aria-label={`选择${sample.label}`} aria-pressed={selectedSample === sample.id}
+                  onClick={() => { setSelectedSample(sample.id); void choose(sample.id); }} />
                 {sample.available && (
                   <img
                     className="sample-thumbnail"
@@ -283,28 +271,19 @@ export function Workspace({ onIdentityFailure }: Props) {
                   {sample.available ? "可用于本地研究" : "暂不可用"}
                 </StatusTag>
                 <div className="sample-actions">
-                  <Button
+                  <Tooltip title="查看来源"><Button type="text" icon={<Eye size={18} />}
                     disabled={!sample.available}
                     aria-label={`查看${sample.label}来源`}
                     onClick={() => setSampleDialog({ sample, kind: "source" })}
-                  >
-                    来源
-                  </Button>
-                  <Button
+                  /></Tooltip>
+                  <Tooltip title="预览"><Button type="text" icon={<ZoomIn size={18} />}
                     disabled={!sample.available}
                     aria-label={`放大${sample.label}`}
                     onClick={() => setSampleDialog({ sample, kind: "zoom" })}
-                  >
-                    放大
-                  </Button>
-                  <Button
-                    disabled={!sample.available || !!pending}
-                    onClick={() => void choose(sample.id)}
-                  >
-                    选择样例
-                  </Button>
+                  /></Tooltip>
                 </div>
               </SurfaceCard>
+              </div>
             ))}
           </div>
         ) : (
@@ -314,21 +293,17 @@ export function Workspace({ onIdentityFailure }: Props) {
       <Modal
         title={
           sampleDialog
-            ? `${sampleDialog.sample.label} · ${sampleDialog.kind === "source" ? "来源" : "只读预览"}`
+            ? sampleDialog.kind === "source" ? "来源" : `${sampleDialog.sample.label} · 只读预览`
             : "样例"
         }
         open={sampleDialog !== null}
         onCancel={() => setSampleDialog(null)}
-        footer={null}
+        footer={<Button type="primary" onClick={() => setSampleDialog(null)}>确定</Button>}
         destroyOnHidden
       >
         {sampleDialog?.kind === "source" && (
           <div className="detail-facts">
-            <p>来源：{sampleDialog.sample.label}</p>
-            <p>视位证据：{sampleDialog.sample.view_evidence || "未记录"}</p>
-            <p>处理：{sampleDialog.sample.processing || "未记录"}</p>
-            <p>原始摘要：{sampleDialog.sample.input_sha256 || "未记录"}</p>
-            <p>样例摘要：{sampleDialog.sample.sha256 || "未记录"}</p>
+            {[["来源", sampleDialog.sample.label], ["视位证据", sampleDialog.sample.view_evidence], ["处理", sampleDialog.sample.processing], ["原始摘要", sampleDialog.sample.input_sha256], ["样例摘要", sampleDialog.sample.sha256]].map(([label, value]) => <div className="detail-fact" key={label}><span>{label}</span><span>{value || "未记录"}</span></div>)}
           </div>
         )}
         {sampleDialog?.kind === "zoom" && (
@@ -426,23 +401,21 @@ export function Viewer({
   return (
     <div className="viewer-box">
       <Toolbar className="viewer-actions">
-        <Button
+        <Tooltip title="放大"><Button
           htmlType="button"
+          type="text"
           aria-label="放大"
+          icon={<ZoomIn size={12} />}
           onClick={() => setScale((s) => Math.min(4, s + 0.25))}
-        >
-          放大
-        </Button>
-        <Button
+        /></Tooltip>
+        <Tooltip title="缩小"><Button
           htmlType="button"
+          type="text"
           aria-label="缩小"
+          icon={<ZoomOut size={12} />}
           onClick={() => setScale((s) => Math.max(0.5, s - 0.25))}
-        >
-          缩小
-        </Button>
-        <Button htmlType="button" onClick={reset}>
-          适应 / 复位
-        </Button>
+        /></Tooltip>
+        <Tooltip title="适应 / 复位"><Button type="text" htmlType="button" aria-label="适应 / 复位" icon={<RotateCcw size={12} />} onClick={reset} /></Tooltip>
         <span>{Math.round(scale * 100)}%</span>
       </Toolbar>
       <div
@@ -511,7 +484,9 @@ function ConfirmForId({
     [accepted, setAccepted] = useState(false),
     [previewReady, setPreviewReady] = useState(false);
   const life = useRef<AbortController | null>(null);
+  const submitting = useRef(false);
   const nav = useNavigate();
+  const chooseAnotherImage = () => nav("/");
   useEffect(() => {
     const c = new AbortController();
     life.current = c;
@@ -534,34 +509,38 @@ function ConfirmForId({
   async function submit(e: FormEvent) {
     e.preventDefault();
     const signal = life.current?.signal;
-    if (!signal || signal.aborted || !accepted || !previewReady || busy) return;
+    if (!signal || signal.aborted || !accepted || !previewReady || submitting.current) return;
+    submitting.current = true;
     setBusy(true);
     setError("");
+    let confirmed = false;
     try {
       const result = await request<{ id: string }>(
         `/api/image-inputs/${id}/confirm`,
         { method: "POST", signal, body: JSON.stringify({ confirmed: true }) },
       );
-      if (!signal.aborted) nav(`/records/${result.id}`);
+      if (signal.aborted) return;
+      confirmed = true;
+      const run = await startResearchRun(result.id, signal);
+      if (!signal.aborted) nav(`/runs/${run.id}`, { state: { showProgress: true }, replace: true });
     } catch (e) {
       if (!signal.aborted) {
-        if (e instanceof Error && e.message === "404")
+        if (confirmed && !(e instanceof Error && e.message === "401"))
+          setError("影像记录已创建，但未能取得运行结果。可再次点击“开始分析”以继续同一条记录。");
+        else if (e instanceof Error && e.message === "404")
           setError("输入不存在或已过期，请重新选择。");
         else failure(e, onIdentityFailure, setError);
       }
     } finally {
+      submitting.current = false;
       if (!signal.aborted) setBusy(false);
     }
   }
   return (
     <PageFrame kind="workspace">
       <PageHeader
-        title="确认输入与范围"
-        actions={
-          <RouteButton to="/" type="default">
-            重新选择
-          </RouteButton>
-        }
+        title="确认研究影响"
+        leading={<BackIconButton to="/" label="重新选择" disabled={busy} />}
       />
       {details ? (
         <div className="confirm-layout">
@@ -569,20 +548,22 @@ function ConfirmForId({
             src={`/api/image-inputs/${id}/image`}
             onReady={setPreviewReady}
           />
-          <SurfaceCard title="输入与来源">
+          <SurfaceCard bodyStyle={{ paddingBlock: "10px 15px" }}>
             <div className="detail-facts">
-              <div>来源：{details.source_label}</div>
-              <div>
-                尺寸：{details.width} × {details.height}
+              <h3 className="detail-section-title">基本信息</h3>
+              <div className="detail-fact"><span>来源</span><span>{details.source_label}</span></div>
+              <div className="detail-fact"><span>尺寸</span><span>{details.width} × {details.height}</span></div>
+              <div className="detail-fact"><span>视位证据</span><span>{details.view_evidence}</span></div>
+              <div className="detail-fact"><span>来源类型</span><span>{details.source_kind === "sample" ? "研究样例" : "本人上传"}</span></div>
+              <div className="detail-fact"><span>输入要求</span><span>单张 PNG / JPEG 正位胸片；视位需人工确认。</span></div>
+              <div className="detail-fact"><span>记录与运行</span><span>开始分析时创建记录，并记录创建与更新时间。</span></div>
+              <h3 className="detail-section-title">本次分析范围</h3>
+              <div className="scope-tags">
+                {Object.values(canonicalLabels).map(label => <StatusTag key={label} status="info">{label}</StatusTag>)}
               </div>
-              <div>视位证据：{details.view_evidence}</div>
-              <div>
-                来源类型：
-                {details.source_kind === "sample" ? "研究样例" : "本人上传"}
-              </div>
-              <div>支持范围：单张 PNG / JPEG 正位胸片；视位需人工确认。</div>
-              <div>
-                本地研究模型：
+              <div className="gray-6-text">固定五项，不增减、不新增病种。</div>
+              <h3 className="detail-section-title">拟用模型</h3>
+              <div className="detail-fact"><span>本地研究模型</span><span>
                 {details.research_settings?.cv_status === "candidate" &&
                 details.research_settings.cv_model_version &&
                 details.research_settings.cv_preprocessing_version
@@ -592,13 +573,12 @@ function ConfirmForId({
                     : details.research_settings?.cv_status === "missing"
                       ? "模型配置缺失，无法确认计划版本。"
                       : "配置信息不足，无法确认计划版本。"}
-                本步不运行。
+                </span>
               </div>
-              <div>本步仅在本地保存，不向外部服务发送图片。</div>
-              <details>
-                <summary>查看数据去向</summary>
+              <div>图片保存在本机，不会发送给解释服务。外部解释请求须经单独授权。</div>
+              <Disclosure label="查看数据去向">
                 <p>
-                  本步只在本机暂存并创建本人记录；选择和确认均不会启动研究运行。
+                  选择图片只在本机暂存。点击“开始分析”将创建本人记录并启动研究运行。
                 </p>
                 <p>
                   后续解释请求的结构化证据字段为
@@ -616,7 +596,7 @@ function ConfirmForId({
                         : "配置信息未提供"}
                   。
                 </p>
-              </details>
+              </Disclosure>
             </div>
             <form onSubmit={submit}>
               <Checkbox
@@ -624,16 +604,14 @@ function ConfirmForId({
                 checked={accepted}
                 onChange={(e) => setAccepted(e.target.checked)}
               >
-                我已确认这是正位胸片，并了解输入范围。
+                我确认这是用于研究的正位胸片
               </Checkbox>
-              <Button
-                type="primary"
-                htmlType="submit"
-                loading={busy}
-                disabled={!accepted || !previewReady || busy}
-              >
-                {busy ? "保存中…" : "确认并创建待分析记录"}
-              </Button>
+              <div className="confirm-actions">
+                <Button type="primary" htmlType="submit" loading={busy} disabled={!accepted || !previewReady || busy}>
+                  {busy ? "正在启动…" : "开始分析"}
+                </Button>
+                <Button htmlType="button" disabled={busy} onClick={chooseAnotherImage}>更换图片</Button>
+              </div>
             </form>
           </SurfaceCard>
         </div>

@@ -4,6 +4,7 @@ import {
   useImperativeHandle,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
 import { Alert, Button } from "./ui-contract/components";
 import { RevisionCheck } from "./RevisionCheck";
@@ -30,6 +31,9 @@ type Receipt = {
   initial_check?: { status: string };
 };
 type Props = {
+  header?: ReactNode;
+  historyAction?: ReactNode;
+  draftStatus?: ReactNode;
   runId: string;
   entry: MemoryDraft;
   originals: ReviewOriginal[];
@@ -53,9 +57,19 @@ export type FormalSaveHandle = {
   saveForHistory: () => void;
   cancelHistory: () => void;
 };
+
+function focusReviewField(id: string) {
+  const field = document.getElementById(id);
+  const disclosure = field?.closest("details");
+  if (disclosure) disclosure.open = true;
+  field?.focus();
+}
 export const FormalSave = forwardRef<FormalSaveHandle, Props>(
   function FormalSave(
     {
+      header,
+      historyAction,
+      draftStatus,
       runId,
       entry,
       originals,
@@ -274,11 +288,7 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
           const path = result.fields?.[0]?.path as string | undefined;
           const match = path?.match(/^items\.(E[1-5])\.(reason|text)$/);
           if (match)
-            document
-              .getElementById(
-                `review-${match[2] === "reason" ? "reason" : "edit"}-${match[1]}`,
-              )
-              ?.focus();
+            focusReviewField(`review-${match[2] === "reason" ? "reason" : "edit"}-${match[1]}`);
           return;
         }
         if (response.status === 409 && result.code === "stale_base") {
@@ -332,11 +342,7 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
               !item.reason.trim())
           ) {
             setMessage("请填写正文及存疑或不同意的理由，输入已保留。");
-            document
-              .getElementById(
-                `review-${!item.text.trim() ? "edit" : "reason"}-${original.reference}`,
-              )
-              ?.focus();
+            focusReviewField(`review-${!item.text.trim() ? "edit" : "reason"}-${original.reference}`);
             return;
           }
         }
@@ -425,30 +431,46 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
       head?.latest && current.current.formalBase !== head.latest.id;
     return (
       <div aria-label="正式保存">
-        <Alert
-          type={
-            state === "unknown" ||
-            state === "conflict" ||
-            state === "unavailable"
-              ? "warning"
-              : "info"
-          }
-          showIcon
-          title={
-            state === "loading"
-              ? "正在核对正式版本…"
-              : state === "sending"
-                ? "正在保存版本…"
-                : state === "unknown"
-                  ? "保存结果未知，请先查询原保存结果。"
-                  : state === "unavailable"
-                    ? "正式版本服务暂不可用，输入仍保留。"
-                    : message ||
-                      (head?.latest
-                        ? `最新正式版本：人工 v${head.latest.number}。`
-                        : "尚无已保存版本。")
-          }
-        />
+        <div className="review-summary-header">
+          {header}
+          <div className="review-summary-actions">
+            <Button
+              type="primary"
+              disabled={state !== "ready" || Boolean(needsAdoption) || !sourceReady}
+              onClick={() => save()}
+            >
+              保存版本
+            </Button>
+            {historyAction}
+          </div>
+        </div>
+        <div className="review-summary-status">
+          <Alert
+            type={
+              state === "unknown" ||
+              state === "conflict" ||
+              state === "unavailable"
+                ? "warning"
+                : "info"
+            }
+            showIcon
+            title={
+              state === "loading"
+                ? "正在核对正式版本…"
+                : state === "sending"
+                  ? "正在保存版本…"
+                  : state === "unknown"
+                    ? "保存结果未知，请先查询原保存结果。"
+                    : state === "unavailable"
+                      ? "正式版本服务暂不可用，输入仍保留。"
+                      : message ||
+                        (head?.latest
+                          ? `最新正式版本：人工 v${head.latest.number}。`
+                          : "尚无已保存版本。")
+            }
+          />
+          {draftStatus}
+        </div>
         {state === "unavailable" && message && <p role="status">{message}</p>}
         {head?.latest && <p>最新正式版本：人工 v{head.latest.number}。</p>}
         {head?.latest && (
@@ -503,13 +525,6 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
         {state === "conflict" && sourceReady && !needsAdoption && (
           <Button onClick={onRefreshOriginal}>重新核对机器原稿</Button>
         )}
-        <Button
-          type="primary"
-          disabled={state !== "ready" || Boolean(needsAdoption) || !sourceReady}
-          onClick={() => save()}
-        >
-          保存版本
-        </Button>
         {state === "unknown" && (
           <>
             <Button onClick={() => void query()}>查询原保存结果</Button>

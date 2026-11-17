@@ -1,6 +1,6 @@
 {
   "date": "2026-11-17",
-  "release_state": "待发审",
+  "release_state": "本机环境就绪，用户未审批",
   "review_baseline": "41a8d9e",
   "global_audit_baseline": "2ca420f",
   "items": [
@@ -1765,5 +1765,7 @@
       "evidence": "../v0.8.1-o081-02/OWNER-REPORT.md",
       "user_approval": "未审批"
     }
-  ]
+  ],
+  "review_url": "http://vision-v081-acceptance.localhost:15190/acceptance/",
+  "live_scope": "五张已批准样例，本地真实CV与用户授权百炼；本轮Owner预检1张成功，其他四张供用户操作；历史七格及合成异常分开"
 }

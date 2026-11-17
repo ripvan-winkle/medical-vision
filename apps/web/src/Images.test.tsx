@@ -15,6 +15,40 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
+it("stages a dropped image once and opens its confirmation preview", async () => {
+  const fetchMock = vi.fn((path: string, options?: RequestInit) => {
+    if (path === "/api/samples") return Promise.resolve(new Response("[]"));
+    expect(path).toBe("/api/image-inputs");
+    expect((options?.body as FormData).get("file")).toBeInstanceOf(File);
+    return Promise.resolve(new Response(JSON.stringify({ id: "dropped" })));
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  const { container } = render(
+    <MemoryRouter><Routes>
+      <Route path="/" element={<Workspace onIdentityFailure={() => {}} />} />
+      <Route path="/confirm/:id" element={<div>确认预览页面</div>} />
+    </Routes></MemoryRouter>,
+  );
+  const file = new File(["image"], "image.png", { type: "image/png" });
+  fireEvent.drop(container.querySelector(".ui-upload-zone")!, { dataTransfer: { files: [file] } });
+  expect(await screen.findByText("确认预览页面")).toBeTruthy();
+  expect(fetchMock.mock.calls.filter(([path]) => path === "/api/image-inputs")).toHaveLength(1);
+});
+it("opens confirmation directly when an available sample card is selected", async () => {
+  const fetchMock = vi.fn((path: string, options?: RequestInit) => {
+    if (path === "/api/samples") return Promise.resolve(new Response(JSON.stringify([{ id: "s1", label: "示例一", available: true }])));
+    expect((options?.body as FormData).get("sample_id")).toBe("s1");
+    return Promise.resolve(new Response(JSON.stringify({ id: "staged" })));
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  render(<MemoryRouter><Routes>
+    <Route path="/" element={<Workspace onIdentityFailure={() => {}} />} />
+    <Route path="/confirm/:id" element={<div>确认预览页面</div>} />
+  </Routes></MemoryRouter>);
+  fireEvent.click(await screen.findByRole("button", { name: "选择示例一" }));
+  expect(await screen.findByText("确认预览页面")).toBeTruthy();
+  expect(fetchMock.mock.calls.filter(([path]) => path === "/api/image-inputs")).toHaveLength(1);
+});
 const detail = (label: string) =>
   new Response(
     JSON.stringify({
@@ -27,6 +61,37 @@ const detail = (label: string) =>
       saved_sha256: "y",
     }),
   );
+it("starts the confirmed record directly and can recover a lost start response", async () => {
+  const startPath = "/api/image-records/record-a/run";
+  let starts = 0;
+  const fetchMock = vi.fn((path: string, options?: RequestInit) => {
+    if (!options?.method) return Promise.resolve(detail("sample"));
+    if (path === "/api/image-inputs/a/confirm") {
+      return Promise.resolve(Response.json({ id: "record-a" }));
+    }
+    expect(path).toBe(startPath);
+    return Promise.resolve(++starts === 1 ? new Response(null, { status: 503 }) : Response.json({ id: "run-a" }));
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  render(
+    <MemoryRouter initialEntries={["/confirm/a"]}>
+      <Routes>
+        <Route path="/confirm/:id" element={<Confirm onIdentityFailure={() => {}} />} />
+        <Route path="/runs/run-a" element={<div>运行页</div>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  fireEvent.load(await screen.findByAltText("已选择的影像预览"));
+  fireEvent.click(screen.getByRole("checkbox"));
+  const start = screen.getByRole("button", { name: "开始分析" });
+  fireEvent.click(start);
+  expect(await screen.findByText(/未能取得运行结果/)).toBeTruthy();
+  fireEvent.click(start);
+  expect(await screen.findByText("运行页")).toBeTruthy();
+  expect(fetchMock.mock.calls.filter(([, options]) => options?.method === "POST").map(([path]) => path)).toEqual([
+    "/api/image-inputs/a/confirm", startPath, "/api/image-inputs/a/confirm", startPath,
+  ]);
+});
 it("restores file picker focus after an asynchronous upload error without stealing moved focus", async () => {
   const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
   let finishUpload!: (response: Response) => void;
@@ -47,7 +112,6 @@ it("restores file picker focus after an asynchronous upload error without steali
   );
   const input = container.querySelector('input[type="file"]')!;
   const picker = screen.getByRole("button", { name: "选择影像文件" });
-  const submit = screen.getByRole("button", { name: "查看并确认" });
   const selectFile = () =>
     fireEvent.change(input, {
       target: { files: [new File(["bad"], "bad.png", { type: "image/png" })] },
@@ -60,17 +124,11 @@ it("restores file picker focus after an asynchronous upload error without steali
     );
 
   selectFile();
-  submit.focus();
-  fireEvent.click(submit);
-  expect((submit as HTMLButtonElement).disabled).toBe(true);
-  submit.blur(); // jsdom does not blur a focused control when it becomes disabled.
   rejectUpload();
   await screen.findByText("图片损坏或超过像素限制");
   await waitFor(() => expect(document.activeElement).toBe(picker));
 
   selectFile();
-  submit.focus();
-  fireEvent.click(submit);
   const other = screen.getByRole("link", { name: "NIH 下载入口" });
   other.focus();
   rejectUpload();
@@ -99,13 +157,13 @@ it("switching input immediately discards previous source and confirmation", asyn
       </Routes>
     </MemoryRouter>,
   );
-  expect(await screen.findByText("来源：source A")).toBeTruthy();
+  expect(await screen.findByText("source A")).toBeTruthy();
   fireEvent.click(screen.getByRole("checkbox"));
   fireEvent.click(screen.getByText("switch"));
-  expect(screen.queryByText("来源：source A")).toBeNull();
+  expect(screen.queryByText("source A")).toBeNull();
   expect(screen.queryByRole("checkbox")).toBeNull();
   resolveB(detail("source B"));
-  expect(await screen.findByText("来源：source B")).toBeTruthy();
+  expect(await screen.findByText("source B")).toBeTruthy();
   expect((screen.getByRole("checkbox") as HTMLInputElement).checked).toBe(
     false,
   );
@@ -157,13 +215,13 @@ it("confirmation requires a successfully loaded preview and can retry a failed p
       </Routes>
     </MemoryRouter>,
   );
-  expect(await screen.findByText("来源：sample")).toBeTruthy();
+  expect(await screen.findByText("sample")).toBeTruthy();
   const check = screen.getByRole("checkbox");
   fireEvent.click(check);
   expect(
     (
       screen.getByRole("button", {
-        name: "确认并创建待分析记录",
+        name: "开始分析",
       }) as HTMLButtonElement
     ).disabled,
   ).toBe(true);
@@ -174,7 +232,7 @@ it("confirmation requires a successfully loaded preview and can retry a failed p
   expect(
     (
       screen.getByRole("button", {
-        name: "确认并创建待分析记录",
+        name: "开始分析",
       }) as HTMLButtonElement
     ).disabled,
   ).toBe(false);
@@ -203,10 +261,10 @@ it("ignores late details for the previous input after navigation", async () => {
     </MemoryRouter>,
   );
   fireEvent.click(screen.getByText("switch"));
-  expect(await screen.findByText("来源：new B")).toBeTruthy();
+  expect(await screen.findByText("new B")).toBeTruthy();
   resolveA(detail("late A"));
-  await waitFor(() => expect(screen.queryByText("来源：late A")).toBeNull());
-  expect(screen.getByText("来源：new B")).toBeTruthy();
+  await waitFor(() => expect(screen.queryByText("late A")).toBeNull());
+  expect(screen.getByText("new B")).toBeTruthy();
 });
 it("resets viewer zoom when its visible area changes size", async () => {
   let notify!: (w: number, h: number) => void;
@@ -236,7 +294,7 @@ it("resets viewer zoom when its visible area changes size", async () => {
       </Routes>
     </MemoryRouter>,
   );
-  await screen.findByText("来源：sample");
+  await screen.findByText("sample");
   const { act } = await import("@testing-library/react");
   act(() => notify(768, 520));
   fireEvent.click(screen.getByRole("button", { name: "放大" }));
@@ -413,8 +471,8 @@ it("opens sample provenance and read-only preview without staging or starting a 
   fireEvent.click(
     await screen.findByRole("button", { name: "查看合成样例 1来源" }),
   );
-  expect(await screen.findByText("视位证据：未知（合成）")).toBeTruthy();
-  expect(screen.getByText(/样例摘要：a{64}/)).toBeTruthy();
+  expect(await screen.findByText("未知（合成）")).toBeTruthy();
+  expect(screen.getByText(/^a{64}$/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
   fireEvent.click(screen.getByRole("button", { name: "放大合成样例 1" }));
   const image = await screen.findByAltText("合成样例 1只读预览");
@@ -476,7 +534,7 @@ it.each([
     );
     expect(await screen.findByText(new RegExp(message))).toBeTruthy();
     expect(
-      screen.getByRole("button", { name: "确认并创建待分析记录" }),
+      screen.getByRole("button", { name: "开始分析" }),
     ).toBeTruthy();
     expect(!!screen.queryByText(/权重尚未验证/)).toBe(hasCandidate);
     expect(
