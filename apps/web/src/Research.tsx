@@ -12,6 +12,7 @@ import { request } from "./identity";
 import { Viewer } from "./Images";
 import { RouteButton } from "./RouteButton";
 import { canonicalLabels, type ReviewOriginal } from "./Review";
+import { RunGroups } from "./RunGroups";
 import { RevisionShortcuts } from "./RevisionShortcuts";
 import { ConnectedReview } from "./ConnectedReview";
 import { useDraftMemory } from "./DraftMemory";
@@ -37,6 +38,7 @@ type Stage = {
   result: Record<string, unknown> | null;
 };
 type Run = {
+  run_number?: number;
   id: string;
   record_id: string;
   status: string;
@@ -439,7 +441,7 @@ function RunResultForId({
     <PageFrame kind="workspace">
       <div className="research-workspace">
         <PageHeader
-          title="研究运行结果"
+          title={run?.run_number ? `研究运行结果 · 第 ${run.run_number} 次` : "研究运行结果"}
           leading={
             run && (
               <BackIconButton
@@ -463,6 +465,7 @@ function RunResultForId({
             )
           }
         />
+        {run && memory && <RunGroups key={`${run.id}:${memory.owner}`} selectedRun={run.id} selectedStatus={run.status} recordId={run.record_id} onIdentityFailure={onIdentityFailure}/>}
         {error && <Alert type="error" showIcon title={error} />}
         {error && (
           <Button disabled={busy} onClick={() => setRevision((x) => x + 1)}>

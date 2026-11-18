@@ -1,0 +1,128 @@
+{
+  "schema": "medical-vision-report-snapshot/0.1",
+  "binding": {
+    "recordId": "d4e70783-c15f-4b38-b663-c879de13143c",
+    "runId": "70c30ed0-7580-4506-a3ea-3706c9ac1be1",
+    "revisionId": "d15f186e-2113-4c59-93bd-6dbe9c81ae6a",
+    "contentDigest": "759a2a1d953632da320afade1350763c570132c4a5dd07a4bd4479e4af9cb7f2",
+    "sourceDigest": "06c04c11910f46a201140a01bb28c614a02c72195bc678165727e265ab2792ee",
+    "attemptId": "9cf4b99a-3f56-4b01-b8ad-41be79666b48"
+  },
+  "revision": {
+    "number": 2,
+    "savedAt": "2026-11-18T07:17:39.268122+00:00"
+  },
+  "source": {
+    "label": "上传图片",
+    "kind": "upload",
+    "viewEvidence": "未知",
+    "modelVersion": "synthetic-v16",
+    "preprocessingVersion": "synthetic-v16",
+    "isSynthetic": true,
+    "inputSha256": "92e62611f84bebdc79d47de2f5dc84e22d6d328beec1e6b3cc742c70a8bb6412",
+    "savedSha256": "92e62611f84bebdc79d47de2f5dc84e22d6d328beec1e6b3cc742c70a8bb6412",
+    "width": 32,
+    "height": 24
+  },
+  "items": [
+    {
+      "reference": "E1",
+      "label": "肺不张",
+      "score": {
+        "state": "present",
+        "value": 0.826
+      },
+      "originalText": "合成测试替身：仅用于验证引用与数值，不提供医学解释。",
+      "humanText": "合成测试替身：仅用于验证引用与数值，不提供医学解释。",
+      "opinion": "未复核",
+      "reason": ""
+    },
+    {
+      "reference": "E2",
+      "label": "心影增大",
+      "score": {
+        "state": "present",
+        "value": 0.1
+      },
+      "originalText": "合成测试替身：仅用于验证引用与数值，不提供医学解释。",
+      "humanText": "合成测试替身：仅用于验证引用与数值，不提供医学解释。",
+      "opinion": "未复核",
+      "reason": ""
+    },
+    {
+      "reference": "E3",
+      "label": "积液",
+      "score": {
+        "state": "missing",
+        "value": null
+      },
+      "originalText": "合成测试替身：仅用于验证引用与数值，不提供医学解释。",
+      "humanText": "合成测试替身：仅用于验证引用与数值，不提供医学解释。",
+      "opinion": "未复核",
+      "reason": ""
+    },
+    {
+      "reference": "E4",
+      "label": "气胸",
+      "score": {
+        "state": "present",
+        "value": 0.2
+      },
+      "originalText": "合成测试替身：仅用于验证引用与数值，不提供医学解释。",
+      "humanText": "合成测试替身：仅用于验证引用与数值，不提供医学解释。",
+      "opinion": "未复核",
+      "reason": ""
+    },
+    {
+      "reference": "E5",
+      "label": "肿块",
+      "score": {
+        "state": "present",
+        "value": 0.4
+      },
+      "originalText": "合成测试替身：仅用于验证引用与数值，不提供医学解释。",
+      "humanText": "合成测试替身：仅用于验证引用与数值，不提供医学解释。",
+      "opinion": "未复核",
+      "reason": ""
+    }
+  ],
+  "note": "第二次分析 · 合成版本 2",
+  "summary": [
+    {
+      "id": "70c476a6-ce65-47a0-98cc-048a4492e765",
+      "kind": "answer",
+      "text": "肺不张（E1）：该项来自当前运行的研究模型证据快照（模型：synthetic-v16）。原始模型分数为 0.826，四位显示为 0.8260。该分数未经校准，不代表患病概率、诊断或判断把握；低分不能排除疾病。",
+      "run_id": "70c30ed0-7580-4506-a3ea-3706c9ac1be1",
+      "turn_id": "775bbc9b-9bbb-49fc-b7d1-f79cfad97e7c",
+      "body_key": "machine:06c04c11910f46a201140a01bb28c614a02c72195bc678165727e265ab2792ee",
+      "evidence": [
+        {
+          "label": "肺不张",
+          "score": 0.826,
+          "reference": "E1"
+        }
+      ],
+      "body_label": "机器原稿",
+      "references": [
+        "E1"
+      ],
+      "knowledge_refs": []
+    }
+  ],
+  "check": {
+    "id": "9cf4b99a-3f56-4b01-b8ad-41be79666b48",
+    "attempt": 1,
+    "status": "interrupted",
+    "ruleVersion": "reference-score-check-v1",
+    "createdAt": "2026-11-18T07:17:39.268122+00:00",
+    "finishedAt": null,
+    "errorCode": null,
+    "issues": null,
+    "coverage": "仅核对引用、标签、分数一致性及文本缺失、数字提示；不验证医学正确性。"
+  },
+  "limitations": [
+    "仅供研究和学习，不构成诊断、治疗或临床决策。",
+    "模型分数未经校准；不是患病概率、判断把握或严重程度，低分不能排除疾病。",
+    "人工意见及工程核对均不代表医学正确。"
+  ]
+}

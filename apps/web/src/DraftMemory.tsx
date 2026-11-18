@@ -70,10 +70,14 @@ export type MemoryDraft = {
   pending?: FrozenWrite;
 };
 export type Marker = { owner: string; key: string };
+export type ReanalysisDisposition = {label:string; saveOperationId?:string};
+export const reanalysisPrefix = "vision-reanalysis-pending:";
+
 export type NavigationTarget = {
+  kind?: "reanalyze";
   to: string;
   options?: Pick<NavigateOptions, "state" | "replace">;
-  resume?: () => void;
+  resume?: (disposition?: ReanalysisDisposition) => void;
   cancel?: () => void;
   rejectWithoutPrompt?: () => void;
 };
@@ -114,6 +118,7 @@ export type FrozenSave = {
   body: {
     base_revision_id: string | null;
     source_digest: string;
+    reanalysis_draft_revision?: number;
   } & DraftContent;
   localContent: DraftContent;
 };
@@ -166,7 +171,8 @@ function clearMarkers() {
       if (
         key?.startsWith(PREFIX) ||
         key?.startsWith(SAVE_PREFIX) ||
-        key?.startsWith(CHECK_PREFIX)
+        key?.startsWith(CHECK_PREFIX) ||
+        key?.startsWith(reanalysisPrefix)
       )
         sessionStorage.removeItem(key);
     }
@@ -181,7 +187,8 @@ function clearForeignMarkers(owner: string) {
       if (
         !key?.startsWith(PREFIX) &&
         !key?.startsWith(SAVE_PREFIX) &&
-        !key?.startsWith(CHECK_PREFIX)
+        !key?.startsWith(CHECK_PREFIX) &&
+        !key?.startsWith(reanalysisPrefix)
       )
         continue;
       const raw = sessionStorage.getItem(key);

@@ -1,0 +1,169 @@
+{
+  "draft-cancel-save": {
+    "results": [
+      {
+        "action": "cancel",
+        "runCount": 1,
+        "notePreserved": true
+      },
+      {
+        "action": "save",
+        "savedRevision": "356f3ed0-447e-43c0-affe-ee0f13085843",
+        "run": "7b2e9782-ba8f-4b95-adf0-7fae0a2b76fa",
+        "io": {
+          "sameKey": true,
+          "requests": 2,
+          "lookups": 1
+        },
+        "runCount": 2
+      }
+    ]
+  },
+  "draft-discard-double-click": {
+    "results": [
+      {
+        "action": "discard",
+        "dimensions": {
+          "viewport": 390,
+          "document": 390
+        },
+        "persistedCleared": true,
+        "editorCleared": true,
+        "formalUnchanged": true,
+        "doubleClickRequests": 1,
+        "runCount": 2,
+        "run": "c41ad3a3-1e9d-408a-9d7e-8f1a3ac1ff45"
+      }
+    ]
+  },
+  "late-report": {
+    "actual200": true,
+    "oldAborted": true,
+    "newReportUnchanged": true
+  },
+  "account-switch": {
+    "actors": [
+      {
+        "label": "b",
+        "oldRunGet": 404,
+        "reportHidden": true
+      },
+      {
+        "label": "admin",
+        "oldRunGet": 404,
+        "reportHidden": true
+      },
+      {
+        "label": "a",
+        "oldRunGet": 200,
+        "reportHidden": false
+      }
+    ],
+    "seedRunStillTwo": true
+  },
+  "reports": [
+    {
+      "artifact": "run1-v1.json",
+      "binding": {
+        "recordId": "d4e70783-c15f-4b38-b663-c879de13143c",
+        "runId": "bdf1cc8b-c7ff-459c-926d-2c3d8290c5fa",
+        "revisionId": "7c39a61c-13e1-415a-8ffd-0d6554c9de9f",
+        "contentDigest": "6b253a75a0df166275b9142b2321eb36405a36e7efc207a377d0f0da21ca9ed7",
+        "sourceDigest": "b04ef9aeb2dd74f8ccb3dadfb74579414b59ffedecaac502ba4f24c6eab6ed9a",
+        "attemptId": "985e89fc-26f8-4165-b38c-c179833451e9"
+      },
+      "attempt": 2,
+      "version": 1,
+      "summaryCount": 2,
+      "e3": {
+        "state": "missing",
+        "value": null
+      }
+    },
+    {
+      "artifact": "run1-v2.json",
+      "binding": {
+        "recordId": "d4e70783-c15f-4b38-b663-c879de13143c",
+        "runId": "bdf1cc8b-c7ff-459c-926d-2c3d8290c5fa",
+        "revisionId": "36ea005f-2861-4df6-9eed-82261f2ae733",
+        "contentDigest": "d00133073c8fa8ecb3dbad3c6630d3fd319dd650be0c878486f332f278809d07",
+        "sourceDigest": "b04ef9aeb2dd74f8ccb3dadfb74579414b59ffedecaac502ba4f24c6eab6ed9a",
+        "attemptId": "59a1a91d-ef4a-48b7-b089-b1f4426e900f"
+      },
+      "attempt": 1,
+      "version": 2,
+      "summaryCount": 1,
+      "e3": {
+        "state": "missing",
+        "value": null
+      }
+    },
+    {
+      "artifact": "run2-v1.json",
+      "binding": {
+        "recordId": "d4e70783-c15f-4b38-b663-c879de13143c",
+        "runId": "70c30ed0-7580-4506-a3ea-3706c9ac1be1",
+        "revisionId": "bdbaa2c9-2c41-4648-9346-800867d9421c",
+        "contentDigest": "6b9e78e784e45888f8b6df5d1e0b028a591e467af488ddb4980faeb99a99c56c",
+        "sourceDigest": "06c04c11910f46a201140a01bb28c614a02c72195bc678165727e265ab2792ee",
+        "attemptId": "a216bf23-7d67-4d0f-8af2-683e2d9622a2"
+      },
+      "attempt": 1,
+      "version": 1,
+      "summaryCount": 1,
+      "e3": {
+        "state": "missing",
+        "value": null
+      }
+    },
+    {
+      "artifact": "run2-v2.json",
+      "binding": {
+        "recordId": "d4e70783-c15f-4b38-b663-c879de13143c",
+        "runId": "70c30ed0-7580-4506-a3ea-3706c9ac1be1",
+        "revisionId": "d15f186e-2113-4c59-93bd-6dbe9c81ae6a",
+        "contentDigest": "759a2a1d953632da320afade1350763c570132c4a5dd07a4bd4479e4af9cb7f2",
+        "sourceDigest": "06c04c11910f46a201140a01bb28c614a02c72195bc678165727e265ab2792ee",
+        "attemptId": "9cf4b99a-3f56-4b01-b8ad-41be79666b48"
+      },
+      "attempt": 1,
+      "version": 2,
+      "summaryCount": 1,
+      "e3": {
+        "state": "missing",
+        "value": null
+      }
+    }
+  ],
+  "pdf": {
+    "browser": "Ego Lite Chromium CDP",
+    "pages": 2,
+    "emptyPages": 0,
+    "bindingFieldsMatched": 6,
+    "summaryMatched": 1
+  },
+  "postgres": {
+    "independentMultiRun": [
+      200,
+      409
+    ],
+    "winnerStageAttempts": 5,
+    "legacyMigrationRepeated": true,
+    "oldArtifactsSame": true,
+    "olderAppAfterMultipleRuns": 503,
+    "spoofRejected": true,
+    "staleSaveProofRejected": true,
+    "orphanRecoveredOnStartup": true,
+    "suiteCounts": {
+      "v16": 5,
+      "v15": 7,
+      "v14": 12,
+      "v13": 7
+    }
+  },
+  "station": {
+    "runs": 81,
+    "stageAttempts": 80,
+    "records": 127
+  }
+}

@@ -147,6 +147,14 @@ def cleanup_expired(engine):
         )
 
 
+def reanalysis_draft_stamp(conn, run_id, owner):
+    row = conn.execute(text("""
+        SELECT revision, updated_at FROM vision_review_drafts
+        WHERE run_id=:id AND owner_id=:owner AND expires_at>now()
+    """), {"id":run_id,"owner":owner}).first()
+    return {"revision":row.revision,"updated_at":row.updated_at.isoformat()} if row else {"revision":0,"updated_at":None}
+
+
 def locked(conn, run_id):
     conn.execute(
         text("SELECT pg_advisory_xact_lock(hashtextextended(:key,0))"),
@@ -225,13 +233,27 @@ def get_operation(run_id: uuid.UUID, operation_id: uuid.UUID, request: Request):
 
 
 @router.post("/research-runs/{run_id}/draft/discard")
-def discard_draft(run_id: uuid.UUID, request: Request, body: DraftDiscard):
+def discard_draft(
+    run_id: uuid.UUID, request: Request, body: DraftDiscard,
+    idempotency_key: Annotated[uuid.UUID | None, Header(alias="Idempotency-Key")] = None,
+):
     require_origin(request)
     user = current(request)
+    fingerprint = digest({"discard": body.model_dump(mode="json")})
     try:
         with request.app.state.engine.begin() as conn:
             record = owned_record(conn,run_id,user["id"])
             locked(conn,run_id)
+            params = {"id": run_id, "owner": user["id"], "op": idempotency_key}
+            if idempotency_key:
+                existing = conn.execute(text("""
+                    SELECT fingerprint FROM vision_review_operations
+                    WHERE run_id=:id AND owner_id=:owner AND operation_id=:op
+                """), params).scalar_one_or_none()
+                if existing is not None:
+                    if existing != fingerprint:
+                        raise HTTPException(409, "操作标识与内容不一致")
+                    return {"outcome":"discarded"}
             has_formal = formal_draft_column(conn)
             if not has_formal and body.base_revision_id is not None:
                 raise HTTPException(409,"草稿已变化")
@@ -239,6 +261,11 @@ def discard_draft(run_id: uuid.UUID, request: Request, body: DraftDiscard):
             row = conn.execute(text(f"DELETE FROM vision_review_drafts WHERE run_id=:run AND owner_id=:owner AND record_id=:record AND base_token=:base AND revision=:revision {compare} RETURNING revision"),{"run":run_id,"owner":user["id"],"record":record,"base":body.base,"revision":body.expected_revision,"formal":body.base_revision_id}).first()
             if not row:
                 raise HTTPException(409,"草稿已变化")
+            if idempotency_key:
+                conn.execute(text("""
+                    INSERT INTO vision_review_operations(run_id,owner_id,operation_id,fingerprint,outcome,revision)
+                    VALUES(:id,:owner,:op,:fingerprint,'applied',:revision)
+                """), {**params,"fingerprint":fingerprint,"revision":body.expected_revision})
         return {"outcome":"discarded"}
     except SQLAlchemyError as exc:
         raise HTTPException(503,"草稿服务暂不可用") from exc

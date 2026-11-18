@@ -1,6 +1,11 @@
 # 文档索引
 
 - [产品需求](PRD.md)
+- [v0.16 验收复盘](versions/v0.16-retrospective.md)
+- [v0.16 独立验收报告](acceptance/v0.16/LEAD-REPORT.md)
+- [v0.16 本地启动与验收](acceptance/v0.16/LOCAL-ACCEPTANCE.md)
+- [v0.16 多 Run 版本计划](versions/v0.16-plan.md)
+- [v0.16 开发任务及 18 组验收](versions/v0.16/development-handoff.md)
 - [v0.15 验收复盘](versions/v0.15-retrospective.md)
 - [v0.15 独立验收报告](acceptance/v0.15/LEAD-REPORT.md)
 - [v0.15 本地启动与验收](acceptance/v0.15/LOCAL-ACCEPTANCE.md)

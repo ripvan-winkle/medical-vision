@@ -8,7 +8,7 @@
 
 打开 [本地候选](http://127.0.0.1:15284/)。候选路径、专用账号位置、数据库/后端/前端分开启动的原生命令和7步手工验收见 [本地验收说明](docs/acceptance/v0.14/LOCAL-ACCEPTANCE.md)；结论见 [Lead报告](docs/acceptance/v0.14/LEAD-REPORT.md)。普通启动配置仍见下文。
 
-v0.14已推送origin/dev的`611507e`；[验收复盘](docs/versions/v0.14-retrospective.md)。v0.15 已完成本地技术验收，可使用[本地步骤](docs/acceptance/v0.15/LOCAL-ACCEPTANCE.md)验收。
+v0.14已推送origin/dev的`611507e`；[验收复盘](docs/versions/v0.14-retrospective.md)。v0.15 已签收并发布到 origin/dev 的 `e3d7f69`。[复盘](docs/versions/v0.15-retrospective.md) · [v0.16 开发计划](docs/versions/v0.16-plan.md)
 
 ## 核心能力
 

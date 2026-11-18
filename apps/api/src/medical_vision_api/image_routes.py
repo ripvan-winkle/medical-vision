@@ -428,7 +428,7 @@ def records(request: Request, page: int | None = None, cursor: str | None = None
             rows = (
                 conn.execute(
                     text(
-                        "SELECT r.id,r.updated_at,r.display_name,r.archived,r.metadata_version,i.source_label,i.source_kind,run.status AS run_status FROM vision_image_records r JOIN vision_image_inputs i ON i.id=r.input_id LEFT JOIN vision_research_runs run ON run.record_id=r.id AND run.owner_id=r.owner_id WHERE r.owner_id=:owner AND r.archived=:archived ORDER BY r.updated_at DESC,r.id DESC LIMIT 21 OFFSET :offset"
+                        "SELECT r.id,r.updated_at,r.display_name,r.archived,r.metadata_version,i.source_label,i.source_kind,run.status AS run_status FROM vision_image_records r JOIN vision_image_inputs i ON i.id=r.input_id LEFT JOIN LATERAL (SELECT * FROM vision_research_runs WHERE record_id=r.id AND owner_id=r.owner_id ORDER BY run_number DESC LIMIT 1) run ON true WHERE r.owner_id=:owner AND r.archived=:archived ORDER BY r.updated_at DESC,r.id DESC LIMIT 21 OFFSET :offset"
                     ),
                     {"owner": user["id"], "archived": mode == "archived", "offset": (page - 1) * 20},
                 )
@@ -462,7 +462,7 @@ def recent_records(request: Request) -> dict:
     user = current(request)
     try:
         with request.app.state.engine.connect() as conn:
-            rows = conn.execute(text("SELECT r.id, r.display_name, i.source_label, run.id AS run_id, run.status, GREATEST(r.updated_at,run.updated_at,rev.saved_at) AS updated_at FROM vision_image_records r JOIN vision_image_inputs i ON i.id=r.input_id AND i.owner_id=r.owner_id JOIN vision_research_runs run ON run.record_id=r.id AND run.owner_id=r.owner_id LEFT JOIN LATERAL (SELECT saved_at FROM vision_revisions v WHERE v.run_id=run.id AND v.owner_id=r.owner_id ORDER BY v.number DESC LIMIT 1) rev ON true WHERE r.owner_id=:owner AND NOT r.archived ORDER BY GREATEST(r.updated_at,run.updated_at,rev.saved_at) DESC,r.id DESC LIMIT 5"), {"owner":user["id"]}).mappings().all()
+            rows = conn.execute(text("SELECT r.id, r.display_name, i.source_label, run.id AS run_id, run.status, GREATEST(r.updated_at,run.updated_at,rev.saved_at) AS updated_at FROM vision_image_records r JOIN vision_image_inputs i ON i.id=r.input_id AND i.owner_id=r.owner_id JOIN LATERAL (SELECT * FROM vision_research_runs WHERE record_id=r.id AND owner_id=r.owner_id ORDER BY run_number DESC LIMIT 1) run ON true LEFT JOIN LATERAL (SELECT saved_at FROM vision_revisions v WHERE v.run_id=run.id AND v.owner_id=r.owner_id ORDER BY v.number DESC LIMIT 1) rev ON true WHERE r.owner_id=:owner AND NOT r.archived ORDER BY GREATEST(r.updated_at,run.updated_at,rev.saved_at) DESC,r.id DESC LIMIT 5"), {"owner":user["id"]}).mappings().all()
             return {"items":[{"id":str(x["id"]),"display_name":x["display_name"] or x["source_label"],"source_label":x["source_label"],"run_id":str(x["run_id"]),"status":x["status"],"updated_at":x["updated_at"]} for x in rows]}
     except SQLAlchemyError as exc:
         raise HTTPException(503,"最近研究暂不可用") from exc
@@ -501,7 +501,7 @@ def record_detail(record_id: uuid.UUID, request: Request) -> dict:
             row = (
                 conn.execute(
                     text(
-                        "SELECT r.created_at,r.updated_at,r.display_name,r.archived,r.metadata_version,run.id AS run_id,run.status AS run_status,i.id AS input_id,i.source_kind,i.source_label,i.view_evidence,i.width,i.height,i.input_sha256,i.saved_sha256 FROM vision_image_records r JOIN vision_image_inputs i ON i.id=r.input_id LEFT JOIN vision_research_runs run ON run.record_id=r.id AND run.owner_id=r.owner_id WHERE r.id=:id AND r.owner_id=:owner"
+                        "SELECT r.created_at,GREATEST(r.updated_at,run.updated_at,rev.saved_at) AS updated_at,r.display_name,r.archived,r.metadata_version,run.id AS run_id,run.run_number,run.status AS run_status,rev.id AS revision_id,rev.number AS revision_number,rev.saved_at AS revision_saved_at,i.id AS input_id,i.source_kind,i.source_label,i.view_evidence,i.width,i.height,i.input_sha256,i.saved_sha256 FROM vision_image_records r JOIN vision_image_inputs i ON i.id=r.input_id LEFT JOIN LATERAL (SELECT * FROM vision_research_runs WHERE record_id=r.id AND owner_id=r.owner_id ORDER BY run_number DESC LIMIT 1) run ON true LEFT JOIN LATERAL (SELECT id,number,saved_at FROM vision_revisions WHERE run_id=run.id AND owner_id=r.owner_id ORDER BY number DESC LIMIT 1) rev ON true WHERE r.id=:id AND r.owner_id=:owner"
                     ),
                     {"id": record_id, "owner": user["id"]},
                 )
@@ -516,6 +516,12 @@ def record_detail(record_id: uuid.UUID, request: Request) -> dict:
             result["display_name"] = row["display_name"] or row["source_label"]
             result["run_id"] = str(row["run_id"]) if row["run_id"] else None
             result["status"] = row["run_status"] or "未运行"
+            result["latest_revision"] = (
+                {"id": result.pop("revision_id"), "number": result.pop("revision_number"), "saved_at": result.pop("revision_saved_at")}
+                if row["revision_id"] else None
+            )
+            for key in ("revision_id","revision_number","revision_saved_at"):
+                result.pop(key,None)
             return result
     except SQLAlchemyError as exc:
         raise HTTPException(503, "服务暂不可用") from exc

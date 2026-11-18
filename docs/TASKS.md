@@ -1,9 +1,15 @@
 # Medical Vision 当前任务
 
-### v0.15 验收收口（2026-11-18）
+### v0.16 验收收口（2026-11-18）
 
-- 四类筛选、两字段四方向排序、两模式分页与异常恢复已完成，Lead 独立验收 16／16 组。A15 窄屏名称遮挡已修复并复验。前端构建、lint、240 项通过，独立 PG 回归 v0.15／v0.14／v0.13 共 26 项通过。原始失败和未测项保留。
-- 候选为 `/private/tmp/medical-vision-v15-candidate`。已核对 18 个冻结文件，Owner 已签收并授权提交推送到 origin/dev。[验收复盘](versions/v0.15-retrospective.md)[验收报告](acceptance/v0.15/LEAD-REPORT.md) · [本地步骤](acceptance/v0.15/LOCAL-ACCEPTANCE.md) · [版本计划](versions/v0.15-plan.md)
+- 18 组本地验收通过，Owner 已签收。前端 Dev 242 项、Lead 独立隔离 v0.16 5 项及相关 v0.15/v0.14/v0.13 26 项通过。
+- 修复旧保存证据可用来跳过当前草稿保护及放弃后旧备注仍显示。Ego Lite 独立验证草稿三选、390px 双击发起、两个 Run 各两份 JSON 及浏览器 PDF、账户及迟到回执隔离。
+- [验收报告](acceptance/v0.16/LEAD-REPORT.md) · [本地步骤](acceptance/v0.16/LOCAL-ACCEPTANCE.md) · [版本计划](versions/v0.16-plan.md)。候选为 `/private/tmp/medical-vision-v16-candidate`，已授权提交推送 origin/dev。[验收复盘](versions/v0.16-retrospective.md)
+
+### v0.15 签收与发布（2026-11-18）
+
+- Owner 已确认验收。16／16 组本地技术验收通过，前端构建、lint、240 项及独立 PostgreSQL 回归 26 项通过。窄屏名称遮挡已修复并复验。
+- 已提交并推送到 `origin/dev` 的 `e3d7f69c6fa98a1967f03453877737416db3f66b`，包含 40 个文件。已核对远端完整 SHA，发布工作区干净。[复盘](versions/v0.15-retrospective.md) · [独立验收](acceptance/v0.15/LEAD-REPORT.md) · [本地验收步骤](acceptance/v0.15/LOCAL-ACCEPTANCE.md)
 
 ### v0.14 本地技术验收完成（2026-11-18）
 

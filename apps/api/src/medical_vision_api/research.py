@@ -11,6 +11,7 @@ from typing import Annotated, Any
 
 import httpx
 from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Request
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -24,6 +25,7 @@ from .explainer import (
 )
 from .identity import current, require_origin
 from .image_routes import private_file
+from .review_drafts import reanalysis_draft_stamp
 from .run_contract import check_explanations, evidence_items, explanation_request
 
 router = APIRouter(prefix="/api")
@@ -434,7 +436,7 @@ def get_owned(conn, run_id, user_id):
     row = (
         conn.execute(
             text(
-                "SELECT id,record_id,status,created_at,updated_at FROM vision_research_runs WHERE id=:id AND owner_id=:owner"
+                "SELECT id,record_id,status,created_at,updated_at,run_number FROM vision_research_runs WHERE id=:id AND owner_id=:owner"
             ),
             {"id": run_id, "owner": user_id},
         )
@@ -471,6 +473,7 @@ def serialize(conn, row):
     return {
         "id": str(run_id),
         "record_id": str(row["record_id"]),
+        "run_number": row["run_number"],
         "status": row["status"],
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
@@ -479,46 +482,57 @@ def serialize(conn, row):
     }
 
 
+class ReanalysisIntent(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_run_id: uuid.UUID
+    save_operation_id: uuid.UUID | None = None
+
+
+def owned_image(conn, record_id, owner, *, lock=False):
+    statement = (
+        "SELECT id FROM vision_image_records WHERE id=:id AND owner_id=:owner"
+        + (" FOR UPDATE" if lock else "")
+    )
+    if conn.execute(text(statement), {"id": record_id, "owner": owner}).first() is None:
+        raise HTTPException(404, "记录不存在或无权访问")
+
+
+def current_run(conn, record_id, owner):
+    return conn.execute(text("""
+        SELECT id, run_number, status FROM vision_research_runs
+        WHERE record_id=:record AND owner_id=:owner ORDER BY run_number DESC LIMIT 1
+    """), {"record": record_id, "owner": owner}).mappings().first()
+
+
+def create_queued_run(conn, record_id, owner, number):
+    run_id = uuid.uuid4()
+    conn.execute(text("""
+        INSERT INTO vision_research_runs(id,record_id,owner_id,status,run_number)
+        VALUES(:id,:record,:owner,'queued',:number)
+    """), {"id": run_id, "record": record_id, "owner": owner, "number": number})
+    conn.execute(text("""
+        INSERT INTO vision_research_stages(run_id,name,position,status)
+        VALUES(:id,:name,:position,'queued')
+    """), [{"id": run_id, "name": name, "position": i} for i, name in enumerate(STAGES)])
+    return run_id
+
+
+def dispatch(request, background, run_id):
+    background.add_task(execute_run, request.app.state.engine, run_id, request.app.state.explanation_service)
+
+
 @router.post("/image-records/{record_id}/run")
 def start(record_id: uuid.UUID, request: Request, background: BackgroundTasks):
     require_origin(request)
     user = current(request)
     try:
         with request.app.state.engine.begin() as conn:
-            record = conn.execute(
-                text(
-                    "SELECT id FROM vision_image_records WHERE id=:id AND owner_id=:owner FOR UPDATE"
-                ),
-                {"id": record_id, "owner": user["id"]},
-            ).first()
-            if not record:
-                raise HTTPException(404, "记录不存在或无权访问")
-            existing = conn.execute(
-                text("SELECT id FROM vision_research_runs WHERE record_id=:id"),
-                {"id": record_id},
-            ).scalar_one_or_none()
+            owned_image(conn, record_id, user["id"], lock=True)
+            existing = current_run(conn, record_id, user["id"])
             if existing:
-                return {"id": str(existing)}
-            run_id = uuid.uuid4()
-            conn.execute(
-                text(
-                    "INSERT INTO vision_research_runs(id,record_id,owner_id,status) VALUES(:id,:record,:owner,'queued')"
-                ),
-                {"id": run_id, "record": record_id, "owner": user["id"]},
-            )
-            for i, name in enumerate(STAGES):
-                conn.execute(
-                    text(
-                        "INSERT INTO vision_research_stages(run_id,name,position,status) VALUES(:id,:name,:position,'queued')"
-                    ),
-                    {"id": run_id, "name": name, "position": i},
-                )
-        background.add_task(
-            execute_run,
-            request.app.state.engine,
-            run_id,
-            request.app.state.explanation_service,
-        )
+                return {"id": str(existing["id"])}
+            run_id = create_queued_run(conn, record_id, user["id"], 1)
+        dispatch(request, background, run_id)
         return {"id": str(run_id)}
     except SQLAlchemyError as exc:
         raise HTTPException(503, "运行服务暂不可用") from exc
@@ -529,20 +543,106 @@ def record_run(record_id: uuid.UUID, request: Request):
     user = current(request)
     try:
         with request.app.state.engine.connect() as conn:
-            if not conn.execute(
-                text(
-                    "SELECT id FROM vision_image_records WHERE id=:id AND owner_id=:owner"
-                ),
-                {"id": record_id, "owner": user["id"]},
-            ).first():
-                raise HTTPException(404, "记录不存在或无权访问")
-            run_id = conn.execute(
-                text(
-                    "SELECT id FROM vision_research_runs WHERE record_id=:id AND owner_id=:owner"
-                ),
-                {"id": record_id, "owner": user["id"]},
-            ).scalar_one_or_none()
-            return {"id": str(run_id) if run_id else None}
+            owned_image(conn, record_id, user["id"])
+            run = current_run(conn, record_id, user["id"])
+            return {"id": str(run["id"]) if run else None}
+    except SQLAlchemyError as exc:
+        raise HTTPException(503, "运行服务暂不可用") from exc
+
+
+@router.get("/image-records/{record_id}/runs")
+def record_runs(record_id: uuid.UUID, request: Request):
+    user = current(request)
+    try:
+        with request.app.state.engine.connect() as conn:
+            owned_image(conn, record_id, user["id"])
+            rows = conn.execute(text("""
+                SELECT r.id, r.run_number, r.status, r.created_at,
+                    (SELECT count(*) FROM vision_revisions v WHERE v.run_id=r.id AND v.owner_id=r.owner_id) AS version_count
+                FROM vision_research_runs r WHERE r.record_id=:id AND r.owner_id=:owner
+                ORDER BY r.run_number DESC
+            """), {"id": record_id, "owner": user["id"]}).mappings().all()
+            return {"items": [dict(row) for row in rows], "current_id": rows[0]["id"] if rows else None}
+    except SQLAlchemyError as exc:
+        raise HTTPException(503, "运行历史暂不可用") from exc
+
+
+def operation(conn, owner, key):
+    return conn.execute(text("""
+        SELECT o.record_id, o.run_id, o.intent, r.run_number
+        FROM vision_reanalysis_operations o JOIN vision_research_runs r ON r.id=o.run_id
+        WHERE o.owner_id=:owner AND o.request_id=:key
+    """), {"owner": owner, "key": key}).mappings().first()
+
+
+@router.post("/image-records/{record_id}/runs")
+def reanalyze(
+    record_id: uuid.UUID,
+    request: Request,
+    background: BackgroundTasks,
+    body: ReanalysisIntent,
+    idempotency_key: Annotated[uuid.UUID, Header(alias="Idempotency-Key")],
+):
+    require_origin(request)
+    owner = current(request)["id"]
+    intent = body.model_dump(mode="json")
+    try:
+        with request.app.state.engine.begin() as conn:
+            # Bind each operation key to one intention across all records of this account.
+            conn.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 16))"),
+                         {"key": f"{owner}:{idempotency_key}"})
+            owned_image(conn, record_id, owner, lock=True)
+            prior = operation(conn, owner, idempotency_key)
+            if prior:
+                if prior["record_id"] != record_id or prior["intent"] != intent:
+                    raise HTTPException(409, "此发起标识已经用于不同操作")
+                return {"id": prior["run_id"], "run_number": prior["run_number"]}
+            run = current_run(conn, record_id, owner)
+            if not run or run["id"] != body.expected_run_id:
+                raise HTTPException(409, "当前运行已变化，请返回记录刷新")
+            if conn.execute(text("""
+                SELECT EXISTS(SELECT 1 FROM vision_research_runs
+                              WHERE record_id=:record AND owner_id=:owner AND status IN ('queued','running'))
+            """), {"record": record_id, "owner": owner}).scalar_one():
+                raise HTTPException(409, "本记录仍有运行正在处理")
+            draft_stamp = reanalysis_draft_stamp(conn, run["id"], owner)
+            if body.save_operation_id:
+                saved = conn.execute(text("""
+                    SELECT receipt FROM vision_revision_operations
+                    WHERE run_id=:run AND owner_id=:owner AND operation_id=:op AND http_status IN (200,201)
+                """), {"run":run["id"],"owner":owner,"op":body.save_operation_id}).scalar_one_or_none()
+                head = conn.execute(text("""
+                    SELECT id FROM vision_revisions WHERE run_id=:run AND owner_id=:owner
+                    ORDER BY number DESC LIMIT 1
+                """), {"run":run["id"],"owner":owner}).scalar_one_or_none()
+                saved_head = (saved.get("revision") or {}).get("id") if saved else None
+                if not saved or saved.get("reanalysis_draft") != draft_stamp or saved_head != (str(head) if head else None):
+                    raise HTTPException(409, "保存结果不属于当前草稿或正式版本已变化")
+            elif draft_stamp["revision"]:
+                raise HTTPException(409, "原运行草稿尚未处理或已变化")
+            number = run["run_number"] + 1
+            run_id = create_queued_run(conn, record_id, owner, number)
+            conn.execute(text("""
+                INSERT INTO vision_reanalysis_operations(owner_id,request_id,record_id,previous_run_id,run_id,intent)
+                VALUES(:owner,:key,:record,:previous,:run,CAST(:intent AS jsonb))
+            """), {"owner": owner, "key": idempotency_key, "record": record_id,
+                   "previous": run["id"], "run": run_id, "intent": json.dumps(intent)})
+        dispatch(request, background, run_id)
+        return {"id": run_id, "run_number": number}
+    except SQLAlchemyError as exc:
+        raise HTTPException(503, "运行服务暂不可用") from exc
+
+
+@router.get("/image-records/{record_id}/runs/operations/{request_id}")
+def lookup_reanalysis(record_id: uuid.UUID, request_id: uuid.UUID, request: Request):
+    owner = current(request)["id"]
+    try:
+        with request.app.state.engine.connect() as conn:
+            owned_image(conn, record_id, owner)
+            entry = operation(conn, owner, request_id)
+            if entry and entry["record_id"] != record_id:
+                raise HTTPException(404, "发起操作不存在")
+            return {"lookup": "resolved", "id": entry["run_id"], "run_number": entry["run_number"]} if entry else {"lookup": "missing"}
     except SQLAlchemyError as exc:
         raise HTTPException(503, "运行服务暂不可用") from exc
 
@@ -573,6 +673,8 @@ def retry(
     user = current(request)
     try:
         with request.app.state.engine.begin() as conn:
+            existing = get_owned(conn, run_id, user["id"])
+            owned_image(conn, existing["record_id"], user["id"], lock=True)
             row = (
                 conn.execute(
                     text(
@@ -600,6 +702,11 @@ def retry(
                 {"id": run_id, "key": idempotency_key},
             )
             if row["status"] in ("failed", "interrupted"):
+                if conn.execute(text("""
+                    SELECT EXISTS(SELECT 1 FROM vision_research_runs
+                                  WHERE record_id=:record AND id<>:run AND status IN ('queued','running'))
+                """), {"record": existing["record_id"], "run": run_id}).scalar_one():
+                    raise HTTPException(409, "本记录仍有其他运行正在处理")
                 conn.execute(
                     text(
                         "UPDATE vision_research_runs SET status='queued',updated_at=now() WHERE id=:id"

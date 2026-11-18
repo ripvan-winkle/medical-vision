@@ -43,7 +43,7 @@ type Props = {
   onRefreshOriginal: () => void;
   draftBusy: boolean;
   sourceVerified: boolean;
-  onHistorySaved: (content: DraftContent) => void;
+  onHistorySaved: (content: DraftContent, operationId: string) => void;
   onStatusChange?: (status: string) => void;
   captureSaveProof: () => FrozenSave["proof"];
   onConfirmedSave: (
@@ -54,7 +54,7 @@ type Props = {
 };
 
 export type FormalSaveHandle = {
-  saveForHistory: () => string | null;
+  saveForHistory: (reanalyze?:boolean) => string | null;
   cancelHistory: () => void;
 };
 
@@ -252,7 +252,7 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
           !changed
         ) {
           historyIntent.current = null;
-          historyCallback.current(frozen.localContent);
+          historyCallback.current(frozen.localContent, frozen.key);
         }
       } catch {
         if (!signal.aborted) setState("unavailable");
@@ -316,7 +316,7 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
         inFlight.current = false;
       }
     }
-    function save(forHistory = false): string | null {
+    function save(forHistory = false, reanalyze = false): string | null {
       if (!owner || !active || !head || state !== "ready" || readSaveMarker(runId) || inFlight.current)
         return "正式保存尚未就绪，请先处理正在进行或结果未知的操作。";
       if (!verified.current || !/^[a-f0-9]{64}$/.test(current.current.base) || head.source_digest !== current.current.base)
@@ -345,6 +345,7 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
           body: {
             base_revision_id: current.current.formalBase,
             source_digest: head.source_digest,
+            ...(reanalyze ? {reanalysis_draft_revision:current.current.revision} : {}),
             items,
             note: current.current.content.note,
             ...(current.current.content.summary !== undefined ? { summary: structuredClone(current.current.content.summary) } : {}),
@@ -366,7 +367,7 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
       return null;
     }
     useImperativeHandle(ref, () => ({
-      saveForHistory: () => save(true),
+      saveForHistory: (reanalyze) => save(true,reanalyze),
       cancelHistory: () => {
         historyIntent.current = null;
       },

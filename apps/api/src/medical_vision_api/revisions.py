@@ -18,6 +18,10 @@ from .review_drafts import (
     digest,
     owned_base,
     owned_record,
+    reanalysis_draft_stamp,
+)
+from .review_drafts import (
+    locked as lock_draft,
 )
 
 router = APIRouter(prefix="/api")
@@ -72,6 +76,7 @@ class SaveBody(BaseModel):
     items: dict[str, DraftItem]
     note: str = Field(max_length=8192)
     summary: list[dict] | None = None
+    reanalysis_draft_revision: int | None = Field(default=None, ge=0, strict=True)
 
 
 def normalized(value: str) -> str:
@@ -118,6 +123,8 @@ def request_fingerprint(body):
         }
     if body.summary is not None:
         value["summary"] = body.summary
+    if body.reanalysis_draft_revision is not None:
+        value["reanalysis_draft_revision"] = body.reanalysis_draft_revision
     return digest(value)
 
 
@@ -269,9 +276,14 @@ def save(
                 )
             _, base = owned_base(conn, run_id, user["id"])
             head = latest(conn, run_id)
+            draft_stamp = None
+            if body.reanalysis_draft_revision is not None:
+                lock_draft(conn, run_id)
+                draft_stamp = reanalysis_draft_stamp(conn,run_id,user["id"])
             receipt: SaveReceipt
             if (
-                body.source_digest != base
+                (draft_stamp is not None and draft_stamp["revision"] != body.reanalysis_draft_revision)
+                or body.source_digest != base
                 or (head and head["source_digest"] != base)
                 or body.base_revision_id != (head["id"] if head else None)
             ):
@@ -387,6 +399,9 @@ def save(
                             },
                         },
                     )
+            stored_receipt = dict(receipt)
+            if draft_stamp is not None and status in (200,201):
+                stored_receipt["reanalysis_draft"] = draft_stamp
             conn.execute(
                 text(
                     "INSERT INTO vision_revision_operations(run_id,owner_id,operation_id,fingerprint,http_status,receipt) VALUES(:run,:owner,:op,:fingerprint,:status,CAST(:receipt AS jsonb))"
@@ -397,9 +412,9 @@ def save(
                     "op": idempotency_key,
                     "fingerprint": fingerprint,
                     "status": status,
-                    "receipt": canonical(receipt),
+                    "receipt": canonical(stored_receipt),
                 },
             )
-        return JSONResponse(receipt, status_code=status)
+        return JSONResponse(stored_receipt, status_code=status)
     except SQLAlchemyError as exc:
         raise HTTPException(503, "版本服务暂不可用") from exc

@@ -3,6 +3,7 @@ import type { SummaryItem } from "./DraftMemory";
 import { SummaryList } from "./SummaryList";
 import { Outlet, useMatch, useParams } from "react-router";
 import { request } from "./identity";
+import { RunGroups } from "./RunGroups";
 import { RouteButton } from "./RouteButton";
 import { canonicalLabels, ScoreExplanation } from "./Review";
 import { readMarker, readSaveMarker, useDraftMemory } from "./DraftMemory";
@@ -16,7 +17,7 @@ import {
 } from "./ui-contract/components";
 
 type Item = { id: string; number: number; saved_at: string };
-export type RevisionList = { items: Item[]; next_cursor: string | null };
+export type RevisionList = { items: Item[]; next_cursor: string | null; record_id?:string; run_number?:number };
 type Snapshot = {
   revision: Item & { is_latest: boolean };
   content: {
@@ -206,7 +207,7 @@ function HistoryView({
           title={
             detail
               ? `历史版本 · 人工 v${detail.revision.number}`
-              : "正式版本历史"
+              : list?.run_number ? `正式版本历史 · 第 ${list.run_number} 次` : "正式版本历史"
           }
           description="仅本人可见；历史版本只读，不重新运行模型。"
           actions={
@@ -223,6 +224,7 @@ function HistoryView({
             </>
           }
         />
+        {!revisionId && list?.record_id && <RunGroups key={`${runId}:${memory.owner}`} selectedRun={runId} recordId={list.record_id} historyOnly onIdentityFailure={onIdentityFailure}/>}
         {error && (
           <>
             <Alert type="error" showIcon title={error} />

@@ -1,0 +1,10 @@
+{
+  "space": 191,
+  "synthetic": true,
+  "desktop": {"viewport": 1437, "document": 1437, "postAfterDoubleClick": 1, "newRunNumber": 2, "oldReportRoute": true},
+  "narrow": {"viewport": 390, "document": 390, "postAfterDoubleClick": 1, "newRunNumber": 2, "oldReportRoute": true, "groupSwitchRestoredRun": 2, "oldV1Direct": true},
+  "saveAndLostLaunchReceipt": {"formalPosts": 1, "launchAttempts": 2, "firstInjectedStatus": 409, "committedStatus": 200, "lookup": 1, "reusedKey": true, "oldFormalVersions": 1},
+  "discardAndCancel": {"discardPosts": 1, "lookup": 1, "launchPosts": 0, "committedStatus": 200, "unsentCleared": true, "draftCleared": true},
+  "preSendFailure": {"lookup": 1, "unchangedBeforeExplicitRetry": true, "reusedKey": true, "committedStatus": 200},
+  "nativeOrBrowserPdf": "not_verified"
+}

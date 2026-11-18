@@ -19,7 +19,11 @@ def history(run_id: uuid.UUID, request: Request, cursor: str | None = None):
     user = current(request)
     try:
         with request.app.state.engine.connect() as conn:
-            owned_record(conn, run_id, user["id"])
+            record_id = owned_record(conn, run_id, user["id"])
+            run_number = conn.execute(
+                text("SELECT run_number FROM vision_research_runs WHERE id=:id"),
+                {"id":run_id},
+            ).scalar_one()
             bound = (
                 decode_cursor(
                     cursor, "history", user["id"], request.cookies[COOKIE], str(run_id)
@@ -64,6 +68,8 @@ def history(run_id: uuid.UUID, request: Request, cursor: str | None = None):
                 else None
             )
             return {
+                "record_id": record_id,
+                "run_number": run_number,
                 "items": [
                     {
                         "id": str(row["id"]),

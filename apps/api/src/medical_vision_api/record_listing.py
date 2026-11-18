@@ -33,7 +33,7 @@ WITH records AS (
              ELSE 'partial' END AS review_status
     FROM vision_image_records r
     JOIN vision_image_inputs i ON i.id=r.input_id AND i.owner_id=r.owner_id
-    LEFT JOIN vision_research_runs run ON run.record_id=r.id AND run.owner_id=r.owner_id
+    LEFT JOIN LATERAL (SELECT * FROM vision_research_runs WHERE record_id=r.id AND owner_id=r.owner_id ORDER BY run_number DESC LIMIT 1) run ON true
     LEFT JOIN LATERAL (
         SELECT id, number, saved_at, content FROM vision_revisions
         WHERE run_id=run.id AND owner_id=r.owner_id ORDER BY number DESC LIMIT 1

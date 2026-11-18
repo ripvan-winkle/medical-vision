@@ -16,6 +16,7 @@ import { Eye, RotateCcw, ZoomIn, ZoomOut } from "lucide-react";
 import { BackIconButton } from "./BackIconButton";
 import { RouteButton } from "./RouteButton";
 import { request } from "./identity";
+import { RunGroups } from "./RunGroups";
 import { RunEntry, startResearchRun } from "./Research";
 import { canonicalLabels } from "./Review";
 import {
@@ -49,6 +50,8 @@ type Details = {
   width: number;
   height: number;
   status?: string;
+  run_number?:number|null;
+  latest_revision?:{number:number}|null;
   display_name?: string;
   archived?: boolean;
   metadata_version?: number;
@@ -803,6 +806,7 @@ function RecordDetailForId({
   onIdentityFailure,
 }: Props & { id: string | undefined }) {
   const [params] = useSearchParams();
+  const memory = useDraftMemory();
   const [data, setData] = useState<Details | null>(null),
     [revision, setRevision] = useState(0),
     [error, setError] = useState("");
@@ -846,6 +850,7 @@ function RecordDetailForId({
               <div>名称：{data.display_name || data.source_label}</div>
               <div>来源：{data.source_label}</div>
               <div>整理状态：{data.archived ? "已归档" : "未归档"}</div>
+              {data.run_number && <div>当前运行：第 {data.run_number} 次 · {data.latest_revision ? `人工 v${data.latest_revision.number}` : "尚无正式版本"}</div>}
               {id && data.metadata_version !== undefined && <RecordOrganization record={{id,display_name:data.display_name || data.source_label,source_label:data.source_label,archived:!!data.archived,metadata_version:data.metadata_version}} onChanged={()=>setRevision(n=>n+1)} onIdentityFailure={onIdentityFailure} />}
               <div>视位证据：{data.view_evidence}</div>
               <div>
@@ -864,7 +869,10 @@ function RecordDetailForId({
               )}
             </div>
             {id && (
-              <RunEntry recordId={id} onIdentityFailure={onIdentityFailure} />
+              <>
+                <RunEntry recordId={id} onIdentityFailure={onIdentityFailure} />
+                {memory && <RunGroups key={`${id}:${memory.owner}`} recordId={id} onIdentityFailure={onIdentityFailure}/>}
+              </>
             )}
           </SurfaceCard>
         </div>

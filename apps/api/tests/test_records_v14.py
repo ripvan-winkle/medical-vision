@@ -2,7 +2,10 @@
 
 import hashlib
 import io
+import json
 import os
+import subprocess
+import sys
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -25,6 +28,8 @@ from medical_vision_api.run_contract import evidence_items
 ROOT = Path(__file__).resolve().parents[3]
 ORIGIN = {"Origin": "http://127.0.0.1:15173"}
 SCORES = [0.124857, 0.3, None, 0.7, 0.9]
+PORT = int(os.environ.get("VISION_V14_OFFLINE_PORT", "15611"))
+assert PORT in (15611,15631)
 
 
 def test_local_boundary_and_focus():
@@ -54,7 +59,7 @@ def ctx(tmp_path, monkeypatch):
     if not url:
         pytest.skip("requires isolated synthetic PG")
     db = make_url(url)
-    assert (db.host, db.port, db.database) == ("127.0.0.1", 15611, "vision_v14_mock")
+    assert (db.host, db.port, db.database) == ("127.0.0.1", PORT, "vision_v14_mock")
     engine = create_engine(url)
     with engine.begin() as conn:
         assert (
@@ -269,7 +274,7 @@ def test_upgrade_old_records_and_repeat_migration(ctx, tmp_path):
     from sqlalchemy import create_engine
     from sqlalchemy.engine import make_url
     url=make_url(os.environ['VISION_V14_TEST_URL'])
-    assert (url.host,url.port,url.database)==('127.0.0.1',15611,'vision_v14_mock')
+    assert (url.host,url.port,url.database)==('127.0.0.1',PORT,'vision_v14_mock')
     dbname='vision_v14_upgrade_'+uuid.uuid4().hex[:12]
     admin=create_engine(url,isolation_level='AUTOCOMMIT')
     with admin.connect() as conn: conn.exec_driver_sql(f'CREATE DATABASE {dbname}')
@@ -366,7 +371,7 @@ def test_upgrade_preserves_two_old_summary_reports(ctx, tmp_path):
 
     from medical_vision_api.config import Settings
     from medical_vision_api.main import create_app
-    url=make_url(os.environ['VISION_V14_TEST_URL']);assert (url.host,url.port,url.database)==('127.0.0.1',15611,'vision_v14_mock')
+    url=make_url(os.environ['VISION_V14_TEST_URL']);assert (url.host,url.port,url.database)==('127.0.0.1',PORT,'vision_v14_mock')
     dbname='vision_v14_oldreports_'+uuid.uuid4().hex[:12]
     admin=create_engine(url,isolation_level='AUTOCOMMIT')
     with admin.connect() as conn:conn.exec_driver_sql(f'CREATE DATABASE {dbname}')
@@ -377,25 +382,31 @@ def test_upgrade_preserves_two_old_summary_reports(ctx, tmp_path):
     with engine.begin() as conn:
         apply_migrations(conn,migrations)
         conn.execute(text("INSERT INTO vision_users(id,username,role,password_hash) VALUES(:id,'v14-old-account','user',:password)"),{'id':uuid.uuid4(),'password':hash_password('synthetic-password')})
-    image=io.BytesIO();Image.new('RGB',(32,24),'orange').save(image,'PNG')
-    oldapp=create_app(Settings(dburl.render_as_string(hide_password=False)),run_check_worker=False)
-    with TestClient(oldapp,headers=ORIGIN) as client:
+    old_src=tmp_path/"real-v13"
+    old_src.mkdir()
+    archive=tmp_path/"v13-source.tar"
+    with archive.open("wb") as output:
+        subprocess.run(["git","archive","f7e0070cd78f3530c42f37feef93e0bbdd42f862","apps/api/src"],
+                       cwd=ROOT,stdout=output,check=True)
+    subprocess.run(["tar","-xf",str(archive),"-C",str(old_src)],check=True)
+    old_env={**os.environ,"VISION_LEGACY_DATABASE_URL":dburl.render_as_string(hide_password=False),
+             "PYTHONPATH":str(old_src/"apps/api/src")}
+    seeded=subprocess.run([sys.executable,str(ROOT/"scripts/acceptance/v16/seed_pre_013.py")],
+                          cwd=tmp_path,env=old_env,text=True,capture_output=True,check=False,timeout=40)
+    assert seeded.returncode==0,seeded.stderr
+    legacy=json.loads(seeded.stdout)
+    for name in ("013_record_organization.sql","014_multi_run.sql"):
+        (migrations/name).write_text((ROOT/"apps/api/migrations"/name).read_text())
+    with engine.begin() as conn:
+        apply_migrations(conn,migrations)
+        apply_migrations(conn,migrations)
+        assert conn.execute(text("SELECT run_number FROM vision_research_runs")).scalar_one()==1
+    app=create_app(Settings(dburl.render_as_string(hide_password=False)),run_check_worker=False)
+    with TestClient(app,headers=ORIGIN) as client:
         assert client.post('/api/auth/login',json={'username':'v14-old-account','password':'synthetic-password'}).status_code==200
-        staged=client.post('/api/image-inputs',files={'file':('synthetic.png',image.getvalue(),'image/png')});assert staged.status_code==200,staged.text
-        confirmed=client.post('/api/image-inputs/'+staged.json()['id']+'/confirm',json={'confirmed':True});assert confirmed.status_code==200
-        started=client.post('/api/image-records/'+confirmed.json()['id']+'/run');assert started.status_code==200
-        root='/api/research-runs/'+started.json()['id'];turn=send(client,root,'E3 的分数及胸腔积液的概念是什么？');assert turn.status_code==202
-        source=client.post(root+'/summary-sources',json={'kind':'answer','base':'machine','turn_id':turn.json()['id']});assert source.status_code==200,source.text
-        head=client.get(root+'/revision-head').json();body={'base_revision_id':None,'source_digest':head['source_digest'],'items':{f'E{i}':{'text':None,'opinion':'未复核','reason':''} for i in range(1,6)},'note':'旧版一','summary':[source.json()['source']]}
-        one=client.post(root+'/revisions',json=body,headers={'Idempotency-Key':str(uuid.uuid4())});assert one.status_code==201,one.text
-        body.update({'base_revision_id':one.json()['revision']['id'],'note':'旧版二'})
-        two=client.post(root+'/revisions',json=body,headers={'Idempotency-Key':str(uuid.uuid4())});assert two.status_code==201,two.text
-        reports=[]
-        for saved in (one,two):
-            rev=saved.json()['revision']['id'];attempt=client.get(root+f'/revisions/{rev}/report/attempts').json()['items'][0]['id'];path=root+f'/revisions/{rev}/report/attempts/{attempt}/snapshot';response=client.get(path);assert response.status_code==200;reports.append((path,response.json()))
-        (migrations/'013_record_organization.sql').write_text((ROOT/'apps/api/migrations/013_record_organization.sql').read_text())
-        with engine.begin() as conn:apply_migrations(conn,migrations);apply_migrations(conn,migrations)
-        for path,before in reports:assert client.get(path).json()==before
-        info=client.get('/api/image-records/'+confirmed.json()['id']).json()
+        for path,before in legacy["reports"]:
+            assert client.get(path).json()==before
+        info=client.get('/api/image-records/'+legacy["record"]).json()
         assert info['display_name']==info['source_label'] and not info['archived'] and info['metadata_version']==0
-    engine.dispose();admin.dispose()
+    engine.dispose()
+    admin.dispose()
