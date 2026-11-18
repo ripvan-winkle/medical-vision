@@ -77,7 +77,7 @@ def owned_revision(conn, run_id, revision_id, owner):
     row = (
         conn.execute(
             text(
-                "SELECT id,record_id,number,saved_at,content,source_snapshot,content_digest,source_digest FROM vision_revisions WHERE id=:revision AND run_id=:run AND owner_id=:owner AND record_id=:record"
+                "SELECT id,record_id,number,saved_at,content,source_snapshot,content_digest,source_digest,parent_id,to_jsonb(v)->>'continuation_source_id' AS continuation_source_id FROM vision_revisions v WHERE id=:revision AND run_id=:run AND owner_id=:owner AND record_id=:record"
             ),
             {
                 "revision": revision_id,
@@ -190,6 +190,15 @@ def snapshot(
                 "contentDigest": revision["content_digest"],
                 "sourceDigest": revision["source_digest"],
             }
+            lineage={}
+            if revision["continuation_source_id"]:
+                numbers=dict(conn.execute(text("""
+                    SELECT id::text,number FROM vision_revisions WHERE run_id=:run AND owner_id=:owner
+                """),{"run":run_id,"owner":user["id"]}).all())
+                source=revision["continuation_source_id"]
+                parent=str(revision["parent_id"])
+                lineage={"continuationSource":{"id":source,"number":numbers[source]},
+                         "parent":{"id":parent,"number":numbers[parent]}}
             return {
                 "selection": {**binding, "attemptId": str(attempt_id)},
                 "revision": {
@@ -201,6 +210,7 @@ def snapshot(
                     "number": revision["number"],
                     "savedAt": revision["saved_at"],
                     "content": report_content(revision["content"]),
+                    **lineage,
                     "source": report_source(revision["source_snapshot"]),
                 },
                 "check": {

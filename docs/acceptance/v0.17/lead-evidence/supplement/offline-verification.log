@@ -1,0 +1,14 @@
+/Users/winkle/project/medical_ai/medical-vision/storage/envs/api/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+  from starlette.testclient import TestClient as TestClient  # noqa
+Synthetic station prepared: A has 60 active and 60 archived; B and admin isolated; no external request
+{"base_number": 2, "changed_payload_rejected": 409, "explicit_same_key_post": 200, "group": "A05", "latest_source_rejected": 409, "receipts_for_run": 1, "rejected_operation_lookup": "missing", "replay_same_receipt": true, "source_number": 1, "unsent_lookup": "missing"}
+.{"changed_payload_rejected": 409, "explicit_same_key_post": 201, "group": "A10", "initial_check_count": 1, "invalid_lookup": "unknown", "invalid_status": 422, "pre_send_lookup": "unknown", "replay_same_receipt": true, "revision_number": 3, "stale_lookup_status": 409, "stale_status": 409}
+{"error": "check_failed", "group": "A11", "new_retry_head": "queued", "old_v3_attempt_preserved": true, "retry_replay_same_attempt": true, "statuses": ["queued", "running", "failed"], "v1_v2_check_and_report_snapshots_unchanged": 4}
+.
+=============================== warnings summary ===============================
+../../../Users/winkle/project/medical_ai/medical-vision/storage/envs/api/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /Users/winkle/project/medical_ai/medical-vision/storage/envs/api/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+2 passed, 1 warning in 0.59s

@@ -291,6 +291,12 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
             focusReviewField(`review-${match[2] === "reason" ? "reason" : "edit"}-${match[1]}`);
           return;
         }
+        if (response.status === 409 && result.code === "stale_continuation") {
+          if (!finish(frozen.key)) {setState("unknown");return;}
+          setMessage("续编来源、当前运行或草稿已变化。输入已保留，请核对当前草稿。");
+          setState("ready");
+          return;
+        }
         if (response.status === 409 && result.code === "stale_base") {
           if (!finish(frozen.key)) {
             setState("unknown");
@@ -345,6 +351,10 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
           body: {
             base_revision_id: current.current.formalBase,
             source_digest: head.source_digest,
+            ...(current.current.continuation ? {
+              continuation_source_id:current.current.continuation.sourceId,
+              continuation_draft_revision:current.current.revision,
+            } : {}),
             ...(reanalyze ? {reanalysis_draft_revision:current.current.revision} : {}),
             items,
             note: current.current.content.note,
@@ -437,6 +447,11 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
             >
               保存版本
             </Button>
+            {entry.continuation && <p>
+              续编来源：v{entry.continuation.sourceNumber} · 当前保存基准：
+              {head?.latest?.id===entry.formalBase ? `v${head.latest?.number}` :
+                entry.continuation.baseNumber ? `v${entry.continuation.baseNumber}（请核对最新版本）` : "待核对"}
+            </p>}
             {historyAction}
           </div>
         </div>

@@ -32,6 +32,7 @@ class DraftWrite(BaseModel):
     adopt_base: bool = False
     base_revision_id: uuid.UUID | None = None
     adopt_revision: bool = False
+    continuation_source_id: uuid.UUID | None = None
     items: dict[str, DraftItem]
     note: str = Field(max_length=8192)
     summary: list[dict] | None = None
@@ -42,6 +43,7 @@ class DraftDiscard(BaseModel):
     base: str = Field(pattern=r"^[0-9a-f]{64}$")
     base_revision_id: uuid.UUID | None
     expected_revision: int = Field(gt=0)
+    continuation_source_id: uuid.UUID | None = None
 
 
 def canonical(value):
@@ -147,6 +149,13 @@ def cleanup_expired(engine):
         )
 
 
+def is_current_run(conn, run_id, record, owner):
+    return conn.execute(text("""
+        SELECT id FROM vision_research_runs WHERE record_id=:record AND owner_id=:owner
+        ORDER BY run_number DESC LIMIT 1
+    """), {"record":record,"owner":owner}).scalar_one_or_none() == run_id
+
+
 def reanalysis_draft_stamp(conn, run_id, owner):
     row = conn.execute(text("""
         SELECT revision, updated_at FROM vision_review_drafts
@@ -196,14 +205,23 @@ def get_draft(run_id: uuid.UUID, request: Request):
             row = (
                 conn.execute(
                     text(
-                        f"SELECT base_token,{formal_column},revision,content,updated_at,expires_at FROM vision_review_drafts WHERE run_id=:id AND owner_id=:owner AND record_id=:record"
+                        f"SELECT base_token,{formal_column},revision,content,updated_at,expires_at,to_jsonb(d)->>'continuation_source_id' AS continuation_source_id FROM vision_review_drafts d WHERE run_id=:id AND owner_id=:owner AND record_id=:record"
                     ),
                     {"id": run_id, "owner": user["id"], "record": record},
                 )
                 .mappings()
                 .first()
             )
-            return {"base": base, "draft": dict(row) if row else None}
+            draft=dict(row) if row else None
+            if draft and draft["continuation_source_id"]:
+                numbers=dict(conn.execute(text("""
+                    SELECT id::text,number FROM vision_revisions WHERE run_id=:run AND owner_id=:owner
+                """), {"run":run_id,"owner":user["id"]}).all())
+                draft["continuation_source_number"]=numbers.get(draft["continuation_source_id"])
+                draft["base_revision_number"]=numbers.get(str(draft["base_revision_id"]))
+            elif draft:
+                draft.pop("continuation_source_id",None)
+            return {"base": base, "draft": draft}
     except SQLAlchemyError as exc:
         raise HTTPException(503, "草稿服务暂不可用") from exc
 
@@ -239,7 +257,7 @@ def discard_draft(
 ):
     require_origin(request)
     user = current(request)
-    fingerprint = digest({"discard": body.model_dump(mode="json")})
+    fingerprint = digest({"discard": body.model_dump(mode="json",exclude_none=True) | {"base_revision_id":str(body.base_revision_id) if body.base_revision_id else None}})
     try:
         with request.app.state.engine.begin() as conn:
             record = owned_record(conn,run_id,user["id"])
@@ -258,7 +276,7 @@ def discard_draft(
             if not has_formal and body.base_revision_id is not None:
                 raise HTTPException(409,"草稿已变化")
             compare = "AND base_revision_id IS NOT DISTINCT FROM :formal" if has_formal else ""
-            row = conn.execute(text(f"DELETE FROM vision_review_drafts WHERE run_id=:run AND owner_id=:owner AND record_id=:record AND base_token=:base AND revision=:revision {compare} RETURNING revision"),{"run":run_id,"owner":user["id"],"record":record,"base":body.base,"revision":body.expected_revision,"formal":body.base_revision_id}).first()
+            row = conn.execute(text(f"DELETE FROM vision_review_drafts d WHERE run_id=:run AND owner_id=:owner AND record_id=:record AND base_token=:base AND revision=:revision AND (to_jsonb(d)->>'continuation_source_id') IS NOT DISTINCT FROM :source {compare} RETURNING revision"),{"run":run_id,"owner":user["id"],"record":record,"base":body.base,"revision":body.expected_revision,"formal":body.base_revision_id,"source":str(body.continuation_source_id) if body.continuation_source_id else None}).first()
             if not row:
                 raise HTTPException(409,"草稿已变化")
             if idempotency_key:
@@ -282,7 +300,7 @@ def put_draft(
     user = current(request)
     if set(body.items) != set(REFERENCES):
         raise HTTPException(422, "草稿须包含五项")
-    payload = body.model_dump(exclude={"base_revision_id", "adopt_revision"})
+    payload = body.model_dump(exclude={"base_revision_id", "adopt_revision", "continuation_source_id"})
     if body.summary is None:
         payload.pop("summary", None)
     if "base_revision_id" in body.model_fields_set:
@@ -291,6 +309,8 @@ def put_draft(
         )
     if "adopt_revision" in body.model_fields_set:
         payload["adopt_revision"] = body.adopt_revision
+    if body.continuation_source_id:
+        payload["continuation_source_id"]=str(body.continuation_source_id)
     fingerprint = digest(payload)
     content = {"items": payload["items"], "note": payload["note"]}
     try:
@@ -322,7 +342,7 @@ def put_draft(
                 prior = (
                     conn.execute(
                         text(
-                            f"SELECT base_token,{formal_column},revision,content FROM vision_review_drafts WHERE run_id=:id AND owner_id=:owner AND record_id=:record FOR UPDATE"
+                            f"SELECT base_token,{formal_column},revision,content,to_jsonb(d)->>'continuation_source_id' AS continuation_source_id FROM vision_review_drafts d WHERE run_id=:id AND owner_id=:owner AND record_id=:record FOR UPDATE"
                         ),
                         {"id": run_id, "owner": user["id"], "record": record},
                     )
@@ -352,7 +372,12 @@ def put_draft(
                 ):
                     raise HTTPException(404, "版本不存在或无权访问")
                 if (
-                    body.base != base
+                    (prior["continuation_source_id"] if prior else None) != payload.get("continuation_source_id")
+                    or (
+                        body.continuation_source_id is not None
+                        and not is_current_run(conn,run_id,record,user["id"])
+                    )
+                    or body.base != base
                     or (prior and prior["base_token"] != base and not body.adopt_base)
                     or (
                         prior

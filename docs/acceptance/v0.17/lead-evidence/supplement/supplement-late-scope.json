@@ -1,0 +1,18 @@
+{
+  "sameRecordAnotherRun": {
+    "status": 200,
+    "aborted": true,
+    "released": true
+  },
+  "anotherRecord": {
+    "status": 200,
+    "aborted": true,
+    "released": true,
+    "stableDestinationRun": true
+  },
+  "anotherAccount": {
+    "status": 200,
+    "aborted": true,
+    "released": true
+  }
+}

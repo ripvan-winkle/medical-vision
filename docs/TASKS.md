@@ -1,10 +1,14 @@
 # Medical Vision 当前任务
 
-### v0.16 验收收口（2026-11-18）
+### v0.17 技术验收与 A/B/C 整体验收准备（2026-11-18）
 
-- 18 组本地验收通过，Owner 已签收。前端 Dev 242 项、Lead 独立隔离 v0.16 5 项及相关 v0.15/v0.14/v0.13 26 项通过。
-- 修复旧保存证据可用来跳过当前草稿保护及放弃后旧备注仍显示。Ego Lite 独立验证草稿三选、390px 双击发起、两个 Run 各两份 JSON 及浏览器 PDF、账户及迟到回执隔离。
-- [验收报告](acceptance/v0.16/LEAD-REPORT.md) · [本地步骤](acceptance/v0.16/LOCAL-ACCEPTANCE.md) · [版本计划](versions/v0.16-plan.md)。候选为 `/private/tmp/medical-vision-v16-candidate`，已授权提交推送 origin/dev。[验收复盘](versions/v0.16-retrospective.md)
+- 旧版取稿、续编来源与保存基准、线性追加及 A/B/C 累积回归四组功能，按 18 组验收。[版本计划](versions/v0.17-plan.md) · [开发执行单](versions/v0.17/development-handoff.md)
+- 候选为 `/private/tmp/medical-vision-v17-candidate`，基线为 v0.16 发布提交 `de28ce2f74bb96c39d584df0b44f838b2cf0227e`。Dev 已交付冻结候选。Lead 已核对 18 组，旧版续编及 C 阶段累积主链通过。草稿、回执、Check、权限、迟到报告、390px 导出与原生打印取消已补验。原生切标签重验缺证。Owner 已授权发布到 `origin/dev`，本地整体验收结果待记录。[复盘](versions/v0.17-retrospective.md) · [Lead 验收](acceptance/v0.17/LEAD-REPORT.md) · [本地验收](acceptance/v0.17/LOCAL-ACCEPTANCE.md)
+
+### v0.16 签收与发布（2026-11-18）
+
+- Owner 已签收。18 组本地验收通过，前端 242 项及隔离 PostgreSQL 回归 31 项通过。修复保存依据校验和放弃草稿显示，同候选 Ego Lite 实测防重、报告绑定及账号隔离。
+- 已提交并推送到 `origin/dev` 的 `de28ce2f74bb96c39d584df0b44f838b2cf0227e`，包含 50 个文件。远端完整 SHA 与本地一致，发布工作区干净。[验收复盘](versions/v0.16-retrospective.md) · [独立验收](acceptance/v0.16/LEAD-REPORT.md)
 
 ### v0.15 签收与发布（2026-11-18）
 

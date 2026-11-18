@@ -1,0 +1,8 @@
+{
+  "fixtureInjected": "only test attempt 2 in synthetic DB",
+  "apiStatus": "failed",
+  "displayedStatus": "失败",
+  "attempt2Bound": true,
+  "olderAttemptStillCompleted": true,
+  "olderSnapshotStable": true
+}

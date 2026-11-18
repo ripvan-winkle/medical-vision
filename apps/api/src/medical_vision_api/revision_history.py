@@ -8,7 +8,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from .cursors import decode_cursor, encode_cursor
 from .identity import COOKIE, current
-from .review_drafts import owned_record
+from .review_drafts import is_current_run, owned_record
 from .revision_checks import view_check
 
 router = APIRouter(prefix="/api")
@@ -91,11 +91,11 @@ def detail(run_id: uuid.UUID, revision_id: uuid.UUID, request: Request):
         with request.app.state.engine.connect().execution_options(
             isolation_level="REPEATABLE READ"
         ) as conn:
-            owned_record(conn, run_id, user["id"])
+            record=owned_record(conn, run_id, user["id"])
             row = (
                 conn.execute(
                     text(
-                        "SELECT r.id,r.number,r.saved_at,r.content,r.source_snapshot,(r.number=(SELECT max(x.number) FROM vision_revisions x WHERE x.run_id=r.run_id)) AS is_latest FROM vision_revisions r WHERE r.id=:revision AND r.run_id=:run AND r.owner_id=:owner"
+                        "SELECT r.id,r.number,r.saved_at,r.content,r.source_snapshot,r.parent_id,to_jsonb(r)->>'continuation_source_id' AS continuation_source_id,(r.number=(SELECT max(x.number) FROM vision_revisions x WHERE x.run_id=r.run_id)) AS is_latest FROM vision_revisions r WHERE r.id=:revision AND r.run_id=:run AND r.owner_id=:owner"
                     ),
                     {"revision": revision_id, "run": run_id, "owner": user["id"]},
                 )
@@ -104,12 +104,23 @@ def detail(run_id: uuid.UUID, revision_id: uuid.UUID, request: Request):
             )
             if not row:
                 raise HTTPException(404, "版本不存在或无权访问")
+            lineage={}
+            if row["continuation_source_id"]:
+                numbers=dict(conn.execute(text("""
+                    SELECT id::text, number FROM vision_revisions WHERE run_id=:run AND owner_id=:owner
+                """),{"run":run_id,"owner":user["id"]}).all())
+                source=row["continuation_source_id"]
+                parent=str(row["parent_id"])
+                lineage={"continuation_source":{"id":source,"number":numbers[source]},
+                         "parent":{"id":parent,"number":numbers[parent]}}
             return {
+                "can_continue": not row["is_latest"] and is_current_run(conn,run_id,record,user["id"]),
                 "revision": {
                     "id": str(row["id"]),
                     "number": row["number"],
                     "saved_at": row["saved_at"],
                     "is_latest": row["is_latest"],
+                    **lineage,
                 },
                 "content": row["content"],
                 "source": row["source_snapshot"],

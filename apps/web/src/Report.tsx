@@ -478,6 +478,10 @@ function ReportView({
                     {visible.binding.runId}
                     ；版本 ID：{visible.binding.revisionId}。
                   </p>
+                  {visible.revision.continuationSource && visible.revision.parent && <p>
+                    续编来源：v{visible.revision.continuationSource.number}（{visible.revision.continuationSource.id}）。
+                    保存父版本：v{visible.revision.parent.number}（{visible.revision.parent.id}）。
+                  </p>}
                   <p>
                     正文摘要：{visible.binding.contentDigest}；来源摘要：
                     {visible.binding.sourceDigest}。

@@ -1,0 +1,16 @@
+{
+  "unsyncedCancel": true,
+  "persistedCancel": true,
+  "returnedToOriginal": true,
+  "syncedBeforeReplace": true,
+  "afterReplacement": {
+    "source": 1,
+    "base": 4,
+    "generationChanged": true
+  },
+  "initialWriteSent": false,
+  "retryWriteStatus": 200,
+  "lookup": "missing",
+  "sameOriginalKey": true,
+  "identicalRequestBody": true
+}

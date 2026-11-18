@@ -7,6 +7,9 @@ from sqlalchemy import inspect, text
 
 def validate_revision_schema(conn):
     inspector = inspect(conn)
+    has_continuation = conn.execute(
+        text("SELECT EXISTS(SELECT 1 FROM vision_schema_version WHERE version=15)")
+    ).scalar_one()
     expected = {
         "vision_revisions": {
             "id": "UUID",
@@ -43,6 +46,8 @@ def validate_revision_schema(conn):
             "created_at": "TIMESTAMP",
         },
     }
+    if has_continuation:
+        expected["vision_revisions"]["continuation_source_id"] = "UUID"
     for table, columns in expected.items():
         actual = {x["name"]: x for x in inspector.get_columns(table)}
         if set(actual) != set(columns):
@@ -50,7 +55,7 @@ def validate_revision_schema(conn):
         for name, kind in columns.items():
             col = actual[name]
             if col["type"].__class__.__name__.upper() != kind or col["nullable"] != (
-                table == "vision_revisions" and name == "parent_id"
+                table == "vision_revisions" and name in {"parent_id", "continuation_source_id"}
             ):
                 raise RuntimeError(f"005 schema mismatch: {table}.{name}")
             if kind == "TIMESTAMP" and not col["type"].timezone:
@@ -107,6 +112,16 @@ def validate_revision_schema(conn):
         for name, value in required.items()
     ):
         raise RuntimeError("005 schema mismatch: constraint")
+    if has_continuation:
+        continuation_draft = next((col for col in inspector.get_columns("vision_review_drafts")
+                                   if col["name"]=="continuation_source_id"), None)
+        if not continuation_draft or continuation_draft["type"].__class__.__name__.upper()!="UUID" or not continuation_draft["nullable"]:
+            raise RuntimeError("015 schema mismatch: draft continuation")
+        expected_fk="FOREIGN KEY (run_id, continuation_source_id) REFERENCES vision_revisions(run_id, id)"
+        for key in (("vision_review_drafts","vision_draft_continuation_same_run"),
+                    ("vision_revisions","vision_revision_continuation_same_run")):
+            if definitions.get(key)!=expected_fk:
+                raise RuntimeError("015 schema mismatch: continuation constraint")
     status = definitions.get(
         ("vision_revision_checks", "vision_revision_checks_status_check"), ""
     )

@@ -3,6 +3,7 @@ import type { SummaryItem } from "./DraftMemory";
 import { SummaryList } from "./SummaryList";
 import { Outlet, useMatch, useParams } from "react-router";
 import { request } from "./identity";
+import { ContinueRevision } from "./ContinueRevision";
 import { RunGroups } from "./RunGroups";
 import { RouteButton } from "./RouteButton";
 import { canonicalLabels, ScoreExplanation } from "./Review";
@@ -19,7 +20,8 @@ import {
 type Item = { id: string; number: number; saved_at: string };
 export type RevisionList = { items: Item[]; next_cursor: string | null; record_id?:string; run_number?:number };
 type Snapshot = {
-  revision: Item & { is_latest: boolean };
+  can_continue?:boolean;
+  revision: Item & { is_latest: boolean; continuation_source?:{id:string;number:number}; parent?:{id:string;number:number} };
   content: {
     items?: Record<
       string,
@@ -212,6 +214,8 @@ function HistoryView({
           description="仅本人可见；历史版本只读，不重新运行模型。"
           actions={
             <>
+              {detail?.can_continue && <ContinueRevision key={`${runId}:${detail.revision.id}:${memory.owner}`} runId={runId}
+                sourceId={detail.revision.id} sourceNumber={detail.revision.number} onIdentityFailure={onIdentityFailure}/>}
               {detail && (
                 <RouteButton
                   to={`${versionPath}/report`}
@@ -224,6 +228,10 @@ function HistoryView({
             </>
           }
         />
+        {detail?.revision.continuation_source && detail.revision.parent && <p>
+          续编来源：<RouteButton to={`${historyPath}/${detail.revision.continuation_source.id}`}>v{detail.revision.continuation_source.number}</RouteButton>
+          保存父版本：<RouteButton to={`${historyPath}/${detail.revision.parent.id}`}>v{detail.revision.parent.number}</RouteButton>
+        </p>}
         {!revisionId && list?.record_id && <RunGroups key={`${runId}:${memory.owner}`} selectedRun={runId} recordId={list.record_id} historyOnly onIdentityFailure={onIdentityFailure}/>}
         {error && (
           <>

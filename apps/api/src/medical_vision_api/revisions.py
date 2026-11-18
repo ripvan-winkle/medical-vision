@@ -16,6 +16,7 @@ from .review_drafts import (
     DraftItem,
     canonical,
     digest,
+    is_current_run,
     owned_base,
     owned_record,
     reanalysis_draft_stamp,
@@ -62,7 +63,7 @@ class UnchangedReceipt(TypedDict):
 
 
 class StaleReceipt(TypedDict):
-    code: Literal["stale_base"]
+    code: Literal["stale_base", "stale_continuation"]
     current_revision_id: str | None
 
 
@@ -77,6 +78,8 @@ class SaveBody(BaseModel):
     note: str = Field(max_length=8192)
     summary: list[dict] | None = None
     reanalysis_draft_revision: int | None = Field(default=None, ge=0, strict=True)
+    continuation_source_id: uuid.UUID | None = None
+    continuation_draft_revision: int | None = Field(default=None, gt=0, strict=True)
 
 
 def normalized(value: str) -> str:
@@ -125,6 +128,9 @@ def request_fingerprint(body):
         value["summary"] = body.summary
     if body.reanalysis_draft_revision is not None:
         value["reanalysis_draft_revision"] = body.reanalysis_draft_revision
+    if body.continuation_source_id is not None or body.continuation_draft_revision is not None:
+        value["continuation_source_id"] = str(body.continuation_source_id) if body.continuation_source_id else None
+        value["continuation_draft_revision"] = body.continuation_draft_revision
     return digest(value)
 
 
@@ -280,8 +286,24 @@ def save(
             if body.reanalysis_draft_revision is not None:
                 lock_draft(conn, run_id)
                 draft_stamp = reanalysis_draft_stamp(conn,run_id,user["id"])
+            continuation = body.continuation_source_id
+            valid_continuation=True
+            if continuation or body.continuation_draft_revision is not None:
+                if body.reanalysis_draft_revision is None:
+                    lock_draft(conn,run_id)
+                draft=conn.execute(text("""
+                    SELECT revision,base_token,continuation_source_id FROM vision_review_drafts
+                    WHERE run_id=:run AND owner_id=:owner AND record_id=:record
+                """),{"run":run_id,"owner":user["id"],"record":record}).mappings().first()
+                valid_continuation=bool(continuation and draft
+                    and draft["continuation_source_id"]==continuation
+                    and draft["revision"]==body.continuation_draft_revision
+                    and draft["base_token"]==base
+                    and is_current_run(conn,run_id,record,user["id"]))
             receipt: SaveReceipt
-            if (
+            if not valid_continuation:
+                status,receipt=409,{"code":"stale_continuation","current_revision_id":str(head["id"]) if head else None}
+            elif (
                 (draft_stamp is not None and draft_stamp["revision"] != body.reanalysis_draft_revision)
                 or body.source_digest != base
                 or (head and head["source_digest"] != base)
@@ -344,10 +366,12 @@ def save(
                 else:
                     revision_id, attempt_id = uuid.uuid4(), uuid.uuid4()
                     content_hash = digest(content)
+                    continuation_column=",continuation_source_id" if continuation else ""
+                    continuation_value=",:continuation" if continuation else ""
                     row = (
                         conn.execute(
                             text(
-                                "INSERT INTO vision_revisions(id,run_id,record_id,owner_id,number,parent_id,source_digest,content_digest,normalization_version,content,source_snapshot) VALUES(:id,:run,:record,:owner,:number,:parent,:source,:hash,'nfc-lf-v1',CAST(:content AS jsonb),CAST(:snapshot AS jsonb)) RETURNING id,number,saved_at"
+                                f"INSERT INTO vision_revisions(id,run_id,record_id,owner_id,number,parent_id,source_digest,content_digest,normalization_version,content,source_snapshot{continuation_column}) VALUES(:id,:run,:record,:owner,:number,:parent,:source,:hash,'nfc-lf-v1',CAST(:content AS jsonb),CAST(:snapshot AS jsonb){continuation_value}) RETURNING id,number,saved_at"
                             ),
                             {
                                 "id": revision_id,
@@ -360,6 +384,7 @@ def save(
                                 "hash": content_hash,
                                 "content": canonical(content),
                                 "snapshot": canonical(snapshot),
+                                "continuation":continuation,
                             },
                         )
                         .mappings()

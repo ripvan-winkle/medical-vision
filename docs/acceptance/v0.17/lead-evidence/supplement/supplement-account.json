@@ -1,0 +1,23 @@
+{
+  "ownerPreview": true,
+  "forbiddenUsers": [
+    {
+      "actor": "b",
+      "historyUnavailable": true,
+      "continueUnavailable": true,
+      "reportUnavailable": true,
+      "noExport": true
+    },
+    {
+      "actor": "admin",
+      "historyUnavailable": true,
+      "continueUnavailable": true,
+      "reportUnavailable": true,
+      "noExport": true
+    }
+  ],
+  "unauthorized": {
+    "loginVisible": true,
+    "authCode": 401
+  }
+}

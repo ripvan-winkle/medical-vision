@@ -1,0 +1,25 @@
+{
+  "trigger": "injected window focus event",
+  "during": {
+    "calls": 1,
+    "status": 200,
+    "masked": true
+  },
+  "result": {
+    "calls": 1,
+    "status": 200,
+    "events": [
+      {
+        "type": "focus",
+        "trusted": false,
+        "vis": "visible"
+      }
+    ],
+    "notePreserved": true,
+    "sourceAndBaseVisible": true,
+    "path": "/runs/6b4f1538-bd1c-4e0a-a957-7c0f67cb975f"
+  },
+  "unchangedDurableDraft": true,
+  "retainedSource": "af3d9ca3-129c-4357-9e61-83ddf96f076d",
+  "retainedBase": "d8533f26-8b96-436e-ae65-ecdbf995c214"
+}

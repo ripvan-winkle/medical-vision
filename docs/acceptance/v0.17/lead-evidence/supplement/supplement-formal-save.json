@@ -1,0 +1,16 @@
+{
+  "explicitServerRejection": 422,
+  "dataHeld": true,
+  "presendLeftHead": true,
+  "sameOriginalKey": true,
+  "identicalRequestBody": true,
+  "lostReceiptServerStatus": 201,
+  "lookups": [
+    "unknown",
+    "resolved"
+  ],
+  "before": 4,
+  "after": 5,
+  "newRevisionId": "b848a55a-3ceb-4540-8f58-0188cb379a87",
+  "initialCheckCount": 1
+}

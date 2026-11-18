@@ -1,0 +1,16 @@
+{
+  "pages": 2,
+  "eachPageHasContent": true,
+  "binding": {
+    "recordId": true,
+    "runId": true,
+    "revisionId": true,
+    "contentDigest": true,
+    "sourceDigest": true,
+    "attemptId": true
+  },
+  "fiveItems": true,
+  "note": true,
+  "continuation": true,
+  "parent": true
+}

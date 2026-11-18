@@ -1,6 +1,8 @@
 # 文档索引
 
 - [产品需求](PRD.md)
+- [v0.17 旧版续编与 C 阶段计划](versions/v0.17-plan.md)
+- [v0.17 开发任务及 18 组验收](versions/v0.17/development-handoff.md)
 - [v0.16 验收复盘](versions/v0.16-retrospective.md)
 - [v0.16 独立验收报告](acceptance/v0.16/LEAD-REPORT.md)
 - [v0.16 本地启动与验收](acceptance/v0.16/LOCAL-ACCEPTANCE.md)

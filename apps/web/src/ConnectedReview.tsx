@@ -29,10 +29,17 @@ type Props = {
 type ServerDraft = {
   base_token: string;
   base_revision_id?: string | null;
+  continuation_source_id?:string;
+  continuation_source_number?:number;
+  base_revision_number?:number;
   revision: number;
   content: DraftContent;
   expires_at: string;
 };
+function continuationOf(draft:ServerDraft|null) {
+  return draft?.continuation_source_id && draft.continuation_source_number ?
+    {sourceId:draft.continuation_source_id,sourceNumber:draft.continuation_source_number,baseNumber:draft.base_revision_number} : undefined;
+}
 type Snapshot = { base: string; draft: ServerDraft | null };
 type Receipt = {
   outcome: "applied" | "unchanged" | "conflict";
@@ -234,6 +241,7 @@ function DraftReview({
               base: server.base,
               revision: server.draft?.revision ?? 0,
               formalBase: server.draft?.base_revision_id ?? null,
+              continuation:continuationOf(server.draft),
               persistedBase: server.draft?.base_token,
               persistedFormalBase: server.draft?.base_revision_id ?? null,
               content: server.draft?.content ?? blank(stableOriginals),
@@ -296,6 +304,7 @@ function DraftReview({
             base: server.draft?.base_token ?? server.base,
             revision: server.draft?.revision ?? 0,
             formalBase: server.draft?.base_revision_id ?? null,
+              continuation:continuationOf(server.draft),
             persistedBase: server.draft?.base_token,
             persistedFormalBase: server.draft?.base_revision_id ?? null,
             content: server.draft?.content ?? blank(stableOriginals),
@@ -425,6 +434,7 @@ function DraftReview({
           expected_revision: current.revision,
           adopt_base: current.adoptBase ?? false,
           base_revision_id: current.formalBase,
+          ...(current.continuation ? {continuation_source_id:current.continuation.sourceId} : {}),
           adopt_revision: current.adoptRevision ?? false,
           ...structuredClone(current.content),
         },
@@ -678,6 +688,7 @@ function DraftReview({
               base: frozen.persistedBase ?? frozen.base,
               base_revision_id: frozen.persistedFormalBase ?? null,
               expected_revision: frozen.revision,
+              ...(frozen.continuation ? {continuation_source_id:frozen.continuation.sourceId} : {}),
             }),
           });
           if (!response.ok) {
@@ -705,7 +716,7 @@ function DraftReview({
       setHistoryPrompt(false);
       if (exact) {
         generation.current++;
-        setCurrent({...now,content:blank(stableOriginals),revision:0,dirty:false,
+        setCurrent({...now,content:blank(stableOriginals),revision:0,dirty:false,continuation:undefined,
           persistedBase:undefined,persistedFormalBase:null});
         setMode("clean");
         setResetKey(key=>key+1);
@@ -762,7 +773,9 @@ function DraftReview({
   }
   function rebase() {
     const current = entryRef.current;
-    if (!current || !latest || !originalsCurrent || !active) return;
+    if (!current || !latest || !originalsCurrent || !active ||
+        (current.continuation && (current.base!==latest.base ||
+          current.continuation.sourceId!==latest.draft?.continuation_source_id))) return;
     generation.current++;
     setCurrent({
       ...current,

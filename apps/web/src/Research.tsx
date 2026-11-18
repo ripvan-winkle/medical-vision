@@ -251,9 +251,9 @@ function RunResultForId({
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [revision, setRevision] = useState(0),
-    [reviewOpen, setReviewOpen] = useState(false),
+    [reviewOpen, setReviewOpen] = useState(()=>location.state?.openReview===true),
     [tab, setTab] = useState<"explanation" | "checks" | "review" | "followups">(
-      "explanation",
+      location.state?.openReview===true ? "review" : "explanation",
     ),
     [selectedEvidence, setSelectedEvidence] = useState<string | null>(null),
     [selectedKnowledge, setSelectedKnowledge] = useState<string | null>(null),

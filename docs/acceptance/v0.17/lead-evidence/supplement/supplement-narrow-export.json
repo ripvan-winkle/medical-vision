@@ -1,0 +1,14 @@
+{
+  "dim": {
+    "width": 390,
+    "document": 390,
+    "report": 365.78582763671875
+  },
+  "check": "120b46a4-52c0-4988-a93a-723fe21e899e",
+  "revision": 3,
+  "source": 1,
+  "parent": 2,
+  "jsonDownload": true,
+  "chromiumPdf": true,
+  "returnSteps": 2
+}

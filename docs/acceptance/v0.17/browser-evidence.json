@@ -1,0 +1,11 @@
+{
+  "space": 200,
+  "synthetic": true,
+  "desktop": {"viewportWidth": 1437, "documentWidth": 1437, "createPosts": 1, "createLookups": 1, "formalPosts": 1, "sourceNumber": 1, "parentNumber": 2, "revisionNumber": 3},
+  "narrow": {"viewportWidth": 390, "documentWidth": 390, "createPosts": 1, "createLookups": 1, "formalPosts": 1, "sourceNumber": 1, "parentNumber": 2, "revisionNumber": 3},
+  "persistedDraft": {"cancelKeptDraft": true, "explicitReplacement": true, "refreshKeptContents": true},
+  "formalReceipt": {"posts": 1, "lookups": 1, "serverStatus": 201, "retainedEditedText": true},
+  "export": {"jsonActualDownload": true, "chromiumPdf": true, "pages": 3, "format": "A4", "allFiveBindingIds": true, "completeChineseNote": true, "chineseNoteLength": 1289, "evidenceCount": 5, "e3Missing": true, "summaryCount": 1, "nativeDialog": false},
+  "recordRegression": {"pageTwoRows": 4, "beforeArchiveMatching":24, "afterArchiveMatching":23, "restored": true, "twoRunGroups": true},
+  "pending": ["trusted same-account visibility revalidation", "full browser A/B conversation chain"]
+}

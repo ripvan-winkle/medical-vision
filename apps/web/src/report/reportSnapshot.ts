@@ -45,6 +45,8 @@ export type ReportInput = {
     sourceDigest: string;
     number: number;
     savedAt: string;
+    continuationSource?: {id:string;number:number};
+    parent?: {id:string;number:number};
     content: Content;
     source: Source;
   };
@@ -249,7 +251,12 @@ export function createReportSnapshot(input: ReportInput) {
       sourceDigest: r.sourceDigest,
       attemptId: s.attemptId,
     },
-    revision: { number: r.number, savedAt: r.savedAt },
+    revision: { number: r.number, savedAt: r.savedAt,
+      ...(r.continuationSource && r.parent ? {
+        continuationSource: structuredClone(r.continuationSource),
+        parent: structuredClone(r.parent),
+      } : {}),
+    },
     source: {
       label: sourceLabel,
       kind: text(r.source.source_kind),

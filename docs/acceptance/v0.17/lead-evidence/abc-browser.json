@@ -1,0 +1,24 @@
+{
+  "knowledgeCards": 5,
+  "catalogSourceOpened": true,
+  "localExplanationSourceOpened": true,
+  "followupSourceOpened": true,
+  "followups": [
+    {
+      "status": "succeeded",
+      "references": [
+        "E1",
+        "K1"
+      ],
+      "knowledgeRefs": 1
+    },
+    {
+      "status": "succeeded",
+      "references": [
+        "E1"
+      ],
+      "knowledgeRefs": 0
+    }
+  ],
+  "summaryAddedRemoved": true
+}

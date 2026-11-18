@@ -1,0 +1,25 @@
+{
+  "source": "Ego Lite browser Save as PDF via native Save panel",
+  "browserCancelKeptSelection": true,
+  "macOSSystemDialogCancelKeptSelection": true,
+  "paginated": 3,
+  "pageTextLengths": [
+    1117,
+    1717,
+    550
+  ],
+  "bindings": {
+    "recordId": true,
+    "runId": true,
+    "revisionId": true,
+    "contentDigest": true,
+    "sourceDigest": true,
+    "attemptId": true
+  },
+  "sourceAndParent": true,
+  "fiveItems": true,
+  "noteLength": 1289,
+  "fullNote": true,
+  "summaryWithRefs": true,
+  "sha256": "71d1388c2a42f988ccae4a1c613f4e5c5ad4a5de2f3b82b18afb462662dbf060"
+}

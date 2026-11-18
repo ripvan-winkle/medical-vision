@@ -1,0 +1,36 @@
+{
+  "pages": 3,
+  "pageTextLengths": [
+    970,
+    1570,
+    403
+  ],
+  "binding": {
+    "recordId": true,
+    "runId": true,
+    "revisionId": true,
+    "contentDigest": true,
+    "sourceDigest": true,
+    "attemptId": true
+  },
+  "parents": {
+    "continuationSource": true,
+    "parent": true
+  },
+  "items": {
+    "E1": true,
+    "E2": true,
+    "E3": true,
+    "E4": true,
+    "E5": true
+  },
+  "noteLength": 1289,
+  "fullNote": true,
+  "summary": [
+    true
+  ],
+  "missingE3": {
+    "state": "missing",
+    "value": null
+  }
+}
