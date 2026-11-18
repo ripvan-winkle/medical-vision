@@ -1,0 +1,261 @@
+/* Login layout derived from medical-llm's auth.css and auth-responsive.css. */
+.vision-login {
+  --login-blue: var(--color-sky-500);
+  --login-muted: var(--color-slate-400);
+  position: relative;
+  isolation: isolate;
+  height: 100dvh;
+  overflow: auto;
+  background: linear-gradient(100deg, #e9f1ff 0%, #f3f8ff 30%, var(--color-bg) 58%);
+}
+.vision-login::before {
+  content: "";
+  position: fixed;
+  inset: -20%;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(44% 54% at 20% 26%, rgba(85, 149, 247, .11), transparent 72%),
+    radial-gradient(40% 48% at 38% 66%, rgba(120, 180, 255, .08), transparent 74%),
+    radial-gradient(36% 44% at 13% 90%, rgba(66, 133, 244, .07), transparent 72%);
+  filter: blur(56px);
+  animation: vision-login-aurora 46s ease-in-out infinite alternate;
+}
+.vision-login-hero {
+  position: relative;
+  min-height: max(100%, 550px);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 48px;
+  padding: 48px;
+  overflow: hidden;
+}
+.vision-login-brand, .vision-login-copy, .vision-login-highlights {
+  position: relative;
+  z-index: 1;
+}
+.vision-login-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.vision-login-brand-mark {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  background: var(--login-blue);
+  color: white;
+  border-radius: 10px;
+  box-shadow: 0 8px 18px rgba(22, 119, 255, .2);
+}
+.vision-login-brand strong {
+  display: block;
+  font: 600 16px/1 var(--font-display);
+  color: var(--color-slate-900);
+}
+.vision-login-brand small {
+  display: block;
+  margin-top: 4px;
+  color: var(--login-muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+.vision-login-copy {
+  max-width: min(576px, calc(100% - 420px));
+  margin: 48px 0;
+}
+.vision-login-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 24px;
+  padding: 4px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--color-sky-50);
+  color: var(--login-blue);
+  font-weight: 600;
+  line-height: 1.35;
+}
+.vision-login-pill svg { animation: vision-login-sparkle 2s ease-in-out infinite; }
+.vision-login-copy h1 {
+  margin: 0;
+  color: var(--color-slate-900);
+  font: 600 30px/1.35 var(--font-display);
+}
+.vision-login-copy p {
+  margin: 16px 0 0;
+  color: var(--color-text-muted);
+  font-size: 14px;
+  line-height: 1.65;
+}
+.vision-login-highlights {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  width: 70%;
+  margin: 0;
+  padding: 24px 0 0;
+  border-top: 1px solid #f1f5f9;
+  list-style: none;
+  text-align: center;
+}
+.vision-login-highlights li {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+}
+.vision-login-highlights li::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  margin-bottom: 4px;
+  border-radius: 50%;
+  background: #10b981;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, .12);
+}
+.vision-login-highlights li:last-child::before {
+  background: var(--login-blue);
+  box-shadow: 0 0 0 3px rgba(22, 119, 255, .12);
+}
+.vision-login-highlights span {
+  color: #9aa7b8;
+  font: 600 12px/1.5 var(--font-mono);
+  letter-spacing: .12em;
+}
+.vision-login-highlights strong {
+  color: var(--color-slate-900);
+  font-size: 13px;
+  line-height: 1.35;
+}
+.vision-login-panel {
+  position: absolute;
+  z-index: 2;
+  right: 56px;
+  top: max(50%, 275px);
+  transform: translateY(-50%);
+  display: grid;
+  justify-items: center;
+  width: 420px;
+}
+.vision-login-card {
+  width: min(100%, 350px);
+  padding: 32px;
+  border: 1px solid rgba(226, 232, 240, .5);
+  border-radius: 16px;
+  background: var(--color-bg);
+  box-shadow: 0 24px 48px rgba(241, 245, 249, .65);
+}
+.vision-login-card h2 {
+  margin: 0 0 4px;
+  color: var(--color-slate-900);
+  font: 600 24px/1.35 var(--font-display);
+}
+.vision-login-card > p {
+  margin: 0 0 24px;
+  color: var(--login-muted);
+  line-height: 1.5;
+}
+.vision-login-fields { display: grid; gap: 16px; }
+.vision-login-field label {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--color-text-muted);
+  font-weight: 600;
+}
+.vision-login-card .ant-input-affix-wrapper {
+  height: 38px;
+  padding: 0 12px;
+  border-color: #e2e8f0;
+  border-radius: 8px;
+  background: rgba(248, 250, 252, .5);
+  box-shadow: none;
+}
+.vision-login-card .ant-input-affix-wrapper:hover { background: #f8fafc; }
+.vision-login-card .ant-input-affix-wrapper:focus-within {
+  border-color: var(--login-blue);
+  box-shadow: var(--focus-ring);
+}
+.vision-login-card .ant-input {
+  background: transparent;
+  font-size: 14px;
+}
+.vision-login-card .ant-input-prefix, .vision-login-card .ant-input::placeholder { color: var(--login-muted); }
+.vision-login-card .vision-login-submit {
+  height: 38px;
+  gap: 8px;
+  margin-top: 8px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--login-blue);
+  box-shadow: 0 4px 12px rgba(22, 119, 255, .12);
+  font-size: 14px;
+  font-weight: 600;
+}
+.vision-login-card .vision-login-submit:hover { background: var(--color-primary); }
+.vision-login-footer {
+  position: absolute;
+  z-index: 1;
+  top: calc(max(100%, 550px) - 34px);
+  inset-inline: 24px;
+  color: var(--login-muted);
+  text-align: center;
+  line-height: 1.5;
+}
+.vision-login-flow {
+  position: absolute;
+  top: 44px;
+  right: 500px;
+  width: min(430px, 34%);
+  opacity: .5;
+  pointer-events: none;
+}
+.vision-login-flow-link, .vision-login-flow-source { fill: none; stroke: #a9c2e8; }
+.vision-login-flow-link { stroke-dasharray: 3 7; animation: vision-login-dash 14s linear infinite; }
+.vision-login-flow-dot { fill: #6f9fe0; }
+.vision-login-flow-core { fill: #2f86ff; }
+.vision-login-flow-ring, .vision-login-flow-halo {
+  fill: none;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation-delay: inherit;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+.vision-login-flow-ring { stroke: #86b3f2; animation-name: vision-login-pulse; animation-duration: 4s; }
+.vision-login-flow-halo { stroke: #b7d0f5; animation-name: vision-login-pulse; animation-duration: 4.6s; opacity: .3; }
+.vision-login-flow text {
+  fill: #8496ad;
+  font: 600 12px var(--font-mono);
+  letter-spacing: .14em;
+}
+@keyframes vision-login-aurora {
+  from { transform: translate3d(-2%, -1%, 0) scale(1.02); }
+  50% { transform: translate3d(2%, 1%, 0) scale(1.07); }
+  to { transform: translate3d(3%, 2%, 0) scale(1.03); }
+}
+@keyframes vision-login-dash { to { stroke-dashoffset: -100; } }
+@keyframes vision-login-pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.18); }
+}
+@keyframes vision-login-sparkle {
+  50% { opacity: .7; transform: scale(1.05); }
+}
+@media (max-width: 900px) {
+  .vision-login-hero { min-height: auto; gap: 24px; padding: 32px 24px 24px; }
+  .vision-login-copy { max-width: 576px; margin: 16px 0 0; }
+  .vision-login-highlights { width: 100%; }
+  .vision-login-flow { display: none; }
+  .vision-login-panel { position: static; transform: none; width: 100%; padding: 24px; }
+  .vision-login-footer { position: static; padding: 8px 24px 20px; }
+}
+@media (max-width: 420px) {
+  .vision-login-copy h1 { font-size: 24px; }
+  .vision-login-highlights span { font-size: 10px; letter-spacing: .04em; }
+  .vision-login-card { padding: 24px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vision-login::before, .vision-login-pill svg, .vision-login-flow * { animation: none; }
+}

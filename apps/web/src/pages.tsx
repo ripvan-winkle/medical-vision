@@ -9,7 +9,18 @@ import {
   type KeyboardEvent,
 } from "react";
 import { Route, Routes, useLocation, useNavigate } from "react-router";
-import { ClipboardList, ScanLine, ShieldCheck, UsersRound } from "lucide-react";
+import {
+  ArrowUpRight,
+  ClipboardList,
+  Lock,
+  ScanLine,
+  ShieldCheck,
+  Sparkles,
+  UserRound,
+  UsersRound,
+} from "lucide-react";
+import { LoginFlow } from "./LoginFlow";
+import "./login.css";
 import {
   Alert,
   AppShell,
@@ -110,10 +121,11 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
     }
   }
   return (
-    <div className="login">
-      <section className="intro">
-        <div className="login-brand">
-          <span className="brand-icon" aria-hidden="true">
+    <main className="vision-login">
+      <section className="vision-login-hero">
+        <LoginFlow />
+        <div className="vision-login-brand">
+          <span className="vision-login-brand-mark" aria-hidden="true">
             <ShieldCheck size={18} />
           </span>
           <span>
@@ -121,61 +133,80 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
             <small>医学影像研究工作台</small>
           </span>
         </div>
-        <div>
-          <span className="login-tag">✦ Medical Vision · 研究复核</span>
+        <div className="vision-login-copy">
+          <span className="vision-login-pill">
+            <Sparkles size={12} aria-hidden="true" />
+            Medical Vision · 研究复核
+          </span>
           <h1>登录影像研究复核工作台</h1>
           <p>
             查看模型输出、核对原始依据、记录人工意见与保存版本。仅供医学研究与学习辅助，不构成诊断、治疗或临床决策。
           </p>
         </div>
-        <small>仅供研究与学习，不构成临床诊断。</small>
+        <ul className="vision-login-highlights">
+          <li><span>MEMBER ACCESS</span><strong>受邀成员访问</strong></li>
+          <li><span>IMAGE ANALYSIS</span><strong>胸片研究分析</strong></li>
+          <li><span>HUMAN REVIEW</span><strong>证据与人工复核</strong></li>
+        </ul>
       </section>
-      <section className="login-area">
+      <section className="vision-login-panel">
         <form
-          className="login-card"
+          className="vision-login-card"
           onSubmit={submit}
           onKeyDownCapture={onLoginKeyDown}
         >
           <h2>登录系统</h2>
           <p>使用本项目受邀账号，开始影像复核。</p>
-          <label>
-            用户名
-            <Input
-              autoComplete="username"
-              value={name}
-              onChange={(e) => {
-                loginEdited.current = true;
-                setName(e.target.value);
-              }}
-              required
-            />
-          </label>
-          <label>
-            密码
-            <Input
-              type="password"
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => {
-                loginEdited.current = true;
-                setPassword(e.target.value);
-              }}
-              required
-            />
-          </label>
-          {error && <Alert type="error" showIcon title={error} />}
-          <Button
-            type="primary"
-            htmlType="submit"
-            loading={busy}
-            disabled={busy}
-          >
-            {busy ? "登录中…" : "进入影像工作台"}
-          </Button>
-          <RouteButton to="/setup">受邀账号首次设置</RouteButton>
+          <div className="vision-login-fields">
+            <div className="vision-login-field">
+              <label htmlFor="vision-login-username">用户名</label>
+              <Input
+                id="vision-login-username"
+                size="large"
+                prefix={<UserRound size={16} aria-hidden="true" />}
+                placeholder="请输入您的用户名"
+                autoComplete="username"
+                value={name}
+                onChange={(e) => {
+                  loginEdited.current = true;
+                  setName(e.target.value);
+                }}
+                required
+              />
+            </div>
+            <div className="vision-login-field">
+              <label htmlFor="vision-login-password">密码</label>
+              <Input.Password
+                id="vision-login-password"
+                size="large"
+                prefix={<Lock size={16} aria-hidden="true" />}
+                placeholder="请输入密码"
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => {
+                  loginEdited.current = true;
+                  setPassword(e.target.value);
+                }}
+                required
+              />
+            </div>
+            {error && <Alert type="error" showIcon title={error} />}
+            <Button
+              className="vision-login-submit"
+              size="large"
+              type="primary"
+              htmlType="submit"
+              loading={busy}
+              disabled={busy}
+            >
+              <span>{busy ? "登录中…" : "进入影像工作台"}</span>
+              <ArrowUpRight size={16} aria-hidden="true" />
+            </Button>
+          </div>
         </form>
       </section>
-    </div>
+      <footer className="vision-login-footer">仅供研究与学习，不构成临床诊断。</footer>
+    </main>
   );
 }
 export function Setup() {

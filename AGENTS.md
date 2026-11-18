@@ -1,5 +1,7 @@
 # Medical Vision 项目约定
 
+- 本机的开发、启动和 Owner 验收入口统一为 `/Users/winkle/project/medical_ai/medical-vision` 的 `dev` 分支。临时工作区只用于隔离验证，交接前将验收版本合回主目录并从该目录重新启动。[本机启动](README.md#integrated-acceptance)
+
 - 项目通用交互约定见 [交互样式记录](docs/product/interaction-style-notes.md)。“返回 icon-btn”复用 `BackIconButton`，由使用处传入要返回的站内页面。
 
 - 唯一需求标准是 [PRD](docs/PRD.md)，四页认可的视觉方向见 [原型](docs/prototype/key-pages.html)；其他图板仅供参考。

@@ -1,8 +1,10 @@
 # Medical Vision v0.9–v0.17 用户整体验收
 
+**本机现在使用 [主目录 dev 站](http://127.0.0.1:15173/)。** 用 `review_a` 和五张例图从 [样例 1 点击手册](SAMPLE-WALKTHROUGH.md) 开始。下面的预置账号和夹具一节记录原合成验收环境，供核对对应技术证据。
+
 2026-11-18。发布应用基线 `c08014a1562c6fcddbe31a00933fad38c3ae6bef`。这份手册按 [PRD](../../PRD.md) 的 A/B/C 条款和九份[版本计划](../../versions/v0.9-v0.17-delivery-plan.md)组织。使用 [81 张原型逐图矩阵](PROTOTYPE-MATRIX.md)查图、范围和证据。原型用于理解操作和状态，当前界面沿用 Vision 单独登录和 UI 契约。D/E/F 及后续版本暂停。
 
-[按 README 分别启动数据库、API 和前端](../../../README.md#integrated-acceptance) · [打开整体验收站](http://127.0.0.1:15314/) · [启动实核](STARTUP-VERIFICATION.md)
+[按 README 分别启动数据库、API 和前端](../../../README.md#integrated-acceptance) · [打开当前样例站](http://127.0.0.1:15173/) · [启动实核](STARTUP-VERIFICATION.md)
 
 填写日期、浏览器、视口和候选 SHA。先走总动线，再按版本组勾选。每项记录「通过／发现问题／待演示／未测」，附产生的 Run、版本、Check 或错误截图。Owner 验收栏初始留空。技术证据标明浏览器、真实服务、合成站或隔离测试，按各自覆盖范围使用。
 
