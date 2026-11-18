@@ -1,0 +1,12 @@
+{
+  "v17History": 200,
+  "v17Report": 200,
+  "stable": {
+    "binding": true,
+    "note": true,
+    "source": true,
+    "parent": true,
+    "check": true,
+    "image": true
+  }
+}

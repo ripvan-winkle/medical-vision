@@ -11,11 +11,12 @@ import { TrialExplanations } from "./TrialExplanations";
 import { request } from "./identity";
 import { Viewer } from "./Images";
 import { RouteButton } from "./RouteButton";
-import { canonicalLabels, type ReviewOriginal } from "./Review";
+import { canonicalLabels, ScoreExplanation, type ReviewOriginal } from "./Review";
 import { RunGroups } from "./RunGroups";
 import { RevisionShortcuts } from "./RevisionShortcuts";
 import { ConnectedReview } from "./ConnectedReview";
 import { useDraftMemory } from "./DraftMemory";
+import { SampleLearningDetails, sourceLabelComparison, type SampleLearning } from "./SampleLearning";
 import {
   Alert,
   Button,
@@ -43,6 +44,7 @@ type Run = {
   record_id: string;
   status: string;
   created_at?: string;
+  sample_learning?: SampleLearning;
   stages: Stage[];
   evidence: {
     is_synthetic: boolean;
@@ -256,6 +258,8 @@ function RunResultForId({
       location.state?.openReview===true ? "review" : "explanation",
     ),
     [selectedEvidence, setSelectedEvidence] = useState<string | null>(null),
+    [sampleComparison, setSampleComparison] = useState<string | null>(null),
+    [questionTarget, setQuestionTarget] = useState<string | null>(null),
     [selectedKnowledge, setSelectedKnowledge] = useState<string | null>(null),
     [selectedKnowledgeCatalog, setSelectedKnowledgeCatalog] = useState<
       string | null
@@ -333,6 +337,8 @@ function RunResultForId({
       )
     : undefined;
   const evidenceItems = run?.evidence?.items ?? [];
+  const learning = run?.sample_learning;
+  const comparedEvidence = evidenceItems.find(item => item.reference === sampleComparison);
   function canLocate(item: Explanation) {
     if (
       !item ||
@@ -394,6 +400,13 @@ function RunResultForId({
       ),
     )
       ? [...explanation].sort((a, b) => a.reference.localeCompare(b.reference))
+      : null;
+  const firstOriginal = reviewOriginals?.[0];
+  const sharedOriginal =
+    explanationResult?.source === "local_rules" &&
+    firstOriginal?.score != null &&
+    reviewOriginals?.every(item => item.score !== null && item.text === firstOriginal.text)
+      ? firstOriginal.text
       : null;
   const sourceLabel =
     explanationResult?.source === "external"
@@ -570,7 +583,9 @@ function RunResultForId({
                 ) : (
                   <>
                     <h2>固定五项结果</h2>
-                    <p>研究模型分数 · 四位小数 · 输出值未经校准</p>
+                    <p>分数默认保留四位。同一模型的同一标签，分数越高表示模型响应越强。</p>
+                    <Disclosure label="如何读分数"><ScoreExplanation /></Disclosure>
+                    {learning && <p><strong>本例学习问题</strong> {learning.question}</p>}
                     {Object.entries(canonicalLabels).map(
                       ([reference, label]) => {
                         const item = evidenceItems.find(
@@ -603,27 +618,52 @@ function RunResultForId({
                                     ? "不可用"
                                     : "等待"}
                             </strong>
-                            <span className="evidence-concept">
-                              {concepts[Number(reference.slice(1)) - 1]}
-                            </span>
-                            {item && (
-                              <Button
-                                type="link"
-                                onClick={() => setSelectedEvidence(reference)}
-                              >
-                                查看依据
-                              </Button>
-                            )}
-                            <Button
-                              type="link"
-                              aria-label={`查看${label}的通用知识`}
-                              onClick={() => {
-                                setSelectedKnowledgeCatalog(null);
-                                setSelectedKnowledge(reference);
-                              }}
-                            >
-                              查看知识
-                            </Button>
+                            <div className="evidence-detail-row evidence-learning-row">
+                              <div className="evidence-concept">
+                                <div>{concepts[Number(reference.slice(1)) - 1]}</div>
+                                {item?.score === null && <div>模型未提供本项分数。</div>}
+                                {item?.score === 0 && <div>本次模型输出为数值零。</div>}
+                                {learning && item && (
+                                  <div>{sourceLabelComparison(learning, reference)}。</div>
+                                )}
+                              </div>
+                              <div className="evidence-actions">
+                                {item && (
+                                  <Button
+                                    type="link"
+                                    onClick={() => setSelectedEvidence(reference)}
+                                  >
+                                    查看依据
+                                  </Button>
+                                )}
+                                {learning && item && (
+                                  <Button type="link" aria-label={`对照${label}的原标注`}
+                                    onClick={() => setSampleComparison(reference)}>
+                                    对照原标注
+                                  </Button>
+                                )}
+                                {reviewOriginals && item && (
+                                  <Button type="link" aria-label={`追问${label}`}
+                                    onClick={() => {
+                                      setQuestionTarget(reference);
+                                      setTab("followups");
+                                      requestAnimationFrame(() => document.getElementById("followup-question")?.focus());
+                                    }}>
+                                    追问本项
+                                  </Button>
+                                )}
+                                <Button
+                                  type="link"
+                                  aria-label={`查看${label}的通用知识`}
+                                  onClick={() => {
+                                    setSelectedKnowledgeCatalog(null);
+                                    setSelectedKnowledge(reference);
+                                  }}
+                                >
+                                  查看知识
+                                </Button>
+                              </div>
+                            </div>
                           </div>
                         );
                       },
@@ -698,13 +738,11 @@ function RunResultForId({
                 >
                   <SurfaceCard
                     title="逐项解释"
-                    description="引用须对应本次证据；外部请求需单独授权。"
+                    description="查看本项机器原稿及对应证据。"
                   >
-                    <Alert
-                      type="warning"
-                      showIcon
-                      title="机器文字仅基于结构化分数生成，未经人工核实；可能将分数写成已观察的影像迹象，或提及没有依据的部位。工程核对通过不代表正文已验证。"
-                    />
+                    <Disclosure label="机器原稿的使用范围">
+                      <p>机器文字基于结构化分数，未经人工核实。请结合证据核对原稿中没有依据的部位表述。工程核对通过不代表正文已验证。</p>
+                    </Disclosure>
                     {explanation ? (
                       <>
                         <p>
@@ -717,6 +755,7 @@ function RunResultForId({
                             explanationResult?.prompt_version || "未记录",
                           )}
                         </p>
+                        {sharedOriginal && <p><strong>五项原稿的共同说明</strong> {sharedOriginal}</p>}
                         {explanation.map((x, index) => (
                           <div
                             className={
@@ -733,7 +772,7 @@ function RunResultForId({
                               <strong>
                                 {x.label}（{x.reference}）
                               </strong>
-                              ：{x.text}{" "}
+                              ：{sharedOriginal ? x.score?.toFixed(4) : x.text}{" "}
                               {canLocate(x) ? (
                                 <Button
                                   aria-label={`定位${x.label}的证据（${x.reference}）`}
@@ -763,14 +802,6 @@ function RunResultForId({
                         解释尚不可用，已完成的证据会保留。
                       </Typography.Text>
                     )}
-                    <Disclosure label="静态概念（通用信息）">
-                      {concepts.map((concept, i) => (
-                        <p key={concept}>
-                          <strong>{Object.values(canonicalLabels)[i]}</strong>：
-                          {concept}
-                        </p>
-                      ))}
-                    </Disclosure>
                   </SurfaceCard>
                   {run.evidence && (
                     <TrialExplanations
@@ -881,10 +912,29 @@ function RunResultForId({
                     onEvidence={setSelectedEvidence}
                     onIdentityFailure={onIdentityFailure}
                     conversationOpen={tab === "followups"}
+                    questionTarget={questionTarget}
                     onSent={() => setTab("followups")}
                   />
                 </div>
               </div>
+            )}
+            {learning && (
+              <Drawer
+                title="对照样例原标注"
+                className="research-detail-drawer"
+                open={sampleComparison !== null}
+                onClose={() => setSampleComparison(null)}
+                size="min(480px, 100vw)"
+              >
+                {comparedEvidence && (
+                  <p>
+                    <strong>本次模型输出</strong> {comparedEvidence.label}（{comparedEvidence.reference}） ·{" "}
+                    {comparedEvidence.score === null ? "分数缺失" : comparedEvidence.score.toFixed(4)}
+                    {" · "}{sourceLabelComparison(learning, comparedEvidence.reference)}。
+                  </p>
+                )}
+                <SampleLearningDetails sample={learning} />
+              </Drawer>
             )}
             <KnowledgeDrawer
               runId={run.id}

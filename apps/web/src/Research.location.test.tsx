@@ -216,3 +216,54 @@ it("locates a check issue in the matching explanation and exposes its evidence",
     Element.prototype.scrollIntoView = original;
   }
 });
+
+it("keeps zero, missing output and an unlisted source label distinct when knowledge fails", async () => {
+  const cases = [
+    { reference: "E1", label: "肺不张", score: 0 },
+    { reference: "E2", label: "心影增大", score: null },
+  ];
+  const run = {
+    ...result("a", cases.map(item => ({ ...item, text: "解释夹具" })), cases),
+    sample_learning: {
+      source_entry: "fixture.png",
+      source_view: "PA",
+      source_labels: [{ name: "Pleural_Thickening", meaning: "胸膜增厚", reference: null }],
+      training_model: "synthetic",
+      training_split: "absent",
+      question: "如何读分数？",
+    },
+  };
+  vi.stubGlobal("fetch", vi.fn((path: string) => Promise.resolve(
+    path.includes("/knowledge/")
+      ? new Response(JSON.stringify({ detail: {} }), { status: 503 })
+      : new Response(JSON.stringify(run)),
+  )));
+  render(view());
+  const zero = within(await screen.findByLabelText("肺不张的证据 E1"));
+  const missing = within(screen.getByLabelText("心影增大的证据 E2"));
+  expect(zero.getByText("0.0000")).toBeTruthy();
+  expect(zero.getByText("本次模型输出为数值零。")).toBeTruthy();
+  expect(missing.getByText("缺失")).toBeTruthy();
+  expect(missing.getByText("模型未提供本项分数。")).toBeTruthy();
+  expect(zero.getByText("原资料未标本项，可能存在漏标。")).toBeTruthy();
+
+  await userEvent.click(zero.getByRole("button", { name: "查看肺不张的通用知识" }));
+  expect(await screen.findByText("知识读取失败。")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "重试读取" })).toBeTruthy();
+  expect(zero.getByText("0.0000")).toBeTruthy();
+});
+
+it("shows shared local wording once while preserving each original evidence link", async () => {
+  const cases = ["肺不张", "心影增大", "积液", "气胸", "肿块"].map((label, i) => ({
+    reference: `E${i + 1}`, label, score: (i + 1) / 10,
+  }));
+  const text = "五项共享的本地确定性原稿";
+  const run = result("a", cases.map(item => ({ ...item, text })), cases);
+  run.stages[0].result!.source = "local_rules";
+  vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response(JSON.stringify(run)))));
+  render(view());
+  const panel = within(await screen.findByRole("tabpanel", { name: "解释" }));
+  expect(panel.getAllByText(text)).toHaveLength(1);
+  expect(panel.getAllByRole("button", { name: /^定位.+的证据/ })).toHaveLength(5);
+  expect(panel.getByText(/0\.4000/)).toBeTruthy();
+});

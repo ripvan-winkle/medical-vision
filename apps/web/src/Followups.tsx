@@ -39,6 +39,7 @@ export function Followups({
   onEvidence,
   onIdentityFailure,
   conversationOpen = true,
+  questionTarget,
   onSent,
 }: {
   runId: string;
@@ -46,6 +47,7 @@ export function Followups({
   onEvidence: (r: string) => void;
   onIdentityFailure: (r: "401" | "503") => void;
   conversationOpen?: boolean;
+  questionTarget?: string | null;
   onSent?: () => void;
 }) {
   const memory = useDraftMemory(),
@@ -421,7 +423,7 @@ export function Followups({
           <p>建议问题（选择后可修改）：</p>
           <div className="followups-suggestions">
             {[
-              "E1 的来源是什么？",
+              questionTarget ? `${questionTarget} 的分数和来源是什么？` : "E1 的来源是什么？",
               "肺不张是什么意思？",
               "E1 的分数及肺不张的概念是什么？",
               "这个分数意味着什么？",
@@ -435,6 +437,7 @@ export function Followups({
           <label htmlFor="followup-question">输入问题</label>
           <textarea
             id="followup-question"
+            placeholder={questionTarget ? `提问：${questionTarget} 的分数、依据或措辞…` : "提问：这次运行的输出、依据或措辞…"}
             value={question}
             maxLength={500}
             onChange={(e) => setQuestion(e.target.value)}

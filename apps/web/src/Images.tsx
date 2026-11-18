@@ -19,6 +19,7 @@ import { request } from "./identity";
 import { RunGroups } from "./RunGroups";
 import { RunEntry, startResearchRun } from "./Research";
 import { canonicalLabels } from "./Review";
+import { SampleLearningDetails, type SampleLearning } from "./SampleLearning";
 import {
   Alert,
   Button,
@@ -42,8 +43,10 @@ type Sample = {
   sha256?: string | null;
   input_sha256?: string | null;
   processing?: string | null;
+  sample_learning?: SampleLearning;
 };
 type Details = {
+  sample_learning?: SampleLearning;
   source_label: string;
   source_kind: string;
   view_evidence: string;
@@ -322,6 +325,9 @@ export function Workspace({ onIdentityFailure }: Props) {
         {sampleDialog?.kind === "source" && (
           <div className="detail-facts">
             {[["来源", sampleDialog.sample.label], ["视位证据", sampleDialog.sample.view_evidence], ["处理", sampleDialog.sample.processing], ["原始摘要", sampleDialog.sample.input_sha256], ["样例摘要", sampleDialog.sample.sha256]].map(([label, value]) => <div className="detail-fact" key={label}><span>{label}</span><span>{value || "未记录"}</span></div>)}
+            {sampleDialog.sample.sample_learning && (
+              <SampleLearningDetails sample={sampleDialog.sample.sample_learning} />
+            )}
           </div>
         )}
         {sampleDialog?.kind === "zoom" && (
@@ -575,6 +581,15 @@ function ConfirmForId({
               <div className="detail-fact"><span>来源类型</span><span>{details.source_kind === "sample" ? "研究样例" : "本人上传"}</span></div>
               <div className="detail-fact"><span>输入要求</span><span>单张 PNG / JPEG 正位胸片；视位需人工确认。</span></div>
               <div className="detail-fact"><span>记录与运行</span><span>开始分析时创建记录，并记录创建与更新时间。</span></div>
+              {details.sample_learning && (
+                <>
+                  <h3 className="detail-section-title">本例学习问题</h3>
+                  <p>{details.sample_learning.question}</p>
+                  <Disclosure label="查看样例来源与原标注">
+                    <SampleLearningDetails sample={details.sample_learning} />
+                  </Disclosure>
+                </>
+              )}
               <h3 className="detail-section-title">本次分析范围</h3>
               <div className="scope-tags">
                 {Object.values(canonicalLabels).map(label => <StatusTag key={label} status="info">{label}</StatusTag>)}

@@ -21,6 +21,7 @@ from .cv_contract import configuration_summary
 from .identity import current, require_origin
 from .images import MAX_BYTES, ImageInputError, normalize_image
 from .record_listing import PARAMETERS, query_records, validate_fields
+from .sample_learning import for_registered_sample, for_sample_input
 from .sample_provenance import processing_for_sample
 
 router = APIRouter(prefix="/api")
@@ -152,6 +153,11 @@ def samples(request: Request) -> list[dict]:
                 )
             except (OSError, KeyError, TypeError):
                 pass
+        learning = (
+            for_registered_sample(item["id"], item.get("input_sha256"), item["sha256"])
+            if available
+            else None
+        )
         result.append(
             {
                 "id": item["id"],
@@ -161,6 +167,7 @@ def samples(request: Request) -> list[dict]:
                 "sha256": item.get("sha256") if available else None,
                 "input_sha256": item.get("input_sha256") if available else None,
                 "processing": processing_for_sample(item) if available else None,
+                **({"sample_learning": learning} if learning else {}),
             }
         )
     return result
@@ -330,6 +337,9 @@ def input_details(input_id: uuid.UUID, request: Request) -> dict:
             "saved_sha256",
         )
     }
+    learning = for_sample_input(row["source_kind"], row["input_sha256"])
+    if learning:
+        result["sample_learning"] = learning
     service = getattr(request.app.state, "explanation_service", None)
     result["research_settings"] = {
         **configuration_summary(),

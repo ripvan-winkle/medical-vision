@@ -86,7 +86,7 @@ it("edits five local opinions, preserves reasons and original evidence, and loca
   vi.stubGlobal("fetch", fetchMock);
   renderRun();
   fireEvent.click(await screen.findByRole("tab", { name: "人工复核" }));
-  expect(screen.getByText(/0.8 不等于 80% 患病概率/)).toBeTruthy();
+  expect(within(screen.getByRole("tabpanel", { name: "人工复核" })).getByText(/0.8 不等于 80% 患病概率/)).toBeTruthy();
   expect(screen.getByText(/刷新、离开页面或切换账号会丢失/)).toBeTruthy();
   expect(screen.getByText(/原机器稿的检查结果不适用于人工稿/)).toBeTruthy();
   const first = screen.getByRole("group", { name: "肺不张的复核意见" });
