@@ -11,6 +11,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from .identity import current, require_origin
 from .knowledge_retrieval import retrieve_by_label
 from .research import get_owned
+from .review_drafts import digest
 from .run_contract import LABELS
 from .v10_local_explanation import make_stub, validate_stub
 
@@ -43,7 +44,7 @@ def local_knowledge(
     if found["catalog_sha256"] != catalog_sha256:
         raise HTTPException(409, {"code": "version_changed"})
     entry = found["entries"][0]
-    return {
+    visible = {
         "reference": reference,
         "label": entry["label"],
         "concept": entry["concept"]["text"],
@@ -51,6 +52,7 @@ def local_knowledge(
         "excerpt": entry["excerpt"]["text"],
         **entry["source"],
     }
+    return {**visible, "display_sha256": digest(visible)}
 
 
 @router.get("/research-runs/{run_id}/v10-local-explanation")

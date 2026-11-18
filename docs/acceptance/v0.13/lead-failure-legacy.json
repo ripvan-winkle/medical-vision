@@ -1,0 +1,33 @@
+{
+  "cases": [
+    {
+      "q": "心影增大的概念是什么？〔Lead waiting〕",
+      "status": "succeeded",
+      "refs": [
+        "K2"
+      ]
+    },
+    {
+      "q": "气胸的概念是什么？〔Lead failed〕",
+      "status": "failed",
+      "refs": []
+    },
+    {
+      "q": "肿块是什么意思？〔Lead no match〕",
+      "status": "succeeded",
+      "refs": []
+    },
+    {
+      "q": "肺不张的知识定义是什么？〔Lead read fail〕",
+      "status": "succeeded",
+      "refs": []
+    }
+  ],
+  "waitingCannotAdd": true,
+  "failedNoMatchReadFailedCannotAdd": true,
+  "serverFailedRejected": 404,
+  "serverNoMatchRejected": 422,
+  "legacyV11Readable": true,
+  "formalBaseSelectable": true,
+  "oldAttemptBoundary": "Original script completed these checks, then timed out on 人工 v1; actual label is 已保存版本 v1. Late-read subtest invalidated by subsequent HMR and rerun separately."
+}

@@ -10,8 +10,8 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 
 from .config import Settings
-from .followups import router as followups_router
 from .db import build_engine
+from .followups import router as followups_router
 from .identity import router as identity_router
 from .image_routes import cleanup_expired
 from .image_routes import router as image_router
@@ -34,6 +34,7 @@ from .revision_checks import router as revision_checks_router
 from .revision_history import router as revision_history_router
 from .revisions import router as revisions_router
 from .routes import router
+from .summary_sources import router as summary_sources_router
 from .v10_local_routes import router as v10_local_router
 from .v10_trial_read import router as v10_trial_read_router
 
@@ -193,6 +194,7 @@ def create_app(
 
     app.include_router(router)
     app.include_router(identity_router)
+    app.include_router(summary_sources_router)
     app.include_router(followups_router)
     app.include_router(knowledge_router)
     app.include_router(v10_local_router)

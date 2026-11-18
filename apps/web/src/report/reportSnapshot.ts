@@ -1,3 +1,5 @@
+import type { SummaryItem } from "../DraftMemory";
+
 /** Offline report data adapter. Binding and authorization must be supplied by the caller. */
 const REFERENCES = ["E1", "E2", "E3", "E4", "E5"] as const;
 type Reference = (typeof REFERENCES)[number];
@@ -24,6 +26,7 @@ type Source = {
 type Content = {
   items?: Record<string, { text?: Text; opinion?: Text; reason?: Text }> | null;
   note?: Text;
+  summary?: SummaryItem[];
 };
 export type ReportInput = {
   selection: {
@@ -135,6 +138,7 @@ export function createReportSnapshot(input: ReportInput) {
       if (item != null) assertObject(item);
     }
   }
+  if (r.content.summary !== undefined && !Array.isArray(r.content.summary)) throw new Error("invalid summary");
   if (r.source.explanation != null) assertObject(r.source.explanation);
   if (c != null) {
     assertObject(c);
@@ -260,6 +264,7 @@ export function createReportSnapshot(input: ReportInput) {
     },
     items,
     note: text(r.content.note),
+    ...(r.content.summary !== undefined ? { summary: structuredClone(r.content.summary) } : {}),
     check: c
       ? {
           id: c.id,

@@ -1,0 +1,14 @@
+{
+  "answerUndoReadd": true,
+  "knowledgeUndoReadd": true,
+  "sourceReplay": {
+    "same": true,
+    "e3null": true,
+    "refs": [
+      "E3",
+      "K3"
+    ]
+  },
+  "syncedCount": 2,
+  "refreshedCount": 2
+}

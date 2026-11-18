@@ -54,7 +54,7 @@ type Props = {
 };
 
 export type FormalSaveHandle = {
-  saveForHistory: () => void;
+  saveForHistory: () => string | null;
   cancelHistory: () => void;
 };
 
@@ -316,20 +316,13 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
         inFlight.current = false;
       }
     }
-    function save(forHistory = false) {
-      if (
-        !owner ||
-        !active ||
-        !head ||
-        !verified.current ||
-        !/^[a-f0-9]{64}$/.test(current.current.base) ||
-        head.source_digest !== current.current.base ||
-        state !== "ready" ||
-        readSaveMarker(runId) ||
-        inFlight.current ||
-        current.current.formalBase !== (head.latest?.id ?? null)
-      )
-        return;
+    function save(forHistory = false): string | null {
+      if (!owner || !active || !head || state !== "ready" || readSaveMarker(runId) || inFlight.current)
+        return "正式保存尚未就绪，请先处理正在进行或结果未知的操作。";
+      if (!verified.current || !/^[a-f0-9]{64}$/.test(current.current.base) || head.source_digest !== current.current.base)
+        return "机器原稿或证据已变化，请返回复核区重新核对。";
+      if (current.current.formalBase !== (head.latest?.id ?? null))
+        return "请先核对最新正式版本，取消此对话框后选择基于最新正式版本继续。";
       let frozen: FrozenSave;
       try {
         const items = structuredClone(current.current.content.items);
@@ -343,7 +336,7 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
           ) {
             setMessage("请填写正文及存疑或不同意的理由，输入已保留。");
             focusReviewField(`review-${!item.text.trim() ? "edit" : "reason"}-${original.reference}`);
-            return;
+            return "请填写正文及存疑或不同意的理由，输入已保留。";
           }
         }
         frozen = {
@@ -354,21 +347,23 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
             source_digest: head.source_digest,
             items,
             note: current.current.content.note,
+            ...(current.current.content.summary !== undefined ? { summary: structuredClone(current.current.content.summary) } : {}),
           },
           localContent: structuredClone(current.current.content),
         };
       } catch {
         setMessage("无法准备保存操作，输入已保留，未发送请求。");
-        return;
+        return "无法准备保存操作，输入已保留，未发送请求。";
       }
       if (!writeSaveMarker(runId, { owner, key: frozen.key })) {
         setMessage("无法记录保存操作，未发送请求。");
-        return;
+        return "无法记录保存操作，未发送请求。";
       }
       saves.set(runId, { owner, frozen });
       historyIntent.current = forHistory ? frozen.key : null;
       setMessage("");
       void send(frozen);
+      return null;
     }
     useImperativeHandle(ref, () => ({
       saveForHistory: () => save(true),

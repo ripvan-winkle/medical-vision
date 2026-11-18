@@ -771,3 +771,29 @@ it.each(["取消", "保存后继续", "放弃草稿并继续"])(
     }
   },
 );
+
+it("explains why save-and-leave cannot silently skip a stale formal base", async () => {
+  const draft = blank();
+  draft.note = "已同步的旧基准草稿";
+  const headContent: DraftContent = {items:Object.fromEntries(originals.map(o=>[o.reference,{text:o.text,opinion:"未复核",reason:""}])),note:"最新正式版本"};
+  const mock=vi.fn((path:string,options?:RequestInit) => {
+    if (path.endsWith("/revisions") && options?.method === "POST") return reply({outcome:"unchanged",revision:{id:"v2",number:2,saved_at:"now"}});
+    if (path.endsWith("/revision-head")) return reply({latest:{id:"v2",number:2,saved_at:"now"},source_digest:base,content:headContent});
+    if (path.endsWith("/draft")) return reply({base,draft:{base_token:base,base_revision_id:"v1",revision:1,content:draft}});
+    return reply({stages:[{name:"explanation",result:{items:originals}}]});
+  });
+  vi.stubGlobal("fetch",mock);
+  mountEditor();
+  await screen.findByText("草稿已同步。");
+  await screen.findByText(/当前草稿基于较早版本/);
+  fireEvent.click(screen.getByRole("link",{name:"离开工作区"}));
+  fireEvent.click(screen.getByRole("button",{name:"保存后继续"}));
+  expect(await screen.findByText(/请先核对最新正式版本/)).toBeTruthy();
+  expect(screen.getByRole("dialog",{name:"离开前处理草稿"})).toBeTruthy();
+  expect(mock.mock.calls.filter(([,options])=>options?.method==="POST")).toHaveLength(0);
+  fireEvent.click(screen.getByRole("button",{name:/取\s*消/}));
+  fireEvent.click(screen.getByRole("button",{name:"基于最新正式版本继续（保留当前输入）"}));
+  fireEvent.click(screen.getByRole("link",{name:"离开工作区"}));
+  fireEvent.click(screen.getByRole("button",{name:"保存后继续"}));
+  expect(await screen.findByText("记录页已打开")).toBeTruthy();
+});

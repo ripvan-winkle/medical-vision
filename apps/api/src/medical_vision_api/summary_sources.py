@@ -1,0 +1,191 @@
+"""Resolve authorized successful sources into durable immutable summary snapshots."""
+
+import uuid
+
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, ConfigDict
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+
+from .followups import context
+from .identity import current, require_origin
+from .knowledge import KnowledgeError, load_entry
+from .knowledge_retrieval import SOURCES, retrieve_by_label
+from .review_drafts import canonical, digest
+from .run_contract import LABELS
+
+router = APIRouter(prefix="/api")
+
+
+class SourceRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: str
+    base: str
+    turn_id: uuid.UUID | None = None
+    reference: str | None = None
+    catalog_sha256: str | None = None
+    display_sha256: str | None = None
+    knowledge_mode: str | None = None
+
+
+def validate_summary(conn, owner, run_id, values):
+    if not isinstance(values, list) or len(values) > 100:
+        raise HTTPException(422, "摘要清单无效")
+    seen = set()
+    for value in values:
+        if not isinstance(value, dict):
+            raise HTTPException(422, "摘要来源无效")
+        try:
+            source_id = uuid.UUID(value.get("id", ""))
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise HTTPException(422, "摘要来源无效") from exc
+        if source_id in seen:
+            raise HTTPException(422, "摘要来源重复")
+        seen.add(source_id)
+        row = conn.execute(
+            text(
+                "SELECT snapshot FROM vision_summary_sources WHERE id=:id AND owner_id=:owner AND run_id=:run"
+            ),
+            {"id": source_id, "owner": owner, "run": run_id},
+        ).scalar_one_or_none()
+        if row is None or canonical(row) != canonical(value):
+            raise HTTPException(422, "摘要来源不可用或已改变")
+    return values
+
+
+@router.post("/research-runs/{run_id}/summary-sources")
+def resolve_source(run_id: uuid.UUID, body: SourceRequest, request: Request):
+    require_origin(request)
+    user = current(request)
+    if body.kind not in {"answer", "knowledge"}:
+        raise HTTPException(422, "摘要来源类型无效")
+    try:
+        with request.app.state.engine.begin() as conn:
+            scope = context(conn, run_id, user["id"], body.base)
+            if body.kind == "answer":
+                if not body.turn_id or body.reference or body.catalog_sha256 or body.display_sha256 or body.knowledge_mode:
+                    raise HTTPException(422, "摘要来源无效")
+                row = (
+                    conn.execute(
+                        text(
+                            "SELECT id,answer FROM vision_followup_turns WHERE id=:turn AND owner_id=:owner AND run_id=:run AND body_key=:key AND status='succeeded' AND NOT deleted AND superseded_by IS NULL"
+                        ),
+                        {
+                            "turn": body.turn_id,
+                            "owner": user["id"],
+                            "run": run_id,
+                            "key": scope["key"],
+                        },
+                    )
+                    .mappings()
+                    .first()
+                )
+                if (
+                    not row
+                    or not isinstance(row["answer"], dict)
+                    or not row["answer"].get("text")
+                ):
+                    raise HTTPException(404, "成功回答不存在或无权访问")
+                answer = row["answer"]
+                if not isinstance(answer.get("text"), str) or not answer["text"].strip() or "超出" in answer["text"]:
+                    raise HTTPException(422, "无可靠内容的回答不能加入摘要")
+                refs = answer.get("references", [])
+                ks = answer.get("knowledge_refs", [])
+                if not isinstance(refs, list) or not refs or any(not isinstance(r, str) or r not in {f"{prefix}{i}" for prefix in ("E", "K") for i in range(1, 6)} for r in refs) or not isinstance(ks, list):
+                    raise HTTPException(422, "无可靠引用的回答不能加入摘要")
+                evidence = [x for x in scope["evidence"] if x["reference"] in refs]
+                if any(
+                    r.startswith("E") and r not in {e["reference"] for e in evidence}
+                    for r in refs
+                ) or any(
+                    r.startswith("K") and r not in {k.get("reference") for k in ks}
+                    for r in refs
+                ):
+                    raise HTTPException(422, "回答引用不可用")
+                snapshot = {
+                    "kind": "answer",
+                    "run_id": str(run_id),
+                    "body_key": scope["key"],
+                    "body_label": scope["label"],
+                    "turn_id": str(body.turn_id),
+                    "text": answer["text"],
+                    "references": refs,
+                    "evidence": evidence,
+                    "knowledge_refs": ks,
+                }
+            else:
+                if body.turn_id:
+                    if body.reference not in {f"K{i}" for i in range(1, 6)} or body.catalog_sha256 or body.display_sha256 or body.knowledge_mode:
+                        raise HTTPException(422, "知识来源无效")
+                    answer = conn.execute(text("SELECT answer FROM vision_followup_turns WHERE id=:turn AND owner_id=:owner AND run_id=:run AND body_key=:key AND status='succeeded' AND NOT deleted AND superseded_by IS NULL"), {"turn":body.turn_id,"owner":user["id"],"run":run_id,"key":scope["key"]}).scalar_one_or_none()
+                    ks = [x for x in answer.get("knowledge_refs", []) if isinstance(x, dict) and x.get("reference") == body.reference] if isinstance(answer, dict) and body.reference in answer.get("references", []) else []
+                    if len(ks) != 1:
+                        raise HTTPException(404, "知识快照不可用或无权访问")
+                    entry = ks[0].get("entry", {})
+                    if not entry.get("concept", {}).get("text") or not entry.get("excerpt", {}).get("text") or not entry.get("source", {}).get("url") or not entry.get("license", {}).get("url"):
+                        raise HTTPException(404, "知识快照不完整")
+                    result = {"text":"通用知识：" + entry.get("concept", {}).get("text", "") + entry.get("limitation", ""), "references":[body.reference]}
+                else:
+                    if body.reference not in {f"E{i}" for i in range(1, 6)} or not body.display_sha256 or body.catalog_sha256 or body.knowledge_mode not in {"catalog", "local"}:
+                        raise HTTPException(422, "知识来源无效")
+                    ref = body.reference
+                    try:
+                        if body.knowledge_mode == "catalog":
+                            visible = {"reference": ref, **load_entry(ref)}
+                            if visible["url"] != SOURCES[ref][1] or visible["label"] != LABELS[int(ref[1:]) - 1]:
+                                raise ValueError("unrecognized source")
+                            source = {key: visible[key] for key in ("title", "organization", "version", "location", "url")}
+                            entry = {"label": visible["label"], "concept": {"text": visible["concept"]}, "limitation": visible["limitation"], "excerpt": {"text": visible["excerpt"]}, "source": source, "license": {"name": SOURCES[ref][2], "url": SOURCES[ref][3]}}
+                            version = "vision-direct-catalog"
+                        else:
+                            found = retrieve_by_label(LABELS[int(ref[1:]) - 1])
+                            if found["status"] != "matched" or len(found["entries"]) != 1:
+                                raise ValueError("knowledge unavailable")
+                            entry = found["entries"][0]
+                            visible = {"reference": ref, "label": entry["label"], "concept": entry["concept"]["text"], "limitation": entry["limitation"], "excerpt": entry["excerpt"]["text"], **entry["source"]}
+                            version = found["corpus_version"]
+                        if digest(visible) != body.display_sha256:
+                            raise HTTPException(409, "知识版本已变化，请重新确认")
+                    except (KnowledgeError, ValueError, KeyError, TypeError) as exc:
+                        raise HTTPException(404, "知识内容不可用") from exc
+                    kref = SOURCES[ref][0]
+                    ks = [{"reference":kref, "corpus_version":version, "catalog_sha256":body.display_sha256, "entry":entry}]
+                    result = {"text":"通用知识：" + visible["concept"] + visible["limitation"], "references":[kref]}
+                if len(ks) != 1:
+                    raise HTTPException(404, "知识内容不可用")
+                snapshot = {
+                    "kind": "knowledge",
+                    "run_id": str(run_id),
+                    "body_key": scope["key"],
+                    "body_label": scope["label"],
+                    **({"turn_id":str(body.turn_id)} if body.turn_id else {}),
+                    "text": result["text"],
+                    "references": result["references"],
+                    "evidence": [],
+                    "knowledge_refs": ks,
+                }
+            fingerprint = digest(snapshot)
+            source_id = uuid.uuid4()
+            full = {"id": str(source_id), **snapshot}
+            inserted = conn.execute(
+                text(
+                    "INSERT INTO vision_summary_sources(id,owner_id,run_id,fingerprint,snapshot) VALUES(:id,:owner,:run,:fingerprint,CAST(:snapshot AS jsonb)) ON CONFLICT(owner_id,run_id,fingerprint) DO NOTHING RETURNING snapshot"
+                ),
+                {
+                    "id": source_id,
+                    "owner": user["id"],
+                    "run": run_id,
+                    "fingerprint": fingerprint,
+                    "snapshot": canonical(full),
+                },
+            ).scalar_one_or_none()
+            if inserted is None:
+                inserted = conn.execute(
+                    text(
+                        "SELECT snapshot FROM vision_summary_sources WHERE owner_id=:owner AND run_id=:run AND fingerprint=:fingerprint"
+                    ),
+                    {"owner": user["id"], "run": run_id, "fingerprint": fingerprint},
+                ).scalar_one()
+            return {"source": inserted}
+    except SQLAlchemyError as exc:
+        raise HTTPException(503, "摘要来源暂不可用") from exc

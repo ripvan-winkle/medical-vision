@@ -1,0 +1,6 @@
+{
+  "oldBasisReasonVisible": true,
+  "reason": "当前草稿可能包含未保存或已同步内容。保存后继续，或明确放弃当前草稿；其他标签的新草稿不会被覆盖。请先核对最新正式版本，取消此对话框后选择基于最新正式版本继续。保存后继续放弃草稿并继续取 消",
+  "explicitAdoption": true,
+  "guardContinueNavigated": true
+}

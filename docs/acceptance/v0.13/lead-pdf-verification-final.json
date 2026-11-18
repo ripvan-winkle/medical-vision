@@ -1,0 +1,34 @@
+[
+  {
+    "version": 1,
+    "pages": 4,
+    "page_text_lengths": [
+      915,
+      1938,
+      2073,
+      1391
+    ],
+    "fields": 89,
+    "failed": [],
+    "pdf_sha256": "5358fc3633766292d28e09db8fe84203696c1df131b5701ea976d937e25bd121",
+    "json_sha256": "658ff1738c6bb85acc3b6ffd62953c4e8c2c871fb911e1a235f7f849be6046ce",
+    "method": "Ego CDP, NFKC/whitespace and visually verified 页/长/见 font radical mappings; completed displayed 已完成",
+    "e3_null": true
+  },
+  {
+    "version": 2,
+    "pages": 4,
+    "page_text_lengths": [
+      915,
+      1650,
+      1994,
+      1171
+    ],
+    "fields": 92,
+    "failed": [],
+    "pdf_sha256": "b9302d785453d1dd4b92e48d9f8c15f45fc2becfaeb69d3f1a441fee78f226a2",
+    "json_sha256": "2e46156450585e22030f5d12f9d2bd4efc5b0dd88399e92f61c51e3ba09c2b83",
+    "method": "Ego CDP, NFKC/whitespace and visually verified 页/长/见 font radical mappings; completed displayed 已完成",
+    "e3_null": true
+  }
+]

@@ -1,0 +1,20 @@
+{
+  "pages": 8,
+  "page_text_lengths": [
+    915,
+    1567,
+    2284,
+    2384,
+    2340,
+    2263,
+    2448,
+    766
+  ],
+  "fields": 240,
+  "failed": [],
+  "text_normalization": "NFKC + whitespace + visually verified PDF font radicals U+2EDA to 页, U+2ED3 to 长; Check completed displayed 已完成",
+  "pdf_sha256": "a5198abaa4fc6ab1fcf5eae5a86e16ca1db5f6e553a34e910c4e0615c7478e7a",
+  "json_sha256": "2062974ec8ad92b74eee4d91c04ae03bd314b813d68f1b445f1f836015177ac5",
+  "visual_review": "all eight pages inspected; no blank tail, clipped text or overlap; some summary headers continue on following page",
+  "scope": "Dev CDP artifact only, not native save/cancel; not all raw JSON metadata is printed"
+}

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Drawer } from "antd";
 import { useDraftMemory } from "./DraftMemory";
+import { SummaryButton } from "./SummaryButton";
 import { request } from "./identity";
 import { Alert, Button, SurfaceCard } from "./ui-contract/components";
 import "./followups.css";
@@ -11,7 +12,7 @@ type Turn = {
   status: "pending" | "failed" | "succeeded";
   answer: { text: string; references: string[] } | null;
 };
-type Response = { run_id: string; base: string; label: string; items: Turn[] };
+type Response = { run_id: string; base: string; label: string; body_key: string; items: Turn[] };
 type Marker = { key: string; question: string };
 function readMarker(k: string): Marker | null {
   try {
@@ -395,6 +396,7 @@ export function Followups({
                 {turn.status === "succeeded" && turn.answer && (
                   <>
                     <p>{turn.answer.text}</p>
+                    {turn.answer.references.length > 0 && !turn.answer.text.includes("超出") && <SummaryButton runId={runId} base={base} bodyKey={current?.value?.body_key} kind="answer" turnId={turn.id} onIdentityFailure={onIdentityFailure} />}
                     {turn.answer.references
                       .filter((x) => /^E[1-5]$/.test(x))
                       .map((x) => (
@@ -491,6 +493,7 @@ export function Followups({
                 {source.snapshot.entry.source.location}
               </p>
               <p>资料摘要：{source.snapshot.catalog_sha256}</p>
+              <SummaryButton runId={runId} base={base} bodyKey={current?.value?.body_key} kind="knowledge" turnId={source.turn} reference={source.reference} onIdentityFailure={onIdentityFailure} />
               <p>
                 <a
                   href={source.snapshot.entry.source.url}

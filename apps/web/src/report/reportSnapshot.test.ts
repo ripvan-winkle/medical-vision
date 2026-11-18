@@ -246,3 +246,24 @@ describe("JSON container validation", () => {
     expect("REFERENCES" in module).toBe(false);
   });
 });
+
+it("freezes each version's summary with its E/K source and preserves legacy shape", () => {
+  const legacy = createReportSnapshot(reportFixture(1, 1));
+  expect("summary" in legacy).toBe(false);
+  const input = reportFixture(1, 1);
+  input.revision.content.summary = [{
+    id: "summary-1", kind: "answer", run_id: "run-1", body_key: "machine:synthetic",
+    body_label: "机器原稿", turn_id: "turn-1", text: "长中文摘要", references: ["E3", "K3"],
+    evidence: [{reference: "E3", label: "合成", score: null}],
+    knowledge_refs: [{reference: "K3", corpus_version: "v12", catalog_sha256: "synthetic", entry: {
+      excerpt: {text: "原始长片段"}, source: {title: "出处", organization: "组织", version: "v1", location: "章节", url: "https://example.org"},
+      license: {name: "许可", url: "https://example.org/license"}
+    }}]
+  }];
+  const fixed = createReportSnapshot(input);
+  input.revision.content.summary[0].knowledge_refs[0].entry.excerpt.text = "已修改";
+  expect(fixed.summary?.[0].knowledge_refs[0].entry.excerpt.text).toBe("原始长片段");
+  expect(fixed.summary?.[0].evidence[0].score).toBeNull();
+  expect(JSON.parse(JSON.stringify(fixed)).summary).toEqual(fixed.summary);
+  expect(Object.isFrozen(fixed.summary?.[0].knowledge_refs[0].entry)).toBe(true);
+});

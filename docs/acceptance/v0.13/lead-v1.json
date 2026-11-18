@@ -1,0 +1,247 @@
+{
+  "schema": "medical-vision-report-snapshot/0.1",
+  "binding": {
+    "recordId": "80063adb-a3dc-48ec-9159-23dd15c92096",
+    "runId": "02a1650d-b04c-4ac2-b98f-4cf5b3d601e3",
+    "revisionId": "54cf0ea7-021c-482f-b2a7-b433acd1109c",
+    "contentDigest": "f5653cd1d72ae61716f0f8ffb37ac53c03a6b2b54d2da0e4530fd1d411f3065a",
+    "sourceDigest": "e819febe1e0c0e29df97f88400b7f9a240074cb48b67550caffdc0e2e309f2a9",
+    "attemptId": "8f5edaa4-9180-46cf-b999-01be29729904"
+  },
+  "revision": {
+    "number": 1,
+    "savedAt": "2026-11-18T01:01:51.229984+00:00"
+  },
+  "source": {
+    "label": "上传图片",
+    "kind": "upload",
+    "viewEvidence": "未知",
+    "modelVersion": "synthetic-v13",
+    "preprocessingVersion": "synthetic-v13",
+    "isSynthetic": true,
+    "inputSha256": "32c0c0066b3fade9affb132eb50abf4fdb268e00e93fff773938ab7f06c5baeb",
+    "savedSha256": "32c0c0066b3fade9affb132eb50abf4fdb268e00e93fff773938ab7f06c5baeb",
+    "width": 32,
+    "height": 24
+  },
+  "items": [
+    {
+      "reference": "E1",
+      "label": "肺不张",
+      "score": {
+        "state": "present",
+        "value": 0.124857
+      },
+      "originalText": "合成测试替身：仅用于验证引用与数值，不提供医学解释。",
+      "humanText": "合成测试替身：仅用于验证引用与数值，不提供医学解释。",
+      "opinion": "未复核",
+      "reason": ""
+    },
+    {
+      "reference": "E2",
+      "label": "心影增大",
+      "score": {
+        "state": "present",
+        "value": 0.3
+      },
+      "originalText": "合成测试替身：仅用于验证引用与数值，不提供医学解释。",
+      "humanText": "合成测试替身：仅用于验证引用与数值，不提供医学解释。",
+      "opinion": "未复核",
+      "reason": ""
+    },
+    {
+      "reference": "E3",
+      "label": "积液",
+      "score": {
+        "state": "missing",
+        "value": null
+      },
+      "originalText": "合成测试替身：仅用于验证引用与数值，不提供医学解释。",
+      "humanText": "合成测试替身：仅用于验证引用与数值，不提供医学解释。",
+      "opinion": "未复核",
+      "reason": ""
+    },
+    {
+      "reference": "E4",
+      "label": "气胸",
+      "score": {
+        "state": "present",
+        "value": 0.7
+      },
+      "originalText": "合成测试替身：仅用于验证引用与数值，不提供医学解释。",
+      "humanText": "合成测试替身：仅用于验证引用与数值，不提供医学解释。",
+      "opinion": "未复核",
+      "reason": ""
+    },
+    {
+      "reference": "E5",
+      "label": "肿块",
+      "score": {
+        "state": "present",
+        "value": 0.9
+      },
+      "originalText": "合成测试替身：仅用于验证引用与数值，不提供医学解释。",
+      "humanText": "合成测试替身：仅用于验证引用与数值，不提供医学解释。",
+      "opinion": "未复核",
+      "reason": ""
+    }
+  ],
+  "note": "本段仅为合成验收的长中文研究笔记，用于检查分页、固定版本、摘要来源和工程核对信息；不构成当前影像的诊断结论。\n本段仅为合成验收的长中文研究笔记，用于检查分页、固定版本、摘要来源和工程核对信息；不构成当前影像的诊断结论。\n本段仅为合成验收的长中文研究笔记，用于检查分页、固定版本、摘要来源和工程核对信息；不构成当前影像的诊断结论。\n本段仅为合成验收的长中文研究笔记，用于检查分页、固定版本、摘要来源和工程核对信息；不构成当前影像的诊断结论。\n本段仅为合成验收的长中文研究笔记，用于检查分页、固定版本、摘要来源和工程核对信息；不构成当前影像的诊断结论。\n本段仅为合成验收的长中文研究笔记，用于检查分页、固定版本、摘要来源和工程核对信息；不构成当前影像的诊断结论。\n本段仅为合成验收的长中文研究笔记，用于检查分页、固定版本、摘要来源和工程核对信息；不构成当前影像的诊断结论。\n本段仅为合成验收的长中文研究笔记，用于检查分页、固定版本、摘要来源和工程核对信息；不构成当前影像的诊断结论。\n本段仅为合成验收的长中文研究笔记，用于检查分页、固定版本、摘要来源和工程核对信息；不构成当前影像的诊断结论。\n本段仅为合成验收的长中文研究笔记，用于检查分页、固定版本、摘要来源和工程核对信息；不构成当前影像的诊断结论。\n本段仅为合成验收的长中文研究笔记，用于检查分页、固定版本、摘要来源和工程核对信息；不构成当前影像的诊断结论。\n本段仅为合成验收的长中文研究笔记，用于检查分页、固定版本、摘要来源和工程核对信息；不构成当前影像的诊断结论。\n本段仅为合成验收的长中文研究笔记，用于检查分页、固定版本、摘要来源和工程核对信息；不构成当前影像的诊断结论。\n本段仅为合成验收的长中文研究笔记，用于检查分页、固定版本、摘要来源和工程核对信息；不构成当前影像的诊断结论。\n本段仅为合成验收的长中文研究笔记，用于检查分页、固定版本、摘要来源和工程核对信息；不构成当前影像的诊断结论。\n本段仅为合成验收的长中文研究笔记，用于检查分页、固定版本、摘要来源和工程核对信息；不构成当前影像的诊断结论。\n本段仅为合成验收的长中文研究笔记，用于检查分页、固定版本、摘要来源和工程核对信息；不构成当前影像的诊断结论。\n本段仅为合成验收的长中文研究笔记，用于检查分页、固定版本、摘要来源和工程核对信息；不构成当前影像的诊断结论。\n本段仅为合成验收的长中文研究笔记，用于检查分页、固定版本、摘要来源和工程核对信息；不构成当前影像的诊断结论。\n本段仅为合成验收的长中文研究笔记，用于检查分页、固定版本、摘要来源和工程核对信息；不构成当前影像的诊断结论。\n本段仅为合成验收的长中文研究笔记，用于检查分页、固定版本、摘要来源和工程核对信息；不构成当前影像的诊断结论。\n本段仅为合成验收的长中文研究笔记，用于检查分页、固定版本、摘要来源和工程核对信息；不构成当前影像的诊断结论。\n本段仅为合成验收的长中文研究笔记，用于检查分页、固定版本、摘要来源和工程核对信息；不构成当前影像的诊断结论。\n本段仅为合成验收的长中文研究笔记，用于检查分页、固定版本、摘要来源和工程核对信息；不构成当前影像的诊断结论。\n本段仅为合成验收的长中文研究笔记，用于检查分页、固定版本、摘要来源和工程核对信息；不构成当前影像的诊断结论。\n本段仅为合成验收的长中文研究笔记，用于检查分页、固定版本、摘要来源和工程核对信息；不构成当前影像的诊断结论。\n本段仅为合成验收的长中文研究笔记，用于检查分页、固定版本、摘要来源和工程核对信息；不构成当前影像的诊断结论。\n本段仅为合成验收的长中文研究笔记，用于检查分页、固定版本、摘要来源和工程核对信息；不构成当前影像的诊断结论。\n本段仅为合成验收的长中文研究笔记，用于检查分页、固定版本、摘要来源和工程核对信息；不构成当前影像的诊断结论。\n本段仅为合成验收的长中文研究笔记，用于检查分页、固定版本、摘要来源和工程核对信息；不构成当前影像的诊断结论。\n本段仅为合成验收的长中文研究笔记，用于检查分页、固定版本、摘要来源和工程核对信息；不构成当前影像的诊断结论。\n本段仅为合成验收的长中文研究笔记，用于检查分页、固定版本、摘要来源和工程核对信息；不构成当前影像的诊断结论。\n本段仅为合成验收的长中文研究笔记，用于检查分页、固定版本、摘要来源和工程核对信息；不构成当前影像的诊断结论。\n本段仅为合成验收的长中文研究笔记，用于检查分页、固定版本、摘要来源和工程核对信息；不构成当前影像的诊断结论。\n本段仅为合成验收的长中文研究笔记，用于检查分页、固定版本、摘要来源和工程核对信息；不构成当前影像的诊断结论。\n本段仅为合成验收的长中文研究笔记，用于检查分页、固定版本、摘要来源和工程核对信息；不构成当前影像的诊断结论。\n本段仅为合成验收的长中文研究笔记，用于检查分页、固定版本、摘要来源和工程核对信息；不构成当前影像的诊断结论。\n本段仅为合成验收的长中文研究笔记，用于检查分页、固定版本、摘要来源和工程核对信息；不构成当前影像的诊断结论。\n本段仅为合成验收的长中文研究笔记，用于检查分页、固定版本、摘要来源和工程核对信息；不构成当前影像的诊断结论。\n本段仅为合成验收的长中文研究笔记，用于检查分页、固定版本、摘要来源和工程核对信息；不构成当前影像的诊断结论。\n本段仅为合成验收的长中文研究笔记，用于检查分页、固定版本、摘要来源和工程核对信息；不构成当前影像的诊断结论。\n本段仅为合成验收的长中文研究笔记，用于检查分页、固定版本、摘要来源和工程核对信息；不构成当前影像的诊断结论。\n本段仅为合成验收的长中文研究笔记，用于检查分页、固定版本、摘要来源和工程核对信息；不构成当前影像的诊断结论。\n本段仅为合成验收的长中文研究笔记，用于检查分页、固定版本、摘要来源和工程核对信息；不构成当前影像的诊断结论。\n本段仅为合成验收的长中文研究笔记，用于检查分页、固定版本、摘要来源和工程核对信息；不构成当前影像的诊断结论。\n本段仅为合成验收的长中文研究笔记，用于检查分页、固定版本、摘要来源和工程核对信息；不构成当前影像的诊断结论。\n本段仅为合成验收的长中文研究笔记，用于检查分页、固定版本、摘要来源和工程核对信息；不构成当前影像的诊断结论。\n本段仅为合成验收的长中文研究笔记，用于检查分页、固定版本、摘要来源和工程核对信息；不构成当前影像的诊断结论。\n〔Lead 正式版本一〕",
+  "summary": [
+    {
+      "id": "1b33bbbd-be86-45ea-9a1b-023b0365abcf",
+      "kind": "answer",
+      "text": "积液（E3）：该项来自当前运行的研究模型证据快照（模型：synthetic-v13）。该项分数缺失，不能按零分处理。该分数未经校准，不代表患病概率、诊断或判断把握；低分不能排除疾病。 通用知识：胸腔积液是胸膜腔内液体积聚。模型宽标签和通用定义不能确定当前图有积液，也不能确定侧别或原因。",
+      "run_id": "02a1650d-b04c-4ac2-b98f-4cf5b3d601e3",
+      "turn_id": "6c285319-dd9d-4b51-b0f4-bb88aa76d0d3",
+      "body_key": "machine:e819febe1e0c0e29df97f88400b7f9a240074cb48b67550caffdc0e2e309f2a9",
+      "evidence": [
+        {
+          "label": "积液",
+          "score": null,
+          "reference": "E3"
+        }
+      ],
+      "body_label": "机器原稿",
+      "references": [
+        "E3",
+        "K3"
+      ],
+      "knowledge_refs": [
+        {
+          "entry": {
+            "label": "积液",
+            "source": {
+              "url": "https://www.nhlbi.nih.gov/health/pleural-disorders/types",
+              "title": "Pleural Disorders: Pleurisy, Pleural Effusion, and Pneumothorax",
+              "version": "最后更新 2022-03-24；核对日期 2026-11-17",
+              "location": "What is pleural effusion? 首句",
+              "organization": "National Heart, Lung, and Blood Institute, NIH"
+            },
+            "concept": {
+              "kind": "authored_explanation",
+              "text": "胸腔积液是胸膜腔内液体积聚。"
+            },
+            "excerpt": {
+              "kind": "source_quote",
+              "text": "Pleural effusion is a buildup of fluid in the pleural space."
+            },
+            "license": {
+              "url": "https://www.nhlbi.nih.gov/about/contact/trademark-branding-and-logo",
+              "name": "NHLBI public-domain text policy; excludes credited images"
+            },
+            "limitation": "模型宽标签和通用定义不能确定当前图有积液，也不能确定侧别或原因。",
+            "knowledge_id": "K3"
+          },
+          "reference": "K3",
+          "catalog_sha256": "ef5f45878bd3a52989415437c1709778ef68405a17f948fd29968773d1d35f80",
+          "corpus_version": "v10-bailian-synthetic-sources-20261118"
+        }
+      ]
+    },
+    {
+      "id": "864ebdb0-e8ff-4e03-9c24-401164c48825",
+      "kind": "knowledge",
+      "text": "通用知识：心胸比测量受呼吸相位和投照方式影响；该材料不能单独定义心影增大。通用心脏增大概念不能单凭此模型分数确立心脏增大或具体病因。",
+      "run_id": "02a1650d-b04c-4ac2-b98f-4cf5b3d601e3",
+      "turn_id": "38d238e2-c76b-431c-9ff3-74a54cb34418",
+      "body_key": "machine:e819febe1e0c0e29df97f88400b7f9a240074cb48b67550caffdc0e2e309f2a9",
+      "evidence": [],
+      "body_label": "机器原稿",
+      "references": [
+        "K2"
+      ],
+      "knowledge_refs": [
+        {
+          "entry": {
+            "label": "心影增大",
+            "source": {
+              "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12499798/",
+              "title": "Systematic review and comparison of measurement methods for determining the cardiothoracic ratio (CTR) on chest X-rays with subsequent validation using chest CT",
+              "version": "Medicine 2025;104:40(e45062)，CC BY 4.0（https://creativecommons.org/licenses/by/4.0/）；中文概念为改写；核对日期 2026-11-17",
+              "location": "第 1 节 Introduction，第六段",
+              "organization": "Belde D, Kettner M, Thali MJ, Kubik-Huch RA, Euler A, Niemann T"
+            },
+            "concept": {
+              "kind": "authored_explanation",
+              "text": "心胸比测量受呼吸相位和投照方式影响；该材料不能单独定义心影增大。"
+            },
+            "excerpt": {
+              "kind": "source_quote",
+              "text": "CTR measurement is influenced by several factors – such as respiratory phase and radiographic projection – which contribute to variability in its application."
+            },
+            "license": {
+              "url": "https://creativecommons.org/licenses/by/4.0/",
+              "name": "CC BY 4.0; Chinese concept adapted"
+            },
+            "limitation": "通用心脏增大概念不能单凭此模型分数确立心脏增大或具体病因。",
+            "knowledge_id": "K2"
+          },
+          "reference": "K2",
+          "catalog_sha256": "ef5f45878bd3a52989415437c1709778ef68405a17f948fd29968773d1d35f80",
+          "corpus_version": "v10-bailian-synthetic-sources-20261118"
+        }
+      ]
+    },
+    {
+      "id": "48b6934a-99b2-42a0-bcca-d70b7fe50d57",
+      "kind": "knowledge",
+      "text": "通用知识：气胸指覆盖肺的薄层组织和胸腔之间异常积聚空气。通用知识不能判断当前图是否存在气胸或其侧别、范围。",
+      "run_id": "02a1650d-b04c-4ac2-b98f-4cf5b3d601e3",
+      "turn_id": "a5097c39-3664-4f90-a816-97a00f453ea5",
+      "body_key": "machine:e819febe1e0c0e29df97f88400b7f9a240074cb48b67550caffdc0e2e309f2a9",
+      "evidence": [],
+      "body_label": "机器原稿",
+      "references": [
+        "K4"
+      ],
+      "knowledge_refs": [
+        {
+          "entry": {
+            "label": "气胸",
+            "source": {
+              "url": "https://www.cancer.gov/publications/dictionaries/cancer-terms/def/pneumothorax",
+              "title": "NCI Dictionary of Cancer Terms: pneumothorax",
+              "version": "词典网页，核对日期 2026-11-17",
+              "location": "pneumothorax 词条首句",
+              "organization": "National Cancer Institute"
+            },
+            "concept": {
+              "kind": "authored_explanation",
+              "text": "气胸指覆盖肺的薄层组织和胸腔之间异常积聚空气。"
+            },
+            "excerpt": {
+              "kind": "source_quote",
+              "text": "An abnormal collection of air in the space between the thin layer of tissue that covers the lungs and the chest cavity."
+            },
+            "license": {
+              "url": "https://www.cancer.gov/policies/copyright-reuse",
+              "name": "NCI text reuse policy"
+            },
+            "limitation": "通用知识不能判断当前图是否存在气胸或其侧别、范围。",
+            "knowledge_id": "K4"
+          },
+          "reference": "K4",
+          "catalog_sha256": "ef5f45878bd3a52989415437c1709778ef68405a17f948fd29968773d1d35f80",
+          "corpus_version": "v10-bailian-synthetic-sources-20261118"
+        }
+      ]
+    }
+  ],
+  "check": {
+    "id": "8f5edaa4-9180-46cf-b999-01be29729904",
+    "attempt": 1,
+    "status": "completed",
+    "ruleVersion": "reference-score-check-v1",
+    "createdAt": "2026-11-18T01:01:51.229984+00:00",
+    "finishedAt": "2026-11-18T01:01:52.055830+00:00",
+    "errorCode": null,
+    "issues": [],
+    "coverage": "仅核对引用、标签、分数一致性及文本缺失、数字提示；不验证医学正确性。"
+  },
+  "limitations": [
+    "仅供研究和学习，不构成诊断、治疗或临床决策。",
+    "模型分数未经校准；不是患病概率、判断把握或严重程度，低分不能排除疾病。",
+    "人工意见及工程核对均不代表医学正确。"
+  ]
+}

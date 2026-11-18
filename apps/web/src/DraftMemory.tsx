@@ -14,7 +14,38 @@ export type DraftItem = {
   opinion: "未复核" | "认可" | "存疑" | "不同意";
   reason: string;
 };
-export type DraftContent = { items: Record<string, DraftItem>; note: string };
+export type SummaryItem = {
+  id: string;
+  kind: "answer" | "knowledge";
+  run_id: string;
+  body_key: string;
+  body_label: string;
+  turn_id?: string;
+  text: string;
+  references: string[];
+  evidence: { reference: string; label: string; score: number | null }[];
+  knowledge_refs: {
+    reference: string;
+    corpus_version: string;
+    catalog_sha256: string;
+    entry: {
+      excerpt: { text: string };
+      source: {
+        title: string;
+        organization: string;
+        version: string;
+        location: string;
+        url: string;
+      };
+      license: { name: string; url: string };
+    };
+  }[];
+};
+export type DraftContent = {
+  items: Record<string, DraftItem>;
+  note: string;
+  summary?: SummaryItem[];
+};
 export type FrozenWrite = {
   key: string;
   body: {

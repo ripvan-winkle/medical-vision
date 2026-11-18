@@ -1,0 +1,8 @@
+{
+  "textSha256": "1839963ceab17a9cafe12698140337a241a67b9bb381218c0bcd5ca2cd616f27",
+  "check": "cc894952-e4ef-4422-878d-ac158986dbb3",
+  "version": 2,
+  "expectedJSON": "v2.json",
+  "expectedFilename": "medical-vision-v13-v2-native-20261118.pdf",
+  "phase": "before native print"
+}

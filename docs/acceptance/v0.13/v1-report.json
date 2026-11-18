@@ -1,0 +1,868 @@
+{
+  "schema": "medical-vision-report-snapshot/0.1",
+  "binding": {
+    "recordId": "f32b6378-773d-4206-b464-7e89b956a8f5",
+    "runId": "519699b8-7d4f-4ab2-940b-754134deb6d3",
+    "revisionId": "ee00a65c-f1e5-46de-b308-3986cb43b7d9",
+    "contentDigest": "258909c096b6db4a23fa050d6752c569d7e1903f337b7ba12539ab6ec689dc82",
+    "sourceDigest": "db051573a0fe35bde5e5e86e65e5507d2ac0ac2c52d9d157ef2acf1ba088abd6",
+    "attemptId": "d57464ed-979b-4a5e-ba12-096a44bf0f5a"
+  },
+  "revision": {
+    "number": 1,
+    "savedAt": "2026-11-17T21:04:17.044368+00:00"
+  },
+  "source": {
+    "label": "上传图片",
+    "kind": "upload",
+    "viewEvidence": "未知",
+    "modelVersion": "synthetic-v13",
+    "preprocessingVersion": "synthetic-v13",
+    "isSynthetic": true,
+    "inputSha256": "32c0c0066b3fade9affb132eb50abf4fdb268e00e93fff773938ab7f06c5baeb",
+    "savedSha256": "32c0c0066b3fade9affb132eb50abf4fdb268e00e93fff773938ab7f06c5baeb",
+    "width": 32,
+    "height": 24
+  },
+  "items": [
+    {
+      "reference": "E1",
+      "label": "肺不张",
+      "score": {
+        "state": "present",
+        "value": 0.124857
+      },
+      "originalText": "合成测试替身：仅用于验证引用与数值，不提供医学解释。",
+      "humanText": "合成测试替身：仅用于验证引用与数值，不提供医学解释。",
+      "opinion": "未复核",
+      "reason": ""
+    },
+    {
+      "reference": "E2",
+      "label": "心影增大",
+      "score": {
+        "state": "present",
+        "value": 0.3
+      },
+      "originalText": "合成测试替身：仅用于验证引用与数值，不提供医学解释。",
+      "humanText": "合成测试替身：仅用于验证引用与数值，不提供医学解释。",
+      "opinion": "未复核",
+      "reason": ""
+    },
+    {
+      "reference": "E3",
+      "label": "积液",
+      "score": {
+        "state": "missing",
+        "value": null
+      },
+      "originalText": "合成测试替身：仅用于验证引用与数值，不提供医学解释。",
+      "humanText": "合成测试替身：仅用于验证引用与数值，不提供医学解释。",
+      "opinion": "未复核",
+      "reason": ""
+    },
+    {
+      "reference": "E4",
+      "label": "气胸",
+      "score": {
+        "state": "present",
+        "value": 0.7
+      },
+      "originalText": "合成测试替身：仅用于验证引用与数值，不提供医学解释。",
+      "humanText": "合成测试替身：仅用于验证引用与数值，不提供医学解释。",
+      "opinion": "未复核",
+      "reason": ""
+    },
+    {
+      "reference": "E5",
+      "label": "肿块",
+      "score": {
+        "state": "present",
+        "value": 0.9
+      },
+      "originalText": "合成测试替身：仅用于验证引用与数值，不提供医学解释。",
+      "humanText": "合成测试替身：仅用于验证引用与数值，不提供医学解释。",
+      "opinion": "未复核",
+      "reason": ""
+    }
+  ],
+  "note": "合成测试用长中文报告。合成测试用长中文报告。合成测试用长中文报告。合成测试用长中文报告。合成测试用长中文报告。合成测试用长中文报告。合成测试用长中文报告。合成测试用长中文报告。合成测试用长中文报告。合成测试用长中文报告。合成测试用长中文报告。合成测试用长中文报告。合成测试用长中文报告。合成测试用长中文报告。合成测试用长中文报告。合成测试用长中文报告。合成测试用长中文报告。合成测试用长中文报告。合成测试用长中文报告。合成测试用长中文报告。合成测试用长中文报告。合成测试用长中文报告。合成测试用长中文报告。合成测试用长中文报告。合成测试用长中文报告。",
+  "summary": [
+    {
+      "id": "c5acb311-b559-4685-ba8c-2a5061bbc584",
+      "kind": "answer",
+      "text": "心影增大（E2）：该项来自当前运行的研究模型证据快照（模型：synthetic-v13）。原始模型分数为 0.3，四位显示为 0.3000。该分数未经校准，不代表患病概率、诊断或判断把握；低分不能排除疾病。 通用知识：心胸比测量受呼吸相位和投照方式影响；该材料不能单独定义心影增大。通用心脏增大概念不能单凭此模型分数确立心脏增大或具体病因。",
+      "run_id": "519699b8-7d4f-4ab2-940b-754134deb6d3",
+      "turn_id": "a9d1c3af-b274-43a1-bb07-e12e53e16e58",
+      "body_key": "machine:db051573a0fe35bde5e5e86e65e5507d2ac0ac2c52d9d157ef2acf1ba088abd6",
+      "evidence": [
+        {
+          "label": "心影增大",
+          "score": 0.3,
+          "reference": "E2"
+        }
+      ],
+      "body_label": "机器原稿",
+      "references": [
+        "E2",
+        "K2"
+      ],
+      "knowledge_refs": [
+        {
+          "entry": {
+            "label": "心影增大",
+            "source": {
+              "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12499798/",
+              "title": "Systematic review and comparison of measurement methods for determining the cardiothoracic ratio (CTR) on chest X-rays with subsequent validation using chest CT",
+              "version": "Medicine 2025;104:40(e45062)，CC BY 4.0（https://creativecommons.org/licenses/by/4.0/）；中文概念为改写；核对日期 2026-11-17",
+              "location": "第 1 节 Introduction，第六段",
+              "organization": "Belde D, Kettner M, Thali MJ, Kubik-Huch RA, Euler A, Niemann T"
+            },
+            "concept": {
+              "kind": "authored_explanation",
+              "text": "心胸比测量受呼吸相位和投照方式影响；该材料不能单独定义心影增大。"
+            },
+            "excerpt": {
+              "kind": "source_quote",
+              "text": "CTR measurement is influenced by several factors – such as respiratory phase and radiographic projection – which contribute to variability in its application."
+            },
+            "license": {
+              "url": "https://creativecommons.org/licenses/by/4.0/",
+              "name": "CC BY 4.0; Chinese concept adapted"
+            },
+            "limitation": "通用心脏增大概念不能单凭此模型分数确立心脏增大或具体病因。",
+            "knowledge_id": "K2"
+          },
+          "reference": "K2",
+          "catalog_sha256": "ef5f45878bd3a52989415437c1709778ef68405a17f948fd29968773d1d35f80",
+          "corpus_version": "v10-bailian-synthetic-sources-20261118"
+        }
+      ]
+    },
+    {
+      "id": "7cb12152-7725-49ff-8812-1995d2c107c3",
+      "kind": "knowledge",
+      "text": "通用知识：心胸比测量受呼吸相位和投照方式影响；该材料不能单独定义心影增大。通用心脏增大概念不能单凭此模型分数确立心脏增大或具体病因。",
+      "run_id": "519699b8-7d4f-4ab2-940b-754134deb6d3",
+      "turn_id": "a9d1c3af-b274-43a1-bb07-e12e53e16e58",
+      "body_key": "machine:db051573a0fe35bde5e5e86e65e5507d2ac0ac2c52d9d157ef2acf1ba088abd6",
+      "evidence": [],
+      "body_label": "机器原稿",
+      "references": [
+        "K2"
+      ],
+      "knowledge_refs": [
+        {
+          "entry": {
+            "label": "心影增大",
+            "source": {
+              "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12499798/",
+              "title": "Systematic review and comparison of measurement methods for determining the cardiothoracic ratio (CTR) on chest X-rays with subsequent validation using chest CT",
+              "version": "Medicine 2025;104:40(e45062)，CC BY 4.0（https://creativecommons.org/licenses/by/4.0/）；中文概念为改写；核对日期 2026-11-17",
+              "location": "第 1 节 Introduction，第六段",
+              "organization": "Belde D, Kettner M, Thali MJ, Kubik-Huch RA, Euler A, Niemann T"
+            },
+            "concept": {
+              "kind": "authored_explanation",
+              "text": "心胸比测量受呼吸相位和投照方式影响；该材料不能单独定义心影增大。"
+            },
+            "excerpt": {
+              "kind": "source_quote",
+              "text": "CTR measurement is influenced by several factors – such as respiratory phase and radiographic projection – which contribute to variability in its application."
+            },
+            "license": {
+              "url": "https://creativecommons.org/licenses/by/4.0/",
+              "name": "CC BY 4.0; Chinese concept adapted"
+            },
+            "limitation": "通用心脏增大概念不能单凭此模型分数确立心脏增大或具体病因。",
+            "knowledge_id": "K2"
+          },
+          "reference": "K2",
+          "catalog_sha256": "ef5f45878bd3a52989415437c1709778ef68405a17f948fd29968773d1d35f80",
+          "corpus_version": "v10-bailian-synthetic-sources-20261118"
+        }
+      ]
+    },
+    {
+      "id": "aaef85af-9814-4c7b-9e4d-beb21f1b540b",
+      "kind": "answer",
+      "text": "气胸（E4）：该项来自当前运行的研究模型证据快照（模型：synthetic-v13）。原始模型分数为 0.7，四位显示为 0.7000。该分数未经校准，不代表患病概率、诊断或判断把握；低分不能排除疾病。 通用知识：气胸指覆盖肺的薄层组织和胸腔之间异常积聚空气。通用知识不能判断当前图是否存在气胸或其侧别、范围。",
+      "run_id": "519699b8-7d4f-4ab2-940b-754134deb6d3",
+      "turn_id": "7851f8c1-71fc-48f3-b68d-c2aa928c1381",
+      "body_key": "machine:db051573a0fe35bde5e5e86e65e5507d2ac0ac2c52d9d157ef2acf1ba088abd6",
+      "evidence": [
+        {
+          "label": "气胸",
+          "score": 0.7,
+          "reference": "E4"
+        }
+      ],
+      "body_label": "机器原稿",
+      "references": [
+        "E4",
+        "K4"
+      ],
+      "knowledge_refs": [
+        {
+          "entry": {
+            "label": "气胸",
+            "source": {
+              "url": "https://www.cancer.gov/publications/dictionaries/cancer-terms/def/pneumothorax",
+              "title": "NCI Dictionary of Cancer Terms: pneumothorax",
+              "version": "词典网页，核对日期 2026-11-17",
+              "location": "pneumothorax 词条首句",
+              "organization": "National Cancer Institute"
+            },
+            "concept": {
+              "kind": "authored_explanation",
+              "text": "气胸指覆盖肺的薄层组织和胸腔之间异常积聚空气。"
+            },
+            "excerpt": {
+              "kind": "source_quote",
+              "text": "An abnormal collection of air in the space between the thin layer of tissue that covers the lungs and the chest cavity."
+            },
+            "license": {
+              "url": "https://www.cancer.gov/policies/copyright-reuse",
+              "name": "NCI text reuse policy"
+            },
+            "limitation": "通用知识不能判断当前图是否存在气胸或其侧别、范围。",
+            "knowledge_id": "K4"
+          },
+          "reference": "K4",
+          "catalog_sha256": "ef5f45878bd3a52989415437c1709778ef68405a17f948fd29968773d1d35f80",
+          "corpus_version": "v10-bailian-synthetic-sources-20261118"
+        }
+      ]
+    },
+    {
+      "id": "26d37150-52e9-40a7-a526-b74f1a18fd2c",
+      "kind": "knowledge",
+      "text": "通用知识：气胸指覆盖肺的薄层组织和胸腔之间异常积聚空气。通用知识不能判断当前图是否存在气胸或其侧别、范围。",
+      "run_id": "519699b8-7d4f-4ab2-940b-754134deb6d3",
+      "turn_id": "7851f8c1-71fc-48f3-b68d-c2aa928c1381",
+      "body_key": "machine:db051573a0fe35bde5e5e86e65e5507d2ac0ac2c52d9d157ef2acf1ba088abd6",
+      "evidence": [],
+      "body_label": "机器原稿",
+      "references": [
+        "K4"
+      ],
+      "knowledge_refs": [
+        {
+          "entry": {
+            "label": "气胸",
+            "source": {
+              "url": "https://www.cancer.gov/publications/dictionaries/cancer-terms/def/pneumothorax",
+              "title": "NCI Dictionary of Cancer Terms: pneumothorax",
+              "version": "词典网页，核对日期 2026-11-17",
+              "location": "pneumothorax 词条首句",
+              "organization": "National Cancer Institute"
+            },
+            "concept": {
+              "kind": "authored_explanation",
+              "text": "气胸指覆盖肺的薄层组织和胸腔之间异常积聚空气。"
+            },
+            "excerpt": {
+              "kind": "source_quote",
+              "text": "An abnormal collection of air in the space between the thin layer of tissue that covers the lungs and the chest cavity."
+            },
+            "license": {
+              "url": "https://www.cancer.gov/policies/copyright-reuse",
+              "name": "NCI text reuse policy"
+            },
+            "limitation": "通用知识不能判断当前图是否存在气胸或其侧别、范围。",
+            "knowledge_id": "K4"
+          },
+          "reference": "K4",
+          "catalog_sha256": "ef5f45878bd3a52989415437c1709778ef68405a17f948fd29968773d1d35f80",
+          "corpus_version": "v10-bailian-synthetic-sources-20261118"
+        }
+      ]
+    },
+    {
+      "id": "36f99b2a-9803-4456-b828-1291e249f3b7",
+      "kind": "answer",
+      "text": "心影增大（E2）：该项来自当前运行的研究模型证据快照（模型：synthetic-v13）。原始模型分数为 0.3，四位显示为 0.3000。该分数未经校准，不代表患病概率、诊断或判断把握；低分不能排除疾病。 通用知识：心胸比测量受呼吸相位和投照方式影响；该材料不能单独定义心影增大。通用心脏增大概念不能单凭此模型分数确立心脏增大或具体病因。",
+      "run_id": "519699b8-7d4f-4ab2-940b-754134deb6d3",
+      "turn_id": "60d92034-5b8e-48f6-9323-a4a786e47101",
+      "body_key": "machine:db051573a0fe35bde5e5e86e65e5507d2ac0ac2c52d9d157ef2acf1ba088abd6",
+      "evidence": [
+        {
+          "label": "心影增大",
+          "score": 0.3,
+          "reference": "E2"
+        }
+      ],
+      "body_label": "机器原稿",
+      "references": [
+        "E2",
+        "K2"
+      ],
+      "knowledge_refs": [
+        {
+          "entry": {
+            "label": "心影增大",
+            "source": {
+              "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12499798/",
+              "title": "Systematic review and comparison of measurement methods for determining the cardiothoracic ratio (CTR) on chest X-rays with subsequent validation using chest CT",
+              "version": "Medicine 2025;104:40(e45062)，CC BY 4.0（https://creativecommons.org/licenses/by/4.0/）；中文概念为改写；核对日期 2026-11-17",
+              "location": "第 1 节 Introduction，第六段",
+              "organization": "Belde D, Kettner M, Thali MJ, Kubik-Huch RA, Euler A, Niemann T"
+            },
+            "concept": {
+              "kind": "authored_explanation",
+              "text": "心胸比测量受呼吸相位和投照方式影响；该材料不能单独定义心影增大。"
+            },
+            "excerpt": {
+              "kind": "source_quote",
+              "text": "CTR measurement is influenced by several factors – such as respiratory phase and radiographic projection – which contribute to variability in its application."
+            },
+            "license": {
+              "url": "https://creativecommons.org/licenses/by/4.0/",
+              "name": "CC BY 4.0; Chinese concept adapted"
+            },
+            "limitation": "通用心脏增大概念不能单凭此模型分数确立心脏增大或具体病因。",
+            "knowledge_id": "K2"
+          },
+          "reference": "K2",
+          "catalog_sha256": "ef5f45878bd3a52989415437c1709778ef68405a17f948fd29968773d1d35f80",
+          "corpus_version": "v10-bailian-synthetic-sources-20261118"
+        }
+      ]
+    },
+    {
+      "id": "63b5db73-b7c8-4e0f-b6c1-2ecc8fc210d6",
+      "kind": "knowledge",
+      "text": "通用知识：心胸比测量受呼吸相位和投照方式影响；该材料不能单独定义心影增大。通用心脏增大概念不能单凭此模型分数确立心脏增大或具体病因。",
+      "run_id": "519699b8-7d4f-4ab2-940b-754134deb6d3",
+      "turn_id": "60d92034-5b8e-48f6-9323-a4a786e47101",
+      "body_key": "machine:db051573a0fe35bde5e5e86e65e5507d2ac0ac2c52d9d157ef2acf1ba088abd6",
+      "evidence": [],
+      "body_label": "机器原稿",
+      "references": [
+        "K2"
+      ],
+      "knowledge_refs": [
+        {
+          "entry": {
+            "label": "心影增大",
+            "source": {
+              "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12499798/",
+              "title": "Systematic review and comparison of measurement methods for determining the cardiothoracic ratio (CTR) on chest X-rays with subsequent validation using chest CT",
+              "version": "Medicine 2025;104:40(e45062)，CC BY 4.0（https://creativecommons.org/licenses/by/4.0/）；中文概念为改写；核对日期 2026-11-17",
+              "location": "第 1 节 Introduction，第六段",
+              "organization": "Belde D, Kettner M, Thali MJ, Kubik-Huch RA, Euler A, Niemann T"
+            },
+            "concept": {
+              "kind": "authored_explanation",
+              "text": "心胸比测量受呼吸相位和投照方式影响；该材料不能单独定义心影增大。"
+            },
+            "excerpt": {
+              "kind": "source_quote",
+              "text": "CTR measurement is influenced by several factors – such as respiratory phase and radiographic projection – which contribute to variability in its application."
+            },
+            "license": {
+              "url": "https://creativecommons.org/licenses/by/4.0/",
+              "name": "CC BY 4.0; Chinese concept adapted"
+            },
+            "limitation": "通用心脏增大概念不能单凭此模型分数确立心脏增大或具体病因。",
+            "knowledge_id": "K2"
+          },
+          "reference": "K2",
+          "catalog_sha256": "ef5f45878bd3a52989415437c1709778ef68405a17f948fd29968773d1d35f80",
+          "corpus_version": "v10-bailian-synthetic-sources-20261118"
+        }
+      ]
+    },
+    {
+      "id": "2d834779-c815-4e00-97ef-449ac82fc506",
+      "kind": "answer",
+      "text": "气胸（E4）：该项来自当前运行的研究模型证据快照（模型：synthetic-v13）。原始模型分数为 0.7，四位显示为 0.7000。该分数未经校准，不代表患病概率、诊断或判断把握；低分不能排除疾病。 通用知识：气胸指覆盖肺的薄层组织和胸腔之间异常积聚空气。通用知识不能判断当前图是否存在气胸或其侧别、范围。",
+      "run_id": "519699b8-7d4f-4ab2-940b-754134deb6d3",
+      "turn_id": "8ebf9159-6b06-4a47-8618-67e4e74203cd",
+      "body_key": "machine:db051573a0fe35bde5e5e86e65e5507d2ac0ac2c52d9d157ef2acf1ba088abd6",
+      "evidence": [
+        {
+          "label": "气胸",
+          "score": 0.7,
+          "reference": "E4"
+        }
+      ],
+      "body_label": "机器原稿",
+      "references": [
+        "E4",
+        "K4"
+      ],
+      "knowledge_refs": [
+        {
+          "entry": {
+            "label": "气胸",
+            "source": {
+              "url": "https://www.cancer.gov/publications/dictionaries/cancer-terms/def/pneumothorax",
+              "title": "NCI Dictionary of Cancer Terms: pneumothorax",
+              "version": "词典网页，核对日期 2026-11-17",
+              "location": "pneumothorax 词条首句",
+              "organization": "National Cancer Institute"
+            },
+            "concept": {
+              "kind": "authored_explanation",
+              "text": "气胸指覆盖肺的薄层组织和胸腔之间异常积聚空气。"
+            },
+            "excerpt": {
+              "kind": "source_quote",
+              "text": "An abnormal collection of air in the space between the thin layer of tissue that covers the lungs and the chest cavity."
+            },
+            "license": {
+              "url": "https://www.cancer.gov/policies/copyright-reuse",
+              "name": "NCI text reuse policy"
+            },
+            "limitation": "通用知识不能判断当前图是否存在气胸或其侧别、范围。",
+            "knowledge_id": "K4"
+          },
+          "reference": "K4",
+          "catalog_sha256": "ef5f45878bd3a52989415437c1709778ef68405a17f948fd29968773d1d35f80",
+          "corpus_version": "v10-bailian-synthetic-sources-20261118"
+        }
+      ]
+    },
+    {
+      "id": "eb62adef-d10b-48db-90ee-a7c0778f5bf2",
+      "kind": "knowledge",
+      "text": "通用知识：气胸指覆盖肺的薄层组织和胸腔之间异常积聚空气。通用知识不能判断当前图是否存在气胸或其侧别、范围。",
+      "run_id": "519699b8-7d4f-4ab2-940b-754134deb6d3",
+      "turn_id": "8ebf9159-6b06-4a47-8618-67e4e74203cd",
+      "body_key": "machine:db051573a0fe35bde5e5e86e65e5507d2ac0ac2c52d9d157ef2acf1ba088abd6",
+      "evidence": [],
+      "body_label": "机器原稿",
+      "references": [
+        "K4"
+      ],
+      "knowledge_refs": [
+        {
+          "entry": {
+            "label": "气胸",
+            "source": {
+              "url": "https://www.cancer.gov/publications/dictionaries/cancer-terms/def/pneumothorax",
+              "title": "NCI Dictionary of Cancer Terms: pneumothorax",
+              "version": "词典网页，核对日期 2026-11-17",
+              "location": "pneumothorax 词条首句",
+              "organization": "National Cancer Institute"
+            },
+            "concept": {
+              "kind": "authored_explanation",
+              "text": "气胸指覆盖肺的薄层组织和胸腔之间异常积聚空气。"
+            },
+            "excerpt": {
+              "kind": "source_quote",
+              "text": "An abnormal collection of air in the space between the thin layer of tissue that covers the lungs and the chest cavity."
+            },
+            "license": {
+              "url": "https://www.cancer.gov/policies/copyright-reuse",
+              "name": "NCI text reuse policy"
+            },
+            "limitation": "通用知识不能判断当前图是否存在气胸或其侧别、范围。",
+            "knowledge_id": "K4"
+          },
+          "reference": "K4",
+          "catalog_sha256": "ef5f45878bd3a52989415437c1709778ef68405a17f948fd29968773d1d35f80",
+          "corpus_version": "v10-bailian-synthetic-sources-20261118"
+        }
+      ]
+    },
+    {
+      "id": "5aa8b7c1-64cf-4c26-86fc-c3d7c9d356b8",
+      "kind": "answer",
+      "text": "心影增大（E2）：该项来自当前运行的研究模型证据快照（模型：synthetic-v13）。原始模型分数为 0.3，四位显示为 0.3000。该分数未经校准，不代表患病概率、诊断或判断把握；低分不能排除疾病。 通用知识：心胸比测量受呼吸相位和投照方式影响；该材料不能单独定义心影增大。通用心脏增大概念不能单凭此模型分数确立心脏增大或具体病因。",
+      "run_id": "519699b8-7d4f-4ab2-940b-754134deb6d3",
+      "turn_id": "63597c85-9a99-4108-a4f3-3ea5534cadd4",
+      "body_key": "machine:db051573a0fe35bde5e5e86e65e5507d2ac0ac2c52d9d157ef2acf1ba088abd6",
+      "evidence": [
+        {
+          "label": "心影增大",
+          "score": 0.3,
+          "reference": "E2"
+        }
+      ],
+      "body_label": "机器原稿",
+      "references": [
+        "E2",
+        "K2"
+      ],
+      "knowledge_refs": [
+        {
+          "entry": {
+            "label": "心影增大",
+            "source": {
+              "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12499798/",
+              "title": "Systematic review and comparison of measurement methods for determining the cardiothoracic ratio (CTR) on chest X-rays with subsequent validation using chest CT",
+              "version": "Medicine 2025;104:40(e45062)，CC BY 4.0（https://creativecommons.org/licenses/by/4.0/）；中文概念为改写；核对日期 2026-11-17",
+              "location": "第 1 节 Introduction，第六段",
+              "organization": "Belde D, Kettner M, Thali MJ, Kubik-Huch RA, Euler A, Niemann T"
+            },
+            "concept": {
+              "kind": "authored_explanation",
+              "text": "心胸比测量受呼吸相位和投照方式影响；该材料不能单独定义心影增大。"
+            },
+            "excerpt": {
+              "kind": "source_quote",
+              "text": "CTR measurement is influenced by several factors – such as respiratory phase and radiographic projection – which contribute to variability in its application."
+            },
+            "license": {
+              "url": "https://creativecommons.org/licenses/by/4.0/",
+              "name": "CC BY 4.0; Chinese concept adapted"
+            },
+            "limitation": "通用心脏增大概念不能单凭此模型分数确立心脏增大或具体病因。",
+            "knowledge_id": "K2"
+          },
+          "reference": "K2",
+          "catalog_sha256": "ef5f45878bd3a52989415437c1709778ef68405a17f948fd29968773d1d35f80",
+          "corpus_version": "v10-bailian-synthetic-sources-20261118"
+        }
+      ]
+    },
+    {
+      "id": "7ca1c283-245e-4509-8f0b-caa8f9512ccc",
+      "kind": "knowledge",
+      "text": "通用知识：心胸比测量受呼吸相位和投照方式影响；该材料不能单独定义心影增大。通用心脏增大概念不能单凭此模型分数确立心脏增大或具体病因。",
+      "run_id": "519699b8-7d4f-4ab2-940b-754134deb6d3",
+      "turn_id": "63597c85-9a99-4108-a4f3-3ea5534cadd4",
+      "body_key": "machine:db051573a0fe35bde5e5e86e65e5507d2ac0ac2c52d9d157ef2acf1ba088abd6",
+      "evidence": [],
+      "body_label": "机器原稿",
+      "references": [
+        "K2"
+      ],
+      "knowledge_refs": [
+        {
+          "entry": {
+            "label": "心影增大",
+            "source": {
+              "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12499798/",
+              "title": "Systematic review and comparison of measurement methods for determining the cardiothoracic ratio (CTR) on chest X-rays with subsequent validation using chest CT",
+              "version": "Medicine 2025;104:40(e45062)，CC BY 4.0（https://creativecommons.org/licenses/by/4.0/）；中文概念为改写；核对日期 2026-11-17",
+              "location": "第 1 节 Introduction，第六段",
+              "organization": "Belde D, Kettner M, Thali MJ, Kubik-Huch RA, Euler A, Niemann T"
+            },
+            "concept": {
+              "kind": "authored_explanation",
+              "text": "心胸比测量受呼吸相位和投照方式影响；该材料不能单独定义心影增大。"
+            },
+            "excerpt": {
+              "kind": "source_quote",
+              "text": "CTR measurement is influenced by several factors – such as respiratory phase and radiographic projection – which contribute to variability in its application."
+            },
+            "license": {
+              "url": "https://creativecommons.org/licenses/by/4.0/",
+              "name": "CC BY 4.0; Chinese concept adapted"
+            },
+            "limitation": "通用心脏增大概念不能单凭此模型分数确立心脏增大或具体病因。",
+            "knowledge_id": "K2"
+          },
+          "reference": "K2",
+          "catalog_sha256": "ef5f45878bd3a52989415437c1709778ef68405a17f948fd29968773d1d35f80",
+          "corpus_version": "v10-bailian-synthetic-sources-20261118"
+        }
+      ]
+    },
+    {
+      "id": "1f7d1d6b-f5c4-4dd8-a60c-89421cbd0c7d",
+      "kind": "answer",
+      "text": "气胸（E4）：该项来自当前运行的研究模型证据快照（模型：synthetic-v13）。原始模型分数为 0.7，四位显示为 0.7000。该分数未经校准，不代表患病概率、诊断或判断把握；低分不能排除疾病。 通用知识：气胸指覆盖肺的薄层组织和胸腔之间异常积聚空气。通用知识不能判断当前图是否存在气胸或其侧别、范围。",
+      "run_id": "519699b8-7d4f-4ab2-940b-754134deb6d3",
+      "turn_id": "e7b72fb5-eb7a-453a-a5b3-1d0722cbcff0",
+      "body_key": "machine:db051573a0fe35bde5e5e86e65e5507d2ac0ac2c52d9d157ef2acf1ba088abd6",
+      "evidence": [
+        {
+          "label": "气胸",
+          "score": 0.7,
+          "reference": "E4"
+        }
+      ],
+      "body_label": "机器原稿",
+      "references": [
+        "E4",
+        "K4"
+      ],
+      "knowledge_refs": [
+        {
+          "entry": {
+            "label": "气胸",
+            "source": {
+              "url": "https://www.cancer.gov/publications/dictionaries/cancer-terms/def/pneumothorax",
+              "title": "NCI Dictionary of Cancer Terms: pneumothorax",
+              "version": "词典网页，核对日期 2026-11-17",
+              "location": "pneumothorax 词条首句",
+              "organization": "National Cancer Institute"
+            },
+            "concept": {
+              "kind": "authored_explanation",
+              "text": "气胸指覆盖肺的薄层组织和胸腔之间异常积聚空气。"
+            },
+            "excerpt": {
+              "kind": "source_quote",
+              "text": "An abnormal collection of air in the space between the thin layer of tissue that covers the lungs and the chest cavity."
+            },
+            "license": {
+              "url": "https://www.cancer.gov/policies/copyright-reuse",
+              "name": "NCI text reuse policy"
+            },
+            "limitation": "通用知识不能判断当前图是否存在气胸或其侧别、范围。",
+            "knowledge_id": "K4"
+          },
+          "reference": "K4",
+          "catalog_sha256": "ef5f45878bd3a52989415437c1709778ef68405a17f948fd29968773d1d35f80",
+          "corpus_version": "v10-bailian-synthetic-sources-20261118"
+        }
+      ]
+    },
+    {
+      "id": "738d2cce-69d7-44c4-b4e5-10000dabe818",
+      "kind": "knowledge",
+      "text": "通用知识：气胸指覆盖肺的薄层组织和胸腔之间异常积聚空气。通用知识不能判断当前图是否存在气胸或其侧别、范围。",
+      "run_id": "519699b8-7d4f-4ab2-940b-754134deb6d3",
+      "turn_id": "e7b72fb5-eb7a-453a-a5b3-1d0722cbcff0",
+      "body_key": "machine:db051573a0fe35bde5e5e86e65e5507d2ac0ac2c52d9d157ef2acf1ba088abd6",
+      "evidence": [],
+      "body_label": "机器原稿",
+      "references": [
+        "K4"
+      ],
+      "knowledge_refs": [
+        {
+          "entry": {
+            "label": "气胸",
+            "source": {
+              "url": "https://www.cancer.gov/publications/dictionaries/cancer-terms/def/pneumothorax",
+              "title": "NCI Dictionary of Cancer Terms: pneumothorax",
+              "version": "词典网页，核对日期 2026-11-17",
+              "location": "pneumothorax 词条首句",
+              "organization": "National Cancer Institute"
+            },
+            "concept": {
+              "kind": "authored_explanation",
+              "text": "气胸指覆盖肺的薄层组织和胸腔之间异常积聚空气。"
+            },
+            "excerpt": {
+              "kind": "source_quote",
+              "text": "An abnormal collection of air in the space between the thin layer of tissue that covers the lungs and the chest cavity."
+            },
+            "license": {
+              "url": "https://www.cancer.gov/policies/copyright-reuse",
+              "name": "NCI text reuse policy"
+            },
+            "limitation": "通用知识不能判断当前图是否存在气胸或其侧别、范围。",
+            "knowledge_id": "K4"
+          },
+          "reference": "K4",
+          "catalog_sha256": "ef5f45878bd3a52989415437c1709778ef68405a17f948fd29968773d1d35f80",
+          "corpus_version": "v10-bailian-synthetic-sources-20261118"
+        }
+      ]
+    },
+    {
+      "id": "8a210718-2f62-47e5-9dec-d37a76d502e5",
+      "kind": "answer",
+      "text": "心影增大（E2）：该项来自当前运行的研究模型证据快照（模型：synthetic-v13）。原始模型分数为 0.3，四位显示为 0.3000。该分数未经校准，不代表患病概率、诊断或判断把握；低分不能排除疾病。 通用知识：心胸比测量受呼吸相位和投照方式影响；该材料不能单独定义心影增大。通用心脏增大概念不能单凭此模型分数确立心脏增大或具体病因。",
+      "run_id": "519699b8-7d4f-4ab2-940b-754134deb6d3",
+      "turn_id": "5840e282-44e6-4fea-bb3f-9082d6e5b00f",
+      "body_key": "machine:db051573a0fe35bde5e5e86e65e5507d2ac0ac2c52d9d157ef2acf1ba088abd6",
+      "evidence": [
+        {
+          "label": "心影增大",
+          "score": 0.3,
+          "reference": "E2"
+        }
+      ],
+      "body_label": "机器原稿",
+      "references": [
+        "E2",
+        "K2"
+      ],
+      "knowledge_refs": [
+        {
+          "entry": {
+            "label": "心影增大",
+            "source": {
+              "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12499798/",
+              "title": "Systematic review and comparison of measurement methods for determining the cardiothoracic ratio (CTR) on chest X-rays with subsequent validation using chest CT",
+              "version": "Medicine 2025;104:40(e45062)，CC BY 4.0（https://creativecommons.org/licenses/by/4.0/）；中文概念为改写；核对日期 2026-11-17",
+              "location": "第 1 节 Introduction，第六段",
+              "organization": "Belde D, Kettner M, Thali MJ, Kubik-Huch RA, Euler A, Niemann T"
+            },
+            "concept": {
+              "kind": "authored_explanation",
+              "text": "心胸比测量受呼吸相位和投照方式影响；该材料不能单独定义心影增大。"
+            },
+            "excerpt": {
+              "kind": "source_quote",
+              "text": "CTR measurement is influenced by several factors – such as respiratory phase and radiographic projection – which contribute to variability in its application."
+            },
+            "license": {
+              "url": "https://creativecommons.org/licenses/by/4.0/",
+              "name": "CC BY 4.0; Chinese concept adapted"
+            },
+            "limitation": "通用心脏增大概念不能单凭此模型分数确立心脏增大或具体病因。",
+            "knowledge_id": "K2"
+          },
+          "reference": "K2",
+          "catalog_sha256": "ef5f45878bd3a52989415437c1709778ef68405a17f948fd29968773d1d35f80",
+          "corpus_version": "v10-bailian-synthetic-sources-20261118"
+        }
+      ]
+    },
+    {
+      "id": "f27287f4-a013-4a3c-99d9-a94702ec0163",
+      "kind": "knowledge",
+      "text": "通用知识：心胸比测量受呼吸相位和投照方式影响；该材料不能单独定义心影增大。通用心脏增大概念不能单凭此模型分数确立心脏增大或具体病因。",
+      "run_id": "519699b8-7d4f-4ab2-940b-754134deb6d3",
+      "turn_id": "5840e282-44e6-4fea-bb3f-9082d6e5b00f",
+      "body_key": "machine:db051573a0fe35bde5e5e86e65e5507d2ac0ac2c52d9d157ef2acf1ba088abd6",
+      "evidence": [],
+      "body_label": "机器原稿",
+      "references": [
+        "K2"
+      ],
+      "knowledge_refs": [
+        {
+          "entry": {
+            "label": "心影增大",
+            "source": {
+              "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12499798/",
+              "title": "Systematic review and comparison of measurement methods for determining the cardiothoracic ratio (CTR) on chest X-rays with subsequent validation using chest CT",
+              "version": "Medicine 2025;104:40(e45062)，CC BY 4.0（https://creativecommons.org/licenses/by/4.0/）；中文概念为改写；核对日期 2026-11-17",
+              "location": "第 1 节 Introduction，第六段",
+              "organization": "Belde D, Kettner M, Thali MJ, Kubik-Huch RA, Euler A, Niemann T"
+            },
+            "concept": {
+              "kind": "authored_explanation",
+              "text": "心胸比测量受呼吸相位和投照方式影响；该材料不能单独定义心影增大。"
+            },
+            "excerpt": {
+              "kind": "source_quote",
+              "text": "CTR measurement is influenced by several factors – such as respiratory phase and radiographic projection – which contribute to variability in its application."
+            },
+            "license": {
+              "url": "https://creativecommons.org/licenses/by/4.0/",
+              "name": "CC BY 4.0; Chinese concept adapted"
+            },
+            "limitation": "通用心脏增大概念不能单凭此模型分数确立心脏增大或具体病因。",
+            "knowledge_id": "K2"
+          },
+          "reference": "K2",
+          "catalog_sha256": "ef5f45878bd3a52989415437c1709778ef68405a17f948fd29968773d1d35f80",
+          "corpus_version": "v10-bailian-synthetic-sources-20261118"
+        }
+      ]
+    },
+    {
+      "id": "5ef349c0-affe-441d-8df2-ec64f5c4eea9",
+      "kind": "answer",
+      "text": "气胸（E4）：该项来自当前运行的研究模型证据快照（模型：synthetic-v13）。原始模型分数为 0.7，四位显示为 0.7000。该分数未经校准，不代表患病概率、诊断或判断把握；低分不能排除疾病。 通用知识：气胸指覆盖肺的薄层组织和胸腔之间异常积聚空气。通用知识不能判断当前图是否存在气胸或其侧别、范围。",
+      "run_id": "519699b8-7d4f-4ab2-940b-754134deb6d3",
+      "turn_id": "c4786f95-9750-4110-b5a9-34b65958e5e1",
+      "body_key": "machine:db051573a0fe35bde5e5e86e65e5507d2ac0ac2c52d9d157ef2acf1ba088abd6",
+      "evidence": [
+        {
+          "label": "气胸",
+          "score": 0.7,
+          "reference": "E4"
+        }
+      ],
+      "body_label": "机器原稿",
+      "references": [
+        "E4",
+        "K4"
+      ],
+      "knowledge_refs": [
+        {
+          "entry": {
+            "label": "气胸",
+            "source": {
+              "url": "https://www.cancer.gov/publications/dictionaries/cancer-terms/def/pneumothorax",
+              "title": "NCI Dictionary of Cancer Terms: pneumothorax",
+              "version": "词典网页，核对日期 2026-11-17",
+              "location": "pneumothorax 词条首句",
+              "organization": "National Cancer Institute"
+            },
+            "concept": {
+              "kind": "authored_explanation",
+              "text": "气胸指覆盖肺的薄层组织和胸腔之间异常积聚空气。"
+            },
+            "excerpt": {
+              "kind": "source_quote",
+              "text": "An abnormal collection of air in the space between the thin layer of tissue that covers the lungs and the chest cavity."
+            },
+            "license": {
+              "url": "https://www.cancer.gov/policies/copyright-reuse",
+              "name": "NCI text reuse policy"
+            },
+            "limitation": "通用知识不能判断当前图是否存在气胸或其侧别、范围。",
+            "knowledge_id": "K4"
+          },
+          "reference": "K4",
+          "catalog_sha256": "ef5f45878bd3a52989415437c1709778ef68405a17f948fd29968773d1d35f80",
+          "corpus_version": "v10-bailian-synthetic-sources-20261118"
+        }
+      ]
+    },
+    {
+      "id": "e3021e78-0c0d-4049-83f4-2a579d3da5e0",
+      "kind": "knowledge",
+      "text": "通用知识：气胸指覆盖肺的薄层组织和胸腔之间异常积聚空气。通用知识不能判断当前图是否存在气胸或其侧别、范围。",
+      "run_id": "519699b8-7d4f-4ab2-940b-754134deb6d3",
+      "turn_id": "c4786f95-9750-4110-b5a9-34b65958e5e1",
+      "body_key": "machine:db051573a0fe35bde5e5e86e65e5507d2ac0ac2c52d9d157ef2acf1ba088abd6",
+      "evidence": [],
+      "body_label": "机器原稿",
+      "references": [
+        "K4"
+      ],
+      "knowledge_refs": [
+        {
+          "entry": {
+            "label": "气胸",
+            "source": {
+              "url": "https://www.cancer.gov/publications/dictionaries/cancer-terms/def/pneumothorax",
+              "title": "NCI Dictionary of Cancer Terms: pneumothorax",
+              "version": "词典网页，核对日期 2026-11-17",
+              "location": "pneumothorax 词条首句",
+              "organization": "National Cancer Institute"
+            },
+            "concept": {
+              "kind": "authored_explanation",
+              "text": "气胸指覆盖肺的薄层组织和胸腔之间异常积聚空气。"
+            },
+            "excerpt": {
+              "kind": "source_quote",
+              "text": "An abnormal collection of air in the space between the thin layer of tissue that covers the lungs and the chest cavity."
+            },
+            "license": {
+              "url": "https://www.cancer.gov/policies/copyright-reuse",
+              "name": "NCI text reuse policy"
+            },
+            "limitation": "通用知识不能判断当前图是否存在气胸或其侧别、范围。",
+            "knowledge_id": "K4"
+          },
+          "reference": "K4",
+          "catalog_sha256": "ef5f45878bd3a52989415437c1709778ef68405a17f948fd29968773d1d35f80",
+          "corpus_version": "v10-bailian-synthetic-sources-20261118"
+        }
+      ]
+    }
+  ],
+  "check": {
+    "id": "d57464ed-979b-4a5e-ba12-096a44bf0f5a",
+    "attempt": 1,
+    "status": "completed",
+    "ruleVersion": "reference-score-check-v1",
+    "createdAt": "2026-11-17T21:04:17.044368+00:00",
+    "finishedAt": "2026-11-17T21:04:17.704954+00:00",
+    "errorCode": null,
+    "issues": [],
+    "coverage": "仅核对引用、标签、分数一致性及文本缺失、数字提示；不验证医学正确性。"
+  },
+  "limitations": [
+    "仅供研究和学习，不构成诊断、治疗或临床决策。",
+    "模型分数未经校准；不是患病概率、判断把握或严重程度，低分不能排除疾病。",
+    "人工意见及工程核对均不代表医学正确。"
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "selectedVersion": 2,
+  "laterDraftRealPUT": {
+    "status": 200,
+    "body": {
+      "outcome": "applied",
+      "revision": 10
+    }
+  },
+  "previewTextUnchanged": true,
+  "downloadSame": true,
+  "mobileBounds": {
+    "viewport": 390,
+    "document": 390,
+    "bodyClient": 318,
+    "bodyScroll": 318
+  },
+  "printExceptionPreviewPreserved": true,
+  "scope": "Draft was explicitly updated through the same-origin API while fixed preview stayed open. A cross-tab attempt previously interrupted by identity revalidation is not claimed as a pass."
+}

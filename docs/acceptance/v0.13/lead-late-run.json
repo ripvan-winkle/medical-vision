@@ -1,0 +1,11 @@
+{
+  "realSuccessfulResponse": true,
+  "actualPageNavigation": true,
+  "beforeCount": 1,
+  "after": {
+    "count": 1,
+    "input": "保留另一张图的新输入",
+    "aborted": true
+  },
+  "newSummaryUnchanged": true
+}

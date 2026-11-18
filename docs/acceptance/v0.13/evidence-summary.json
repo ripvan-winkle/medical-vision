@@ -1,0 +1,52 @@
+{
+  "date": "2026-11-18",
+  "version": "v0.13",
+  "baseline": "2b3abad22d11d09d7e7bf4e4f25a5859a5a7fec2",
+  "scope": "local synthetic functional acceptance",
+  "criteria": {
+    "A01": "passed",
+    "A02": "passed",
+    "A03": "passed",
+    "A04": "passed",
+    "A05": "passed",
+    "A06": "passed",
+    "A07": "passed",
+    "A08": "passed",
+    "A09": "passed",
+    "A10": "passed",
+    "A11": "passed",
+    "A12": "passed",
+    "A13": "passed",
+    "A14": "passed",
+    "A15": "passed",
+    "A16": "passed"
+  },
+  "native_operation": "Owner confirmed cancellation and native Save as PDF; Lead independently checked returned preview and actual artifact",
+  "pdf_checks": {
+    "cdp_v1": {
+      "pages": 4,
+      "fields": 89
+    },
+    "cdp_v2": {
+      "pages": 4,
+      "fields": 92
+    },
+    "native_v2": {
+      "pages": 4,
+      "fields": 92,
+      "blank_extra_page": false
+    }
+  },
+  "checks": {
+    "api_regular_passed": 145,
+    "api_regular_skipped": 143,
+    "v13_postgres_passed": 7,
+    "frontend_full_before_last_button_only_change": 228,
+    "last_button_change_targeted_passed": 41,
+    "final_build": "index-DDtI2Hr6.js"
+  },
+  "external_calls_added": 0,
+  "committed": false,
+  "pushed": false,
+  "next_version_started": false
+}

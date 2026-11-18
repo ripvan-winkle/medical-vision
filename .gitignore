@@ -3,7 +3,7 @@ __pycache__/
 *.pyc
 
 .v01/
-apps/web/node_modules/
+apps/web/node_modules
 apps/web/dist/
 apps/api/.venv/
 .pytest_cache/

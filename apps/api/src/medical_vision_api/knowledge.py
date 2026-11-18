@@ -11,6 +11,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from .identity import current
 from .research import get_owned
+from .review_drafts import digest
 
 router = APIRouter(prefix="/api")
 CATALOG = Path(__file__).with_name("knowledge_catalog.json")
@@ -76,7 +77,8 @@ def knowledge(run_id: uuid.UUID, reference: str, request: Request) -> dict:
     if reference not in {f"E{i}" for i in range(1, 6)}:
         raise HTTPException(404, "条目不存在")
     try:
-        return {"reference": reference, **load_entry(reference)}
+        visible = {"reference": reference, **load_entry(reference)}
+        return {**visible, "display_sha256": digest(visible)}
     except KnowledgeError as exc:
         status = 404 if exc.code == "not_found" else 503
         raise HTTPException(status, {"code": exc.code}) from None

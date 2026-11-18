@@ -1,0 +1,12 @@
+{
+  "actualSuccessfulOldResponse": true,
+  "abortedOnIdentityRevalidation": true,
+  "oldResponseReleasedAfterBIdentityShown": true,
+  "comparison": {
+    "count": 14,
+    "headCount": 14,
+    "same": true,
+    "aNoteHidden": true
+  },
+  "baselineCorrection": "No server draft existed for B; UI correctly initializes from its own latest formal version (14 items), so draft-only count 0 was an invalid test oracle. Prior script passed identity-abort/content-hiding assertions before this count check."
+}

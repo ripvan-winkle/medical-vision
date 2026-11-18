@@ -1,0 +1,35 @@
+{
+  "leaveCancelled": true,
+  "rejectedPreserved": true,
+  "unknownRecoveredWithoutSecondWrite": true,
+  "calls": [
+    "PUT",
+    "PUT"
+  ],
+  "serverApplied": true,
+  "summary": [
+    {
+      "kind": "answer",
+      "refs": [
+        "E3",
+        "K3"
+      ],
+      "score": null
+    },
+    {
+      "kind": "knowledge",
+      "refs": [
+        "K2"
+      ],
+      "score": null
+    },
+    {
+      "kind": "knowledge",
+      "refs": [
+        "K4"
+      ],
+      "score": null
+    }
+  ],
+  "revision": 7
+}

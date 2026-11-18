@@ -2,9 +2,11 @@ import { useEffect, useState } from "react";
 import { Drawer } from "antd";
 import { Alert, Button } from "./ui-contract/components";
 import { useDraftMemory } from "./DraftMemory";
+import { SummaryButton } from "./SummaryButton";
 
 type Entry = {
   reference: string;
+  display_sha256?: string;
   label: string;
   concept: string;
   limitation: string;
@@ -161,6 +163,7 @@ export function KnowledgeDrawer({
         {current?.status === "ready" && current.entry && (
           <>
             <h3>{current.entry.label}</h3>
+            {current.entry.display_sha256 && memory?.drafts.get(runId)?.base && <SummaryButton runId={runId} base="machine" bodyKey={`machine:${memory.drafts.get(runId)!.base}`} kind="knowledge" reference={current.entry.reference} displaySha={current.entry.display_sha256} knowledgeMode={catalogSha ? "local" : "catalog"} onIdentityFailure={onIdentityFailure} />}
             <p>{current.entry.concept}</p>
             <p>{current.entry.limitation}</p>
             <h4>原文短片段</h4>

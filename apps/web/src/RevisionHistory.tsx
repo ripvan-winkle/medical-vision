@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import type { SummaryItem } from "./DraftMemory";
+import { SummaryList } from "./SummaryList";
 import { Outlet, useMatch, useParams } from "react-router";
 import { request } from "./identity";
 import { RouteButton } from "./RouteButton";
@@ -23,6 +25,7 @@ type Snapshot = {
       { text: string; opinion: string; reason: string }
     > | null;
     note?: string | null;
+    summary?: SummaryItem[];
   };
   source: {
     input_id?: string | null;
@@ -374,6 +377,7 @@ function HistoryView({
                 {detail.content.note || "无"}
               </p>
             </SurfaceCard>
+            {detail.content.summary && <SurfaceCard title="本版本研究摘要"><SummaryList items={detail.content.summary} /></SurfaceCard>}
             <SurfaceCard title="本版本工程核对">
               <p>工程核对不代表医学正确。</p>
               {detail.check ? (

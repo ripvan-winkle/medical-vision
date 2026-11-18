@@ -1,0 +1,18 @@
+[
+  {
+    "version": 2,
+    "pages": 4,
+    "page_text_lengths": [
+      915,
+      1650,
+      1994,
+      1171
+    ],
+    "fields": 92,
+    "failed": [],
+    "pdf_sha256": "4f75a94dd2ba68e9a527b577dd2070cd66b8a1e717e02bf6cc30e369d935cac5",
+    "json_sha256": "2e46156450585e22030f5d12f9d2bd4efc5b0dd88399e92f61c51e3ba09c2b83",
+    "method": "Owner native Save as PDF; each page browser timestamp/title and bound URL/page number validated then excluded; NFKC/whitespace and verified 页/长/见 font mapping; completed displayed 已完成",
+    "e3_null": true
+  }
+]

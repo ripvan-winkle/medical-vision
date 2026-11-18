@@ -1,0 +1,11 @@
+{
+  "bounds": {
+    "inner": 390,
+    "left": 57,
+    "right": 333,
+    "width": 276,
+    "headerLeft": 0,
+    "scroll": 390
+  },
+  "method": "Fresh 390px load; previous resize screenshots caught margin transition, and initial 280px/40px test thresholds ignored nested card padding. Correct bounds validate left/right against viewport and readable width."
+}

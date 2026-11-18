@@ -1,0 +1,29 @@
+{
+  "threeEntriesPreserved": true,
+  "threeRoundsPersisted": [
+    {
+      "refs": [
+        "E1"
+      ],
+      "status": "succeeded"
+    },
+    {
+      "refs": [
+        "E1"
+      ],
+      "status": "succeeded"
+    },
+    {
+      "refs": [],
+      "status": "succeeded"
+    }
+  ],
+  "unreadableCannotAdd": true,
+  "readRetryRecovered": true,
+  "bodyIdentity": {
+    "formal": true,
+    "machineAbsent": true
+  },
+  "legacyReportNoSummary": true,
+  "legacyJSONDownloaded": true
+}

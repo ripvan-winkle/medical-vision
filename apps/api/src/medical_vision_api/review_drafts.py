@@ -34,6 +34,7 @@ class DraftWrite(BaseModel):
     adopt_revision: bool = False
     items: dict[str, DraftItem]
     note: str = Field(max_length=8192)
+    summary: list[dict] | None = None
 
 
 class DraftDiscard(BaseModel):
@@ -255,6 +256,8 @@ def put_draft(
     if set(body.items) != set(REFERENCES):
         raise HTTPException(422, "草稿须包含五项")
     payload = body.model_dump(exclude={"base_revision_id", "adopt_revision"})
+    if body.summary is None:
+        payload.pop("summary", None)
     if "base_revision_id" in body.model_fields_set:
         payload["base_revision_id"] = (
             str(body.base_revision_id) if body.base_revision_id else None
@@ -300,6 +303,13 @@ def put_draft(
                     .first()
                 )
                 revision = prior["revision"] if prior else 0
+                if body.summary is not None:
+                    from .summary_sources import validate_summary
+                    validate_summary(conn, user["id"], run_id, body.summary)
+                    if body.summary:
+                        content["summary"] = body.summary
+                elif prior and prior["content"].get("summary"):
+                    content["summary"] = prior["content"]["summary"]
                 if (
                     body.base_revision_id
                     and not conn.execute(
@@ -334,6 +344,7 @@ def put_draft(
                     not prior
                     and body.base_revision_id is None
                     and not body.note
+                    and not content.get("summary")
                     and all(
                         item.text is None
                         and item.opinion == "未复核"

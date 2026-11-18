@@ -2,7 +2,7 @@
 
 import unicodedata
 import uuid
-from typing import Annotated, Literal, TypedDict, cast
+from typing import Annotated, Literal, NotRequired, TypedDict, cast
 
 from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -32,6 +32,7 @@ class EffectiveItem(TypedDict):
 class EffectiveContent(TypedDict):
     items: dict[str, EffectiveItem]
     note: str
+    summary: NotRequired[list[dict]]
 
 
 class RevisionSummary(TypedDict):
@@ -70,6 +71,7 @@ class SaveBody(BaseModel):
     source_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
     items: dict[str, DraftItem]
     note: str = Field(max_length=8192)
+    summary: list[dict] | None = None
 
 
 def normalized(value: str) -> str:
@@ -106,8 +108,7 @@ def request_fingerprint(body):
             "reason": reason if reason.strip() else "",
         }
     note = normalized(body.note)
-    return digest(
-        {
+    value = {
             "base_revision_id": str(body.base_revision_id)
             if body.base_revision_id
             else None,
@@ -115,7 +116,9 @@ def request_fingerprint(body):
             "items": items,
             "note": note if note.strip() else "",
         }
-    )
+    if body.summary is not None:
+        value["summary"] = body.summary
+    return digest(value)
 
 
 def source_snapshot(conn, run_id):
@@ -313,6 +316,14 @@ def save(
                     "items": items,
                     "note": note if note.strip() else "",
                 }
+                if body.summary is not None:
+                    from .summary_sources import validate_summary
+                    validate_summary(conn, user["id"], run_id, body.summary)
+                    selected_summary = body.summary
+                else:
+                    selected_summary = prior.get("summary", [])
+                if selected_summary:
+                    content["summary"] = selected_summary
                 if content == prior:
                     status, receipt = (
                         200,

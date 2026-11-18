@@ -54,7 +54,7 @@ def report_source(value):
 
 
 def report_content(value):
-    result = pick(value, ("items", "note"))
+    result = pick(value, ("items", "note", "summary"))
     if isinstance(result, dict) and isinstance(result.get("items"), dict):
         result["items"] = {
             key: pick(item, ("text", "opinion", "reason"))

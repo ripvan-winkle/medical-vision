@@ -1,0 +1,59 @@
+[
+  {
+    "version": 1,
+    "summary": [
+      {
+        "kind": "answer",
+        "refs": [
+          "E3",
+          "K3"
+        ]
+      },
+      {
+        "kind": "knowledge",
+        "refs": [
+          "K2"
+        ]
+      },
+      {
+        "kind": "knowledge",
+        "refs": [
+          "K4"
+        ]
+      }
+    ],
+    "checkStatus": "completed",
+    "e3Null": true,
+    "selectedCheckMatched": true,
+    "desktopGenerated": true
+  },
+  {
+    "version": 2,
+    "summary": [
+      {
+        "kind": "answer",
+        "refs": [
+          "E3",
+          "K3"
+        ]
+      },
+      {
+        "kind": "knowledge",
+        "refs": [
+          "K4"
+        ]
+      },
+      {
+        "kind": "answer",
+        "refs": [
+          "E4",
+          "K4"
+        ]
+      }
+    ],
+    "checkStatus": "completed",
+    "e3Null": true,
+    "selectedCheckMatched": true,
+    "desktopGenerated": true
+  }
+]

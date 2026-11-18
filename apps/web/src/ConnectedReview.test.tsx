@@ -580,3 +580,31 @@ it("treats a definite validation rejection as failed without losing input", asyn
   await screen.findByText("草稿已同步。");
   expect(writes).toBe(2);
 });
+
+it("synchronizes a selected summary even when restored content has reordered fields", async () => {
+  let written: DraftContent | undefined;
+  const item = {
+    id: "source-one", kind: "answer", run_id: "run-a", body_key: "machine:base", body_label: "机器原稿", turn_id: "turn-a",
+    text: "合成回答", references: ["E3"], evidence: [{reference:"E3", label:"积液", score:null}], knowledge_refs: [],
+  };
+  const restored = {note:"旧备注", items:Object.fromEntries(originals.map(o=>[o.reference,{reason:"",opinion:"未复核",text:null}]))};
+  vi.stubGlobal("fetch", vi.fn((path: string, options?: RequestInit) => {
+    if (options?.method === "PUT") {
+      const body = JSON.parse(String(options.body));
+      written = {items:body.items,note:body.note,summary:body.summary};
+      return response({outcome:"applied",revision:2});
+    }
+    if (path.endsWith("/run-a")) return source();
+    if (path.endsWith("/draft")) return response({base,draft:{base_token:base,revision:1,content:restored}});
+    return response({},404);
+  }));
+  mount();
+  await screen.findByText("草稿已同步。");
+  const detail = {owner:"owner-a",runId:"run-a",item,action:"add",handled:false};
+  fireEvent(window, new CustomEvent("vision-summary-change", {detail}));
+  expect(detail.handled).toBe(true);
+  expect(await screen.findByText("合成回答")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button",{name:"同步草稿"}));
+  await screen.findByText("草稿已同步。");
+  expect(written?.summary).toEqual([item]);
+});

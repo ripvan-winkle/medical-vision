@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { Alert, Button } from "./ui-contract/components";
 import { Review, ReviewHeading, type ReviewOriginal } from "./Review";
+import { SummaryList } from "./SummaryList";
 import { FormalSave, type FormalSaveHandle } from "./FormalSave";
+import type { SummaryEvent } from "./SummaryButton";
 import {
   readMarker,
   readSaveMarker,
@@ -56,8 +58,14 @@ const blank = (originals: ReviewOriginal[]): DraftContent => ({
   ),
   note: "",
 });
+const canonicalValue = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(canonicalValue);
+  if (value && typeof value === "object")
+    return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, canonicalValue(item)]));
+  return value;
+};
 const same = (a: unknown, b: unknown) =>
-  JSON.stringify(a) === JSON.stringify(b);
+  JSON.stringify(canonicalValue(a)) === JSON.stringify(canonicalValue(b));
 
 export function ConnectedReview(props: Props) {
   const memory = useDraftMemory();
@@ -130,6 +138,7 @@ function DraftReview({
       entryRef.current = value;
       drafts.set(runId, value);
       setEntry(value);
+      queueMicrotask(() => window.dispatchEvent(new Event("vision-summary-updated")));
     },
     [drafts, runId],
   );
@@ -264,6 +273,7 @@ function DraftReview({
                 !same(current.content, {
                   items: frozen.body.items,
                   note: frozen.body.note,
+                  ...(frozen.body.summary !== undefined ? { summary: frozen.body.summary } : {}),
                 });
               setCurrent({ ...current, dirty: changed });
               setMode(changed ? "dirty" : "clean");
@@ -364,6 +374,7 @@ function DraftReview({
         const changed = !same(current.content, {
           items: frozen.body.items,
           note: frozen.body.note,
+          ...(frozen.body.summary !== undefined ? { summary: frozen.body.summary } : {}),
         });
         setCurrent({
           ...current,
@@ -434,10 +445,28 @@ function DraftReview({
     if (!active || !current) return;
     generation.current++;
     historyGrants.delete(runId);
-    setCurrent({ ...current, content, dirty: true });
+    setCurrent({ ...current, content: {...content, ...(current.content.summary ? {summary:current.content.summary} : {})}, dirty: true });
     if (mode === "clean" || mode === "dirty" || mode === "rejected")
       setMode("dirty");
   }
+  useEffect(() => {
+    function changeSummary(event: Event) {
+      const detail = (event as CustomEvent<SummaryEvent>).detail;
+      const current = entryRef.current;
+      if (!active || !owner || !current || current.owner !== owner || detail.owner !== owner || detail.runId !== runId || busy.current || current.pending || readSaveMarker(runId) || !["clean", "dirty", "rejected"].includes(mode)) return;
+      const items = current.content.summary ?? [];
+      const next = detail.action === "add" ? (items.some(x => x.id === detail.item.id) ? items : [...items, detail.item]) : items.filter(x => x.id !== detail.item.id);
+      detail.handled = true;
+      if (next.length === items.length && next.every((x,i) => x.id === items[i].id)) return;
+      generation.current++;
+      historyGrants.delete(runId);
+      setCurrent({...current, content:{...current.content, summary:next}, dirty:true});
+      setMode("dirty");
+      window.dispatchEvent(new Event("vision-summary-updated"));
+    }
+    window.addEventListener("vision-summary-change", changeSummary);
+    return () => window.removeEventListener("vision-summary-change", changeSummary);
+  }, [active, owner, runId, historyGrants, setCurrent, mode]);
   useEffect(() => {
     const status =
       mode === "loading"
@@ -845,6 +874,13 @@ function DraftReview({
             onConfirmedSave={confirmedSave}
             onStatusChange={onFormalStatusChange}
           />
+          <section aria-label="研究摘要">
+            <h3>研究摘要</h3>
+            <SummaryList items={entry.content.summary ?? []} onRemove={(item) => {
+              const detail: SummaryEvent = { owner, runId, item, action: "remove", handled: false };
+              window.dispatchEvent(new CustomEvent("vision-summary-change", { detail }));
+            }} />
+          </section>
           {historyPrompt && (
             <div
               ref={historyDialogRef}
@@ -871,7 +907,11 @@ function DraftReview({
                   historySaveGeneration.current = generation.current;
                   historySourceGeneration.current =
                     sourceGeneration.current.number;
-                  saveRef.current?.saveForHistory();
+                  const error = saveRef.current
+                    ? saveRef.current.saveForHistory()
+                    : "正式保存尚未就绪，请稍后重试。";
+                  if (error) setHistoryError(error);
+                  else setHistoryError("");
                   historySaveOperation.current = saveOperation.current;
                 }}
               >

@@ -1,3 +1,4 @@
+import { SummaryList } from "./SummaryList";
 import { useEffect, useRef, useState } from "react";
 import "./report/print.css";
 import { useLocation, useNavigate, useParams } from "react-router";
@@ -576,6 +577,7 @@ function ReportView({
                 <SurfaceCard title="总体备注">
                   <p style={{ whiteSpace: "pre-wrap" }}>{show(visible.note)}</p>
                 </SurfaceCard>
+                {visible.summary && <SurfaceCard title="本版本研究摘要"><SummaryList items={visible.summary} /></SurfaceCard>}
                 <SurfaceCard title="所选工程核对">
                   <p>
                     尝试 {visible.check?.attempt}；状态：

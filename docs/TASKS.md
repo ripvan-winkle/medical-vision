@@ -1,24 +1,35 @@
 # Medical Vision 当前任务
 
-### v0.12 执行方案（2026-11-18）
+### v0.13 本地技术验收完成（2026-11-18）
 
-- 从 v0.11 `d7229c6` 实现 v0.12 四组功能，12 组通过 Lead 独立验收。三处入口、知识／混合问答、精确原文快照、双视口与迟到响应均实测。前端 225 项、后端常规 144 项、专用 PostgreSQL 15 项通过。问题和上下文留在本地，无新增模型或真实 CV 请求，代码与验收收录于 v0.12 交付。 [最终验收](acceptance/v0.12/LEAD-REPORT.md) · [本地复现](versions/v0.12/local-acceptance.md)
+- Owner 已在本轮授权归档并推送 v0.13，Lead 从独立候选提交本版代码、验收和复盘；远端回执在完成后补记。
 
-### v0.11 开发候选（2026-11-18）
+- 从已交付 v0.12 的 `2b3abad` 实现 v0.13，四组任务及 16 组本地技术验收已完成，问题与复核记录保留。覆盖两类摘要、两个正式版本及长中文多页 PDF／JSON 一致性。 [版本计划](versions/v0.13-plan.md) · [执行方案](versions/v0.13/development-handoff.md)
+- 16/16 组本地技术验收通过，B 阶段本地主链收口。旧基准提示回修、两版保存、两号两图／迟到响应、390px 与累计回归通过。两版 CDP PDF 各 4 页；Owner 完成原生取消和另存 v2，Lead 独立核对原生 4 页、92 字段及返回后正文／Check／JSON 均一致。代码未提交推送，未进入 v0.14。 [最终验收](acceptance/v0.13/LEAD-REPORT.md) · [本地步骤](versions/v0.13/local-acceptance.md) · [复盘](versions/v0.13-retrospective.md)
 
-- 以已推送的 v0.10 `84bd1e5` 为基线，Dev 在独立候选实现 V11-01～04，Lead 助手已独立核对 12 格。Ego 补验了桌面读取和 390px 提交的跨 Run 迟到响应，两个 Run 的记录和操作均正确。前端 221 项、后端常规 142 项及专用 PostgreSQL 6 项通过。自由问题留在本地，代码与验收收录于 v0.11 交付。 [版本计划](versions/v0.11-plan.md) · [开发执行单](versions/v0.11/development-handoff.md) · [最终验收](acceptance/v0.11/LEAD-REPORT.md)
+### v0.12 交付（2026-11-18）
+
+- 提交 `2b3abad22d11d09d7e7bf4e4f25a5859a5a7fec2` 仅收录 24 个 v0.12 文件，独立发布工作区干净。原始私有数据和主目录并行生产包保留。 [复盘](versions/v0.12-retrospective.md)
+- 远端完整 SHA 已核对。GitHub 0 个 Actions 工作流、0 条运行、0 个检查及 0 条提交状态。汇总 pending 来自空状态集合，本次无 CI 成功结论。
+- 从 v0.11 `d7229c6` 实现 v0.12 四组功能，12 组通过 Lead 独立验收。三处入口、知识／混合问答、精确原文快照、双视口与迟到响应均实测。前端 225 项、后端常规 144 项、专用 PostgreSQL 15 项通过。问题和上下文留在本地，无新增模型或真实 CV 请求，已推送 origin/dev 的 `2b3abad`。 [最终验收](acceptance/v0.12/LEAD-REPORT.md) · [本地复现](versions/v0.12/local-acceptance.md)
+
+### v0.11 交付（2026-11-18）
+
+- 本版提交为 `d7229c6c2048874ea56184769fc6e73cb6eadb62`，仅包含 25 个明确的 v0.11 文件。独立发布工作区干净。 [复盘](versions/v0.11-retrospective.md) · [迁移与回退](versions/v0.11/release-handoff.md)
+- GitHub 无已配置的 Actions 工作流，本提交 0 条 workflow run、0 个 check run、0 条 commit status；汇总接口的 pending 对应空状态集合，本轮没有 CI 成功结论。生产部署包及其他未提交改动保留。
+- 以已推送的 v0.10 `84bd1e5` 为基线，Dev 在独立候选实现 V11-01～04，Lead 助手已独立核对 12 格。Ego 补验了桌面读取和 390px 提交的跨 Run 迟到响应，两个 Run 的记录和操作均正确。前端 221 项、后端常规 142 项及专用 PostgreSQL 6 项通过。自由问题留在本地，已推送 origin/dev 的 d7229c6，远端完整 SHA 已核对。 [版本计划](versions/v0.11-plan.md) · [开发执行单](versions/v0.11/development-handoff.md) · [最终验收](acceptance/v0.11/LEAD-REPORT.md)
 
 ### v0.10 本地候选验收（2026-11-18）
 
-- Lead 助手已独立验收 v0.10 本地候选。保留首笔 E1/K1，修复版 E2–E5 四条真实结构与内容通过，普通页双视口 5/5，可回看精确原文及分数限制。首轮语义和结构失败证据保留。前端 217 项，后端常规 141 项、专用 54 项通过。代码与证据收录于 v0.10 交付。 [最终验收](acceptance/v0.10/BAILIAN-COVERAGE-LEAD-REPORT.md)
-- V10-04 阶段 A 本地累积回归通过。普通入口、合成 PNG/JPEG、草稿刷新与正式保存、历史选定 Check、固定报告／下载 JSON 及合成旧快照均已核对。前端 210 项、后端 117 项通过（89 项跳过）。 [V10-04 Lead 复核](acceptance/v0.10/V10-04-LEAD-REPORT.md) · [本地复盘](versions/v0.10-retrospective.md)
+- Lead 助手已独立验收 v0.10 本地候选。保留首笔 E1/K1，修复版 E2–E5 四条真实结构与内容通过，普通页双视口 5/5。首轮失败证据保留。前端 217 项，后端常规 141 项、专用 54 项通过。代码、验收和复盘已推送到 `origin/dev` 的 `84bd1e5`，远端已核对。 [最终验收](acceptance/v0.10/BAILIAN-COVERAGE-LEAD-REPORT.md)
+- V10-04 阶段 A 本地累积回归通过。普通入口、合成 PNG/JPEG、草稿刷新与正式保存、历史选定 Check、固定报告／下载 JSON 及合成旧快照均已核对。前端 210 项、后端 117 项通过（89 项跳过）。候选保留本地。 [V10-04 Lead 复核](acceptance/v0.10/V10-04-LEAD-REPORT.md) · [本地复盘](versions/v0.10-retrospective.md)
 - 历史首笔合成 E1 与公开 K1 真实请求 HTTP 200，结构、引用和材料支持通过。正文引用大小写补丁合入后独立复跑 14 项通过，首笔响应散列相同。 [首笔验收与补验](acceptance/v0.10/BAILIAN-E1-K1-LEAD-REPORT.md) · [来源与字段](versions/v0.10/bailian-source-review.md)
 - V10-03 页面和失败恢复已通过独立复核。双视口可信关闭 10/10，重试双触发只发一次，切图和切号后释放的旧响应没有覆盖页面，隔离 Run／CV 尝试／版本计数相同。 [V10-03 Lead 复核](acceptance/v0.10/V10-03-LEAD-REPORT.md)
 - V10-01 和 V10-02 在独立候选 `/private/tmp/medical-vision-v10-candidate` 通过 Lead 独立复核，基线 `710c67f`。检索 25 格命中、5 格无匹配；本地替身 30 格通过机器断言与 Lead 逐条语义核对，隔离合成数据库验证归属和错误引用。 [V10-01](acceptance/v0.10/V10-01-LEAD-REPORT.md) · [V10-02](acceptance/v0.10/V10-02-LEAD-REPORT.md) · [执行单](versions/v0.10/development-handoff.md)
 
 ### v0.9 交付状态（2026-11-17）
 
-- v0.9 Dev 隔离候选已交付，并通过 [Lead 本机复核](acceptance/v0.9/LEAD-REPORT.md)，已完成助手代验，[本机步骤](acceptance/v0.9/LOCAL-ACCEPTANCE.md)保留供复现。已验证一张获准样例本机 CV、五项原文、PNG／JPEG 输入、知识故障恢复、切号与保存报告；最终规则用已存 Evidence 回放，旧版兼容为合成回放。v0.9 [复盘](versions/v0.9-retrospective.md)已整理，v0.10–v0.17 继续规划。
+- v0.9 已完成助手代验并推送到 `origin/dev`（`710c67f`）。已验证一张获准样例本机 CV、五项原文、PNG／JPEG 输入、知识故障恢复、切号与保存报告；最终规则用已存 Evidence 回放，旧版兼容为合成回放。关闭补验为双视口 10/10 通过。 [Lead 复核](acceptance/v0.9/LEAD-REPORT.md) · [本机复现步骤](acceptance/v0.9/LOCAL-ACCEPTANCE.md) · [复盘](versions/v0.9-retrospective.md) · [v0.10 规划](versions/v0.10-plan.md)
 
 ### v0.9–v0.17 规划（2026-11-17）
 
