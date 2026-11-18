@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Drawer } from "antd";
-import { Alert, Button } from "./ui-contract/components";
+import { Alert, Button, Disclosure, StatusTag } from "./ui-contract/components";
 import { useDraftMemory } from "./DraftMemory";
 import { SummaryButton } from "./SummaryButton";
 
@@ -36,12 +36,14 @@ export function KnowledgeDrawer({
   reference,
   catalogSha,
   onClose,
+  onEvidence,
   onIdentityFailure,
 }: {
   runId: string;
   reference: string | null;
   catalogSha?: string | null;
   onClose: () => void;
+  onEvidence?: (reference: string) => void;
   onIdentityFailure: (reason: "401" | "503") => void;
 }) {
   const [state, setState] = useState<State | null>(null);
@@ -123,19 +125,26 @@ export function KnowledgeDrawer({
     active
       ? state
       : null;
+  const entry = current?.status === "ready" ? current.entry : undefined;
+  const draftBase = memory?.drafts.get(runId)?.base;
   return (
     <Drawer
-      title="通用知识（非本图证据）"
+      title={<div className="research-drawer-title">通用知识{entry && <StatusTag status="info">{entry.label}</StatusTag>}</div>}
+      className="research-detail-drawer"
+      footer={<div className="knowledge-drawer-actions">
+        {entry?.display_sha256 && draftBase && (
+          <SummaryButton runId={runId} base="machine" bodyKey={`machine:${draftBase}`} kind="knowledge" reference={entry.reference} displaySha={entry.display_sha256} knowledgeMode={catalogSha ? "local" : "catalog"} onIdentityFailure={onIdentityFailure} />
+        )}
+        <Button type="primary" onClick={onClose}>关闭</Button>
+      </div>}
       placement="right"
       open={reference !== null && active}
       onClose={onClose}
       size="min(480px, 100vw)"
       motion={{ motionAppear: false, motionEnter: false, motionLeave: false }}
     >
-      <div className="evidence-details">
-        <p>
-          通用知识与当前影像证据分开；不能据此推断本图的发现、位置、侧别或诊断。
-        </p>
+      <div className="evidence-details research-drawer-body">
+        <Alert type="info" showIcon title="通用知识" description="通用知识与当前影像证据分开；不能据此推断本图的发现、位置、侧别或诊断。" />
         {!current || current.status === "loading" ? (
           <p role="status">正在读取知识…</p>
         ) : null}
@@ -160,25 +169,27 @@ export function KnowledgeDrawer({
             </Button>
           </>
         )}
-        {current?.status === "ready" && current.entry && (
+        {entry && (
           <>
-            <h3>{current.entry.label}</h3>
-            {current.entry.display_sha256 && memory?.drafts.get(runId)?.base && <SummaryButton runId={runId} base="machine" bodyKey={`machine:${memory.drafts.get(runId)!.base}`} kind="knowledge" reference={current.entry.reference} displaySha={current.entry.display_sha256} knowledgeMode={catalogSha ? "local" : "catalog"} onIdentityFailure={onIdentityFailure} />}
-            <p>{current.entry.concept}</p>
-            <p>{current.entry.limitation}</p>
-            <h4>原文短片段</h4>
-            <blockquote>{current.entry.excerpt}</blockquote>
-            <p>
-              {current.entry.organization} · {current.entry.version}
-            </p>
-            <p>{current.entry.location}</p>
-            <a
-              href={current.entry.url}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              查看原文：{current.entry.title}
-            </a>
+            <h3 className="detail-section-title">概念说明</h3>
+            <p>{entry.concept}</p>
+            <h3 className="detail-section-title">适用范围</h3>
+            <p>{entry.limitation}</p>
+            <h3 className="detail-section-title">知识来源</h3>
+            <StatusTag status="neutral">{entry.organization}</StatusTag>
+            <Disclosure label="查看来源详情">
+              <blockquote>{entry.excerpt}</blockquote>
+              <p>{entry.organization} · {entry.version}</p>
+              <p>{entry.location}</p>
+              <a href={entry.url} target="_blank" rel="noopener noreferrer">查看原文：{entry.title}</a>
+            </Disclosure>
+            {onEvidence && reference && (
+              <>
+                <h3 className="detail-section-title">本张影像的模型依据</h3>
+                <p>本次运行的影像证据与上述通用知识分开展示。</p>
+                <Button onClick={() => onEvidence(reference)}>查看该项依据</Button>
+              </>
+            )}
           </>
         )}
       </div>

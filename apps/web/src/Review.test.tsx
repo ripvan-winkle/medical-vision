@@ -86,9 +86,8 @@ it("edits five local opinions, preserves reasons and original evidence, and loca
   vi.stubGlobal("fetch", fetchMock);
   renderRun();
   fireEvent.click(await screen.findByRole("tab", { name: "人工复核" }));
-  expect(screen.getByText(/0.8 不等于 80% 患病概率/)).toBeTruthy();
+  expect(screen.getByText(/复核对象是/)).toBeTruthy();
   expect(screen.getByText(/刷新、离开页面或切换账号会丢失/)).toBeTruthy();
-  expect(screen.getByText(/原机器稿的检查结果不适用于人工稿/)).toBeTruthy();
   const first = screen.getByRole("group", { name: "肺不张的复核意见" });
   fireEvent.click(within(first).getByLabelText("存疑"));
   expect(screen.getByText(/请填写此意见的理由/)).toBeTruthy();
@@ -110,12 +109,12 @@ it("edits five local opinions, preserves reasons and original evidence, and loca
   });
   expect(screen.getAllByText(/a的肺不张机器原稿/).length).toBeGreaterThan(0);
   expect(within(screen.getByLabelText("积液的证据 E3")).getByText("缺失")).toBeTruthy();
-  fireEvent.click(screen.getAllByText("机器原稿与人工稿对照")[0]);
+  fireEvent.click(screen.getByText("编辑人工解释"));
   fireEvent.click(
     screen.getByRole("button", { name: "定位肺不张的原始证据（E1）" }),
   );
   expect(
-    await screen.findByRole("dialog", { name: "证据详情（只读）" }),
+    await screen.findByRole("dialog", { name: /^依据/ }),
   ).toBeTruthy();
   expect(
     fetchMock.mock.calls.every(([path]) =>
@@ -199,6 +198,6 @@ it("marks all five opinions complete without turning a missing score into zero",
       ).getByLabelText("认可"),
     );
   }
-  expect(screen.getByText(/五项意见均已填写；内容仍仅在本页面/)).toBeTruthy();
+  expect(screen.getAllByRole("radio", { name: "认可", checked: true })).toHaveLength(5);
   expect(within(screen.getByRole("tabpanel", { name: "人工复核" })).getByText("缺失")).toBeTruthy();
 });

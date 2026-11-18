@@ -1,0 +1,16 @@
+# Explicit opt-in only after external-call authorization and network approval.
+services:
+  api:
+    environment:
+      VISION_EXPLANATION_ENABLED: "1"
+      VISION_EXPLAINER_BASE_URL: ${VISION_EXPLAINER_BASE_URL:?provide approved HTTPS endpoint}
+      VISION_EXPLAINER_MODEL: ${VISION_EXPLAINER_MODEL:?provide approved model}
+      VISION_EXPLAINER_API_KEY_FILE: /run/secrets/explainer_api_key
+    secrets: [explainer_api_key]
+    networks: [default, vision_approved_egress]
+secrets:
+  explainer_api_key:
+    file: ${VISION_EXPLAINER_SECRET_FILE:?provide explanation secret file}
+networks:
+  vision_approved_egress:
+    external: true

@@ -1,4 +1,5 @@
-export { Alert, Button, Input, Select, Switch, Table, Tag, Typography } from 'antd'
+export { Alert, Button, Input, Select, Switch, Tag, Typography } from 'antd'
+export { Table } from './Table'
 export { AppShell } from './AppShell'
 export type { AppShellProps, ShellUser } from './AppShell'
 export { EmptyState } from './EmptyState'

@@ -49,7 +49,7 @@ export function RevisionShortcuts({
 
   const current = active && owner && result?.scope === scope ? result : null;
   return (
-    <>
+    <div className="revision-shortcut-actions">
       {(["history", "report"] as const).map((mode) => (
         <Popover
           key={mode}
@@ -106,10 +106,10 @@ export function RevisionShortcuts({
             aria-expanded={open === mode}
             aria-label={mode === "history" ? "历史" : undefined}
           >
-            {mode === "history" ? "历史" : "查看报告（选择版本）"}
+            {mode === "history" ? "历史" : "查看报告"}
           </Button>
         </Popover>
       ))}
-    </>
+    </div>
   );
 }

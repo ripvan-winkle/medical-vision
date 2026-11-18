@@ -19,6 +19,7 @@ import { request } from "./identity";
 import { RunGroups } from "./RunGroups";
 import { RunEntry, startResearchRun } from "./Research";
 import { canonicalLabels } from "./Review";
+import { SampleLearningDetails, type SampleLearning } from "./SampleLearning";
 import {
   Alert,
   Button,
@@ -42,8 +43,10 @@ type Sample = {
   sha256?: string | null;
   input_sha256?: string | null;
   processing?: string | null;
+  sample_learning?: SampleLearning;
 };
 type Details = {
+  sample_learning?: SampleLearning;
   source_label: string;
   source_kind: string;
   view_evidence: string;
@@ -211,7 +214,6 @@ export function Workspace({ onIdentityFailure }: Props) {
           </RouteButton>
         }
       />
-      <RecentStudies onIdentityFailure={onIdentityFailure} />
       <SurfaceCard
         title="上传自己的图片"
         description="PNG / JPEG · 单张 · 最大 10 MiB"
@@ -322,6 +324,9 @@ export function Workspace({ onIdentityFailure }: Props) {
         {sampleDialog?.kind === "source" && (
           <div className="detail-facts">
             {[["来源", sampleDialog.sample.label], ["视位证据", sampleDialog.sample.view_evidence], ["处理", sampleDialog.sample.processing], ["原始摘要", sampleDialog.sample.input_sha256], ["样例摘要", sampleDialog.sample.sha256]].map(([label, value]) => <div className="detail-fact" key={label}><span>{label}</span><span>{value || "未记录"}</span></div>)}
+            {sampleDialog.sample.sample_learning && (
+              <SampleLearningDetails sample={sampleDialog.sample.sample_learning} />
+            )}
           </div>
         )}
         {sampleDialog?.kind === "zoom" && (
@@ -336,6 +341,7 @@ export function Workspace({ onIdentityFailure }: Props) {
         showIcon
         title="仅供研究与学习，不构成诊断。输入在本地处理，不调用模型。"
       />
+      <RecentStudies onIdentityFailure={onIdentityFailure} />
     </PageFrame>
   );
 }
@@ -575,6 +581,15 @@ function ConfirmForId({
               <div className="detail-fact"><span>来源类型</span><span>{details.source_kind === "sample" ? "研究样例" : "本人上传"}</span></div>
               <div className="detail-fact"><span>输入要求</span><span>单张 PNG / JPEG 正位胸片；视位需人工确认。</span></div>
               <div className="detail-fact"><span>记录与运行</span><span>开始分析时创建记录，并记录创建与更新时间。</span></div>
+              {details.sample_learning && (
+                <>
+                  <h3 className="detail-section-title">本例学习问题</h3>
+                  <p>{details.sample_learning.question}</p>
+                  <Disclosure label="查看样例来源与原标注">
+                    <SampleLearningDetails sample={details.sample_learning} />
+                  </Disclosure>
+                </>
+              )}
               <h3 className="detail-section-title">本次分析范围</h3>
               <div className="scope-tags">
                 {Object.values(canonicalLabels).map(label => <StatusTag key={label} status="info">{label}</StatusTag>)}
@@ -644,19 +659,6 @@ function ConfirmForId({
     </PageFrame>
   );
 }
-function RecordThumbnail({ id }: { id: string }) {
-  const [failed, setFailed] = useState(false);
-  return failed ? (
-    <span>缩略图不可用</span>
-  ) : (
-    <img
-      className="record-thumbnail"
-      src={`/api/image-records/${id}/thumbnail`}
-      alt="记录影像缩略图"
-      onError={() => setFailed(true)}
-    />
-  );
-}
 type RecentItem = {id:string; display_name:string; source_label:string; run_id:string; status:string; updated_at:string};
 const runLabel = (status: string | null | undefined) => ({queued:"等待",running:"处理中",succeeded:"已完成",failed:"失败",interrupted:"中断"} as Record<string,string>)[status || ""] || "未运行";
 function RecentStudies({onIdentityFailure}:Props) {
@@ -668,9 +670,34 @@ function RecentStudies({onIdentityFailure}:Props) {
     request<{items:RecentItem[]}>("/api/image-records-recent",{signal:c.signal}).then(v=>{if(!Array.isArray(v.items)) throw Error("invalid recent response"); if(!c.signal.aborted) setItems(v.items);}).catch(e=>{if(!c.signal.aborted){if(e instanceof Error && e.message==="401") onIdentityFailure("401"); else setError(true);}});
     return ()=>{c.abort();untrack?.();};
   },[memory?.active,memory?.owner,memory?.epoch,memory?.track,onIdentityFailure,retry]);
-  return <SurfaceCard title="最近研究" description="最多显示五条未归档的本人研究。">
-    {error ? <><Alert type="warning" showIcon title="最近研究读取失败。"/><Button onClick={()=>setRetry(x=>x+1)}>重试最近研究</Button></> : !items ? <p role="status">正在读取最近研究…</p> : !items.length ? <p>暂无可继续的研究。</p> : items.map(item=><div key={item.id} style={{display:"flex",flexWrap:"wrap",alignItems:"center",gap:"var(--space-2)",overflowWrap:"anywhere"}}><strong>{item.display_name}</strong><span>来源：{item.source_label} · {runLabel(item.status)} · {new Date(item.updated_at).toLocaleString()}</span><RouteButton to={`/runs/${item.run_id}`}>继续研究</RouteButton></div>)}
-  </SurfaceCard>;
+  return (
+    <SurfaceCard className="recent-studies" title="最近研究" description="最多五条未归档的本人研究。继续查看不会重新运行。">
+      {error ? (
+        <>
+          <Alert type="warning" showIcon title="最近研究读取失败。" />
+          <Button onClick={() => setRetry(x => x + 1)}>重试最近研究</Button>
+        </>
+      ) : !items ? (
+        <p role="status">正在读取最近研究…</p>
+      ) : (
+        <Table<RecentItem>
+          rowKey="id"
+          size="small"
+          pagination={false}
+          scroll={{ x: 640 }}
+          locale={{ emptyText: "暂无可继续的研究。" }}
+          dataSource={items}
+          columns={[
+            { title: "影像名称", dataIndex: "display_name" },
+            { title: "来源", dataIndex: "source_label" },
+            { title: "分析状态", render: (_, item) => runLabel(item.status) },
+            { title: "最近活动", render: (_, item) => new Date(item.updated_at).toLocaleString() },
+            { title: "操作", width: 88, ellipsis: false, render: (_, item) => <RouteButton type="text" to={`/runs/${item.run_id}`}>继续</RouteButton> },
+          ]}
+        />
+      )}
+    </SurfaceCard>
+  );
 }
 export function Records(props: Props) {
   const [params, setParams] = useSearchParams();
@@ -783,15 +810,14 @@ function RecordsMode({onIdentityFailure, params, setParams}: Props & {
     {narrow && !!visible?.items.length && <p>左右滑动表格可查看完整信息和操作。</p>}
     <SurfaceCard bodyStyle={{padding:0}}>{!visible&&!error&&<div className="table-feedback" role="status">加载中…</div>}
       {visible && (visible.items.length===0 ? <EmptyState title={(visible.counts?.[mode] ?? 0)>0 ? "没有符合条件的记录。" : mode==="archived"?"暂无已归档记录。":"暂无记录，请先选择影像。"} action={(visible.counts?.[mode] ?? 0)>0 ? <Button onClick={()=>apply(true)}>清空筛选</Button> : <RouteButton to="/">返回影像工作台</RouteButton>}/> : <Table rowKey="id" dataSource={visible.items} scroll={{x:1020}} pagination={false} columns={[
-        {title:"影像",width:96,render:(_,record)=><RecordThumbnail id={record.id}/>},
-        {title:"名称",width:narrow ? 192 : undefined,render:(_,record)=><span style={{overflowWrap:"anywhere"}}>{record.display_name || record.source_label}</span>},
+        {title:"名称",width:narrow ? 192 : undefined,render:(_,record)=>record.display_name || record.source_label},
         {title:"来源",dataIndex:"source_label"},
-        {title:"分析状态",render:(_,record)=><StatusTag status="neutral">{runLabel(record.run_status)}</StatusTag>},
+        {title:"分析状态",render:(_,record)=>runLabel(record.run_status)},
         {title:"复核状态",render:(_,record)=>reviewLabels[record.review_status] || "未保存版本"},
         {title:"最新版本",render:(_,record)=>record.latest_revision?`人工 v${record.latest_revision.number}`:"尚无正式版本"},
         {title:"创建时间",render:(_,record)=>record.created_at && new Date(record.created_at).toLocaleString()},
         {title:"更新时间",render:(_,record)=>new Date(record.updated_at).toLocaleString()},
-        {title:"操作",fixed:narrow ? undefined : "end",width:250,render:(_,record)=><><RouteButton to={`/records/${record.id}${query ? "?" + query : ""}`}>查看</RouteButton><RecordOrganization record={{...record,display_name:record.display_name || record.source_label}} onChanged={changed} onIdentityFailure={onIdentityFailure}/></>},
+        {title:"操作",fixed:narrow ? undefined : "end",width:250,ellipsis:false,render:(_,record)=><><RouteButton type="text" to={`/records/${record.id}${query ? "?" + query : ""}`}>查看</RouteButton><RecordOrganization tableActions record={{...record,display_name:record.display_name || record.source_label}} onChanged={changed} onIdentityFailure={onIdentityFailure}/></>},
       ]}/>)}
       <Toolbar className="table-feedback" right={<div className="pager" style={helper}><Button disabled={!visible || cursors.length===1} onClick={()=>setPage({query,cursors:cursors.slice(0,-1)})}>上一页</Button><span>第 {cursors.length} 页</span><Button disabled={!visible?.next_cursor} onClick={()=>{if(visible?.next_cursor)setPage({query,cursors:[...cursors,visible.next_cursor]});}}>下一页</Button><Button onClick={changed}>刷新列表</Button></div>}/>
     </SurfaceCard>

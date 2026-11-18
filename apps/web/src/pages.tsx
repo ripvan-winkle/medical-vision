@@ -581,20 +581,8 @@ function Users({
             pagination={false}
             columns={[
               { title: "用户名", dataIndex: "username" },
-              {
-                title: "角色",
-                render: (_, item) => (
-                  <StatusTag status="neutral">{item.role}</StatusTag>
-                ),
-              },
-              {
-                title: "状态",
-                render: (_, item) => (
-                  <StatusTag status={item.active ? "success" : "warning"}>
-                    {item.active ? "已开通" : "待设置"}
-                  </StatusTag>
-                ),
-              },
+              { title: "角色", dataIndex: "role" },
+              { title: "状态", render: (_, item) => item.active ? "已开通" : "待设置" },
             ]}
           />
         )}

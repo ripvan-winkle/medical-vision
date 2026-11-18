@@ -1,6 +1,7 @@
 # 文档索引
 
 - [产品需求](PRD.md)
+- [P2 样例全流程交付与验收 · v0.18–v0.24](versions/v0.18-v0.24-delivery-plan.md)
 - [v0.9–v0.17 用户整体验收](acceptance/v0.9-v0.17/USER-REVIEW.md)
 - [当前 81 张原型逐图矩阵](acceptance/v0.9-v0.17/PROTOTYPE-MATRIX.md)
 - [本地启动实核](acceptance/v0.9-v0.17/STARTUP-VERIFICATION.md)

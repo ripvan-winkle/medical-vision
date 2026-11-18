@@ -862,7 +862,7 @@ function DraftReview({
                 查看正式版本历史
               </Button>
             }
-            draftStatus={
+            draftStatus={(mode !== "clean" || !!entry.revision) && (
               <Alert
                 type={mode === "clean" ? "info" : "warning"}
                 showIcon
@@ -884,7 +884,7 @@ function DraftReview({
                               : "草稿服务暂不可用，本标签输入可能因刷新丢失。"
                 }
               />
-            }
+            )}
             ref={saveRef}
             runId={runId}
             entry={entry}
@@ -900,13 +900,15 @@ function DraftReview({
             onConfirmedSave={confirmedSave}
             onStatusChange={onFormalStatusChange}
           />
-          <section aria-label="研究摘要">
-            <h3>研究摘要</h3>
+          {Boolean(entry.content.summary?.length) && (
+          <details className="ui-native-disclosure">
+            <summary>管理已加入的摘要</summary>
             <SummaryList items={entry.content.summary ?? []} onRemove={(item) => {
               const detail: SummaryEvent = { owner, runId, item, action: "remove", handled: false };
               window.dispatchEvent(new CustomEvent("vision-summary-change", { detail }));
             }} />
-          </section>
+          </details>
+          )}
           {historyPrompt && (
             <div
               ref={historyDialogRef}

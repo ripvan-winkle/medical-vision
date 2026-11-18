@@ -10,7 +10,7 @@ const validName = (raw: string) => {
   const length = Array.from(trimName(raw)).length;
   return length >= 1 && length <= 80 ? "" : "名称须为 1–80 个字符。";
 };
-export function RecordOrganization({ record, onChanged, onIdentityFailure }: { record: RecordMeta; onChanged: () => void; onIdentityFailure: (reason: "401" | "503") => void }) {
+export function RecordOrganization({ record, onChanged, onIdentityFailure, tableActions }: { record: RecordMeta; onChanged: () => void; onIdentityFailure: (reason: "401" | "503") => void; tableActions?: boolean }) {
   const memory = useDraftMemory();
   const owner = memory?.owner, epoch = memory?.epoch, active = memory?.active;
   const [action, setAction] = useState<"rename" | "archive" | "restore" | null>(null);
@@ -82,8 +82,8 @@ export function RecordOrganization({ record, onChanged, onIdentityFailure }: { r
     finally { signal.removeEventListener("abort", aborted); inFlight.current = false; }
   }
   return <>
-    <Button onClick={() => open("rename")}>重命名</Button>{" "}
-    <Button onClick={() => open(record.archived ? "restore" : "archive")}>{record.archived ? "恢复" : "归档"}</Button>
+    <Button type={tableActions ? "text" : "default"} color={tableActions ? "primary" : undefined} variant={tableActions ? "text" : undefined} onClick={() => open("rename")}>重命名</Button>{" "}
+    <Button type={tableActions ? "text" : "default"} color={tableActions ? "primary" : undefined} variant={tableActions ? "text" : undefined} onClick={() => open(record.archived ? "restore" : "archive")}>{record.archived ? "恢复" : "归档"}</Button>
     <Modal title={action === "rename" ? "重命名记录" : action === "archive" ? "归档记录" : "恢复记录"} open={action !== null} onCancel={() => { if (phase !== "busy" && phase !== "unknown") setAction(null); }} footer={null} destroyOnHidden>
       {action === "rename" ? <><label htmlFor={`record-name-${record.id}`}>记录名称</label><Input.TextArea id={`record-name-${record.id}`} value={name} autoSize={{minRows:1,maxRows:3}} onChange={e=>setName(e.target.value)} disabled={phase === "busy" || phase === "unknown"} /><p>前后空白将移除；名称为 1–80 个字符。</p></> : <p>{action === "archive" ? "归档后可随时恢复，影像及已有研究成果会保留。" : "恢复到未归档列表，已有研究成果保持不变。"}</p>}
       {error && <Alert type="warning" showIcon title={error} />}

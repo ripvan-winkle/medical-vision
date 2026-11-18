@@ -542,3 +542,20 @@ button.app-header-title {
     .ui-page-overview .ui-page-actions { display: grid; grid-template-columns: 1fr; }
     .ui-page-overview .ui-page-actions .ant-btn { width: 100%; }
 }
+
+.ui-data-table .ant-table,
+.ui-data-table .ant-table-container,
+.ui-data-table .ant-table-header,
+.ui-data-table .ant-table-content,
+.ui-data-table .ant-table-cell {
+    border-radius: 0;
+}
+.ui-data-table .ant-table,
+.ui-data-table .ant-table-cell,
+.ui-data-table .ant-btn {
+    font-size: 12px;
+}
+.ui-data-table .ant-table-cell {
+    vertical-align: middle;
+    white-space: nowrap;
+}

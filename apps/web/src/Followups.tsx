@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { Drawer } from "antd";
+import { Drawer, Empty } from "antd";
+import { Send } from "lucide-react";
 import { useDraftMemory } from "./DraftMemory";
 import { SummaryButton } from "./SummaryButton";
 import { request } from "./identity";
-import { Alert, Button, SurfaceCard } from "./ui-contract/components";
+import { Alert, Button, Input, Select, SurfaceCard } from "./ui-contract/components";
 import "./followups.css";
 type Turn = {
   id: string;
@@ -39,6 +40,7 @@ export function Followups({
   onEvidence,
   onIdentityFailure,
   conversationOpen = true,
+  questionTarget,
   onSent,
 }: {
   runId: string;
@@ -46,6 +48,7 @@ export function Followups({
   onEvidence: (r: string) => void;
   onIdentityFailure: (r: "401" | "503") => void;
   conversationOpen?: boolean;
+  questionTarget?: string | null;
   onSent?: () => void;
 }) {
   const memory = useDraftMemory(),
@@ -312,29 +315,33 @@ export function Followups({
       title="证据追问"
       description="问题仅在本项目内处理；未保存草稿不会作为依据。"
     >
-      <label htmlFor="followup-base">正文依据</label>{" "}
-      <select
-        id="followup-base"
-        value={base}
-        onChange={(e) => {
-          setBase(e.target.value);
-          try {
-            sessionStorage.setItem(basisKey, e.target.value);
-          } catch {
-            /* storage unavailable */
-          }
-          setNotice("");
-          setQuestion("");
-        }}
-      >
-        <option value="machine">机器原稿</option>
-        {versions?.scope === JSON.stringify([owner, epoch, runId]) &&
-          versions.items.map((x) => (
-            <option key={x.id} value={x.id}>
-              已保存版本 v{x.number}
-            </option>
-          ))}
-      </select>
+      <div className="followups-context">
+        <label htmlFor="followup-base">正文依据</label>
+        <Select
+          id="followup-base"
+          aria-label="正文依据"
+          size="small"
+          virtual={false}
+          value={base}
+          options={[
+            { value: "machine", label: "机器原稿" },
+            ...(versions?.scope === JSON.stringify([owner, epoch, runId])
+              ? versions.items.map(item => ({ value: item.id, label: `已保存版本 v${item.number}` }))
+              : []),
+          ]}
+          onChange={value => {
+            setBase(value);
+            try {
+              sessionStorage.setItem(basisKey, value);
+            } catch {
+              /* storage unavailable */
+            }
+            setNotice("");
+            setQuestion("");
+          }}
+        />
+        <span>仅基于所选正文与本次运行的证据。模型分数未经校准。</span>
+      </div>
       {versions?.scope === JSON.stringify([owner, epoch, runId]) &&
         versions.failed && (
           <p role="alert">保存版本列表暂不可用，机器原稿仍可选择。</p>
@@ -355,14 +362,14 @@ export function Followups({
       {current?.status === "ready" && (
         <>
           <p>
-            当前依据：{current.value?.label}；模型分数未经校准，不是概率或诊断。
+            当前依据：{current.value?.label}
           </p>
           {conversationOpen && items.length === 0 && (
-            <p>当前正文还没有追问。</p>
+            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="当前正文还没有追问。" />
           )}
           {conversationOpen &&
             items.map((turn) => (
-              <div key={turn.id}>
+              <article className="followup-turn" key={turn.id}>
                 <p>
                   <strong>问题：</strong>
                   {turn.question}
@@ -416,39 +423,39 @@ export function Followups({
                       ))}
                   </>
                 )}
-              </div>
+              </article>
             ))}
-          <p>建议问题（选择后可修改）：</p>
-          <div className="followups-suggestions">
+          <div className="followups-suggestions" aria-label="建议问题（选择后可修改）">
             {[
-              "E1 的来源是什么？",
+              questionTarget ? `${questionTarget} 的分数和来源是什么？` : "E1 的来源是什么？",
               "肺不张是什么意思？",
               "E1 的分数及肺不张的概念是什么？",
               "这个分数意味着什么？",
               "能判断侧别吗？",
             ].map((x) => (
-              <Button key={x} disabled={pending} onClick={() => setQuestion(x)}>
+              <Button size="small" key={x} disabled={pending} onClick={() => setQuestion(x)}>
                 {x}
               </Button>
             ))}
           </div>
-          <label htmlFor="followup-question">输入问题</label>
-          <textarea
-            id="followup-question"
-            value={question}
-            maxLength={500}
-            onChange={(e) => setQuestion(e.target.value)}
-            rows={3}
-          />
-          <p>{question.length}/500</p>
           {notice && <p role="alert">{notice}</p>}
-          <Button
-            type="primary"
-            disabled={!question.trim() || pending || busy === scope}
-            onClick={send}
-          >
-            发送问题
-          </Button>
+          <form className="followups-composer" onSubmit={event => { event.preventDefault(); send(); }}>
+            <Input.TextArea
+              id="followup-question"
+              aria-label="输入问题"
+              placeholder={questionTarget ? `提问：${questionTarget} 的分数、依据或措辞…` : "提问：这次运行的输出、依据或措辞…"}
+              value={question}
+              maxLength={500}
+              onChange={event => setQuestion(event.target.value)}
+              autoSize={{ minRows: 1, maxRows: 4 }}
+              showCount
+            />
+            <Button type="primary" htmlType="submit" icon={<Send size={14} />}
+              disabled={!question.trim() || pending || busy === scope}
+            >
+              发送问题
+            </Button>
+          </form>
           <Button onClick={() => setReload((x) => x + 1)}>重新读取会话</Button>
         </>
       )}

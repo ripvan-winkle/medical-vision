@@ -1,0 +1,15 @@
+.evidence-detail-row.evidence-learning-row {
+  flex-wrap: wrap;
+}
+
+.evidence-learning-row .evidence-concept {
+  flex: 1 1 12rem;
+}
+
+.evidence-learning-row .evidence-actions {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 0 6px;
+  min-width: 0;
+  max-width: 100%;
+}

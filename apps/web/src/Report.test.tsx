@@ -539,7 +539,7 @@ it("prompts to save before opening a report from a run with no formal version", 
     </MemoryRouter>,
   );
   fireEvent.click(
-    await screen.findByRole("button", { name: "查看报告（选择版本）" }),
+    await screen.findByRole("button", { name: "查看报告" }),
   );
   expect(
     await screen.findByText("请先保存正式版本，再打开报告。"),

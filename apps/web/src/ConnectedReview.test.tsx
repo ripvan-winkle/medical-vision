@@ -367,7 +367,7 @@ it.each([false, true])(
       await screen.findByText(/草稿服务暂不可用，已暂停编辑/),
     ).toBeTruthy();
     expect(screen.getByText("研究运行结果")).toBeTruthy();
-    fireEvent.click(screen.getByRole("link", { name: "返回影像记录" }));
+    fireEvent.click(screen.getByRole("button", { name: "返回上一级" }));
     if (unknownMarker) {
       expect(
         screen.queryByRole("dialog", { name: "草稿服务不可用时离开" }),
@@ -380,7 +380,7 @@ it.each([false, true])(
     ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "留在此处" }));
     expect(screen.getByTestId("location").textContent).toBe("/runs/run-a");
-    fireEvent.click(screen.getByRole("link", { name: "返回影像记录" }));
+    fireEvent.click(screen.getByRole("button", { name: "返回上一级" }));
     fireEvent.click(screen.getByRole("button", { name: "确认离开" }));
     await waitFor(() =>
       expect(screen.getByTestId("location").textContent).toBe(

@@ -11,11 +11,12 @@ import { TrialExplanations } from "./TrialExplanations";
 import { request } from "./identity";
 import { Viewer } from "./Images";
 import { RouteButton } from "./RouteButton";
-import { canonicalLabels, type ReviewOriginal } from "./Review";
+import { canonicalLabels, ScoreExplanation, type ReviewOriginal } from "./Review";
 import { RunGroups } from "./RunGroups";
 import { RevisionShortcuts } from "./RevisionShortcuts";
 import { ConnectedReview } from "./ConnectedReview";
 import { useDraftMemory } from "./DraftMemory";
+import { SampleLearningDetails, sourceLabelComparison, type SampleLearning } from "./SampleLearning";
 import {
   Alert,
   Button,
@@ -43,6 +44,7 @@ type Run = {
   record_id: string;
   status: string;
   created_at?: string;
+  sample_learning?: SampleLearning;
   stages: Stage[];
   evidence: {
     is_synthetic: boolean;
@@ -256,6 +258,8 @@ function RunResultForId({
       location.state?.openReview===true ? "review" : "explanation",
     ),
     [selectedEvidence, setSelectedEvidence] = useState<string | null>(null),
+    [sampleComparison, setSampleComparison] = useState<string | null>(null),
+    [questionTarget, setQuestionTarget] = useState<string | null>(null),
     [selectedKnowledge, setSelectedKnowledge] = useState<string | null>(null),
     [selectedKnowledgeCatalog, setSelectedKnowledgeCatalog] = useState<
       string | null
@@ -333,6 +337,8 @@ function RunResultForId({
       )
     : undefined;
   const evidenceItems = run?.evidence?.items ?? [];
+  const learning = run?.sample_learning;
+  const comparedEvidence = evidenceItems.find(item => item.reference === sampleComparison);
   function canLocate(item: Explanation) {
     if (
       !item ||
@@ -395,6 +401,13 @@ function RunResultForId({
     )
       ? [...explanation].sort((a, b) => a.reference.localeCompare(b.reference))
       : null;
+  const firstOriginal = reviewOriginals?.[0];
+  const sharedOriginal =
+    explanationResult?.source === "local_rules" &&
+    firstOriginal?.score != null &&
+    reviewOriginals?.every(item => item.score !== null && item.text === firstOriginal.text)
+      ? firstOriginal.text
+      : null;
   const sourceLabel =
     explanationResult?.source === "external"
       ? "外部解释"
@@ -450,22 +463,13 @@ function RunResultForId({
               />
             )
           }
-          description="仅供研究与学习，不构成诊断。模型分数不是患病概率，工程核对不代表医学正确。"
+          description="仅供研究与学习，不构成诊断。"
           actions={
             run && (
-              <>
-                <RevisionShortcuts
-                  runId={run.id}
-                  onIdentityFailure={onIdentityFailure}
-                />
-                <RouteButton to={`/records/${run.record_id}`}>
-                  返回影像记录
-                </RouteButton>
-              </>
+              <RevisionShortcuts runId={run.id} onIdentityFailure={onIdentityFailure} />
             )
           }
         />
-        {run && memory && <RunGroups key={`${run.id}:${memory.owner}`} selectedRun={run.id} selectedStatus={run.status} recordId={run.record_id} onIdentityFailure={onIdentityFailure}/>}
         {error && <Alert type="error" showIcon title={error} />}
         {error && (
           <Button disabled={busy} onClick={() => setRevision((x) => x + 1)}>
@@ -570,7 +574,9 @@ function RunResultForId({
                 ) : (
                   <>
                     <h2>固定五项结果</h2>
-                    <p>研究模型分数 · 四位小数 · 输出值未经校准</p>
+                    <p>分数默认保留四位。同一模型的同一标签，分数越高表示模型响应越强。</p>
+                    <Disclosure label="如何读分数"><ScoreExplanation /></Disclosure>
+                    {learning && <p><strong>本例学习问题</strong> {learning.question}</p>}
                     {Object.entries(canonicalLabels).map(
                       ([reference, label]) => {
                         const item = evidenceItems.find(
@@ -603,27 +609,52 @@ function RunResultForId({
                                     ? "不可用"
                                     : "等待"}
                             </strong>
-                            <span className="evidence-concept">
-                              {concepts[Number(reference.slice(1)) - 1]}
-                            </span>
-                            {item && (
-                              <Button
-                                type="link"
-                                onClick={() => setSelectedEvidence(reference)}
-                              >
-                                查看依据
-                              </Button>
-                            )}
-                            <Button
-                              type="link"
-                              aria-label={`查看${label}的通用知识`}
-                              onClick={() => {
-                                setSelectedKnowledgeCatalog(null);
-                                setSelectedKnowledge(reference);
-                              }}
-                            >
-                              查看知识
-                            </Button>
+                            <div className="evidence-detail-row evidence-learning-row">
+                              <div className="evidence-concept">
+                                <div>{concepts[Number(reference.slice(1)) - 1]}</div>
+                                {item?.score === null && <div>模型未提供本项分数。</div>}
+                                {item?.score === 0 && <div>本次模型输出为数值零。</div>}
+                                {learning && item && (
+                                  <div>{sourceLabelComparison(learning, reference)}。</div>
+                                )}
+                              </div>
+                              <div className="evidence-actions">
+                                {item && (
+                                  <Button
+                                    type="link"
+                                    onClick={() => setSelectedEvidence(reference)}
+                                  >
+                                    查看依据
+                                  </Button>
+                                )}
+                                {learning && item && (
+                                  <Button type="link" aria-label={`对照${label}的原标注`}
+                                    onClick={() => setSampleComparison(reference)}>
+                                    对照原标注
+                                  </Button>
+                                )}
+                                {reviewOriginals && item && (
+                                  <Button type="link" aria-label={`追问${label}`}
+                                    onClick={() => {
+                                      setQuestionTarget(reference);
+                                      setTab("followups");
+                                      requestAnimationFrame(() => document.getElementById("followup-question")?.focus());
+                                    }}>
+                                    追问本项
+                                  </Button>
+                                )}
+                                <Button
+                                  type="link"
+                                  aria-label={`查看${label}的通用知识`}
+                                  onClick={() => {
+                                    setSelectedKnowledgeCatalog(null);
+                                    setSelectedKnowledge(reference);
+                                  }}
+                                >
+                                  查看知识
+                                </Button>
+                              </div>
+                            </div>
                           </div>
                         );
                       },
@@ -698,13 +729,11 @@ function RunResultForId({
                 >
                   <SurfaceCard
                     title="逐项解释"
-                    description="引用须对应本次证据；外部请求需单独授权。"
+                    description="查看本项机器原稿及对应证据。"
                   >
-                    <Alert
-                      type="warning"
-                      showIcon
-                      title="机器文字仅基于结构化分数生成，未经人工核实；可能将分数写成已观察的影像迹象，或提及没有依据的部位。工程核对通过不代表正文已验证。"
-                    />
+                    <Disclosure label="机器原稿的使用范围">
+                      <p>机器文字基于结构化分数，未经人工核实。请结合证据核对原稿中没有依据的部位表述。工程核对通过不代表正文已验证。</p>
+                    </Disclosure>
                     {explanation ? (
                       <>
                         <p>
@@ -717,6 +746,7 @@ function RunResultForId({
                             explanationResult?.prompt_version || "未记录",
                           )}
                         </p>
+                        {sharedOriginal && <p><strong>五项原稿的共同说明</strong> {sharedOriginal}</p>}
                         {explanation.map((x, index) => (
                           <div
                             className={
@@ -733,7 +763,7 @@ function RunResultForId({
                               <strong>
                                 {x.label}（{x.reference}）
                               </strong>
-                              ：{x.text}{" "}
+                              ：{sharedOriginal ? x.score?.toFixed(4) : x.text}{" "}
                               {canLocate(x) ? (
                                 <Button
                                   aria-label={`定位${x.label}的证据（${x.reference}）`}
@@ -763,14 +793,6 @@ function RunResultForId({
                         解释尚不可用，已完成的证据会保留。
                       </Typography.Text>
                     )}
-                    <Disclosure label="静态概念（通用信息）">
-                      {concepts.map((concept, i) => (
-                        <p key={concept}>
-                          <strong>{Object.values(canonicalLabels)[i]}</strong>：
-                          {concept}
-                        </p>
-                      ))}
-                    </Disclosure>
                   </SurfaceCard>
                   {run.evidence && (
                     <TrialExplanations
@@ -796,46 +818,36 @@ function RunResultForId({
                   role="tabpanel"
                   aria-label="待核对"
                 >
-                  <SurfaceCard
-                    title="工程核对"
-                    description="核对引用、数值及正文中的数字；不能判断医学正确性。"
-                  >
-                    <p>
-                      以下是机器原稿的运行级核对，不适用于人工草稿；正式版本检查另行执行。
-                    </p>
+                  <section className="run-checks">
+                    <div className="run-checks-header">
+                      <strong>工程核对</strong>
+                      <StatusTag status={stageTone(checkStage?.status ?? "")}>
+                        {checkStage?.status === "succeeded" ? "已检查" : statuses[checkStage?.status ?? ""] || "未检查"}
+                      </StatusTag>
+                      <span>仅适用于本次运行的机器原稿。正式版本检查另行执行。</span>
+                    </div>
                     {checkStage?.status !== "succeeded" ? (
-                      <p>
-                        {checkStage?.status === "failed"
-                          ? "运行级工程核对失败，未产生可用结论。"
-                          : "尚未完成工程核对。"}
-                      </p>
-                    ) : issues ? (
-                      issues.length ? (
-                        issues.map((i, n) => (
-                          <p key={`${i.code}-${n}`}>
-                            {i.reference}：
-                            {i.code === "numeric_text_review"
-                              ? "解释正文含数字，请人工核对其含义与证据"
-                              : i.code}{" "}
-                            {explanation?.some(
-                              (x) =>
-                                x.reference === i.reference && canLocate(x),
-                            ) && (
-                              <Button
-                                onClick={() => locateExplanation(i.reference)}
-                              >
-                                定位解释
-                              </Button>
+                      <p>{checkStage?.status === "failed" ? "运行级工程核对失败，未产生可用结论。" : "尚未完成工程核对。"}</p>
+                    ) : issues?.length ? (
+                      <ul className="run-check-list">
+                        {issues.map((issue, index) => (
+                          <li key={`${issue.code}-${index}`}>
+                            <div>
+                              <StatusTag status="warning">待人工核对</StatusTag>
+                              <strong>{canonicalLabels[issue.reference] || issue.reference} · {issue.reference}</strong>
+                              <p>{issue.code === "numeric_text_review" ? "解释正文含数字，请人工核对其含义与证据" : issue.code}</p>
+                            </div>
+                            {explanation?.some(item => item.reference === issue.reference && canLocate(item)) && (
+                              <Button size="small" onClick={() => locateExplanation(issue.reference)}>定位解释</Button>
                             )}
-                          </p>
-                        ))
-                      ) : (
-                        <p>已定义的引用与数值检查未发现冲突。</p>
-                      )
+                          </li>
+                        ))}
+                      </ul>
                     ) : (
-                      <p>核对结果不可用。</p>
+                      <p>{issues ? "已定义的引用与数值检查未发现冲突。" : "核对结果不可用。"}</p>
                     )}
-                  </SurfaceCard>
+                    <p className="run-check-note">工程核对不能判断医学正确性，原稿的检查结果不适用于人工稿。</p>
+                  </section>
                 </div>
                 <div
                   hidden={tab !== "review"}
@@ -881,48 +893,82 @@ function RunResultForId({
                     onEvidence={setSelectedEvidence}
                     onIdentityFailure={onIdentityFailure}
                     conversationOpen={tab === "followups"}
+                    questionTarget={questionTarget}
                     onSent={() => setTab("followups")}
                   />
                 </div>
               </div>
+            )}
+            {run && memory && <RunGroups key={`${run.id}:${memory.owner}`} selectedRun={run.id} selectedStatus={run.status} recordId={run.record_id} onIdentityFailure={onIdentityFailure}/>}
+            {learning && (
+              <Drawer
+                title="对照样例原标注"
+                className="research-detail-drawer"
+                open={sampleComparison !== null}
+                onClose={() => setSampleComparison(null)}
+                size="min(480px, 100vw)"
+              >
+                {comparedEvidence && (
+                  <p>
+                    <strong>本次模型输出</strong> {comparedEvidence.label}（{comparedEvidence.reference}） ·{" "}
+                    {comparedEvidence.score === null ? "分数缺失" : comparedEvidence.score.toFixed(4)}
+                    {" · "}{sourceLabelComparison(learning, comparedEvidence.reference)}。
+                  </p>
+                )}
+                <SampleLearningDetails sample={learning} />
+              </Drawer>
             )}
             <KnowledgeDrawer
               runId={run.id}
               reference={selectedKnowledge}
               catalogSha={selectedKnowledgeCatalog}
               onClose={() => setSelectedKnowledge(null)}
+              onEvidence={evidenceItems.some(item => item.reference === selectedKnowledge) ? reference => {
+                setSelectedKnowledge(null);
+                setSelectedEvidence(reference);
+              } : undefined}
               onIdentityFailure={onIdentityFailure}
             />
             <Drawer
-              title="证据详情（只读）"
+              title={<div className="research-drawer-title">依据{selected && <StatusTag status="info">当前发现：{selected.label}</StatusTag>}</div>}
+              className="research-detail-drawer"
               placement="right"
               open={selectedEvidence !== null}
               onClose={() => setSelectedEvidence(null)}
               size="min(480px, 100vw)"
             >
               {selected && (
-                <div className="evidence-details">
-                  <h3>
-                    {selected.label} · {selected.reference}
-                  </h3>
-                  <p>
-                    原始分数：
-                    {selected.score === null ? "缺失" : String(selected.score)}
-                  </p>
-                  <p>模型：{run.evidence?.model_version || "未提供"}</p>
+                <div className="evidence-details research-drawer-body">
+                  <div className="evidence-identifiers">
+                    <StatusTag status="neutral">影像：{run.record_id.slice(0, 8)}</StatusTag>
+                    <StatusTag status="neutral">运行：{run.run_number ? `第 ${run.run_number} 次` : run.id.slice(0, 8)}</StatusTag>
+                    <StatusTag status="neutral">证据项：{selected.reference}</StatusTag>
+                  </div>
+                  <h3 className="detail-section-title">模型输出</h3>
+                  <div className="evidence-score-panel">
+                    <strong>{selected.score === null ? "缺失" : selected.score.toFixed(4)}</strong>
+                    <span>原始输出（未校准，保留 4 位小数）</span>
+                  </div>
+                  <h3 className="detail-section-title">区域与侧别</h3>
+                  <div className="detail-facts">
+                    <div className="detail-fact"><span>区域</span><span>本次运行未提供区域依据</span></div>
+                    <div className="detail-fact"><span>侧别</span><span>本次运行未提供侧别信息</span></div>
+                    <div className="detail-fact"><span>响应图</span><span>本次未评价</span></div>
+                  </div>
+                  <h3 className="detail-section-title">模型与版本</h3>
+                  <div className="detail-facts">
+                    <div className="detail-fact"><span>视觉模型</span><span>{run.evidence?.model_version || "未提供"}</span></div>
+                    <div className="detail-fact"><span>解释来源</span><span>{sourceLabel}</span></div>
+                  </div>
                   <Disclosure label="来源详情">
+                    <p>原始分数：{selected.score === null ? "缺失" : String(selected.score)}</p>
                     <p>记录：{run.record_id}</p>
                     <p>运行：{run.id}</p>
                     <p>输入摘要：{run.evidence?.input_sha256 || "未提供"}</p>
                     <p>保存摘要：{run.evidence?.saved_sha256 || "未提供"}</p>
-                    <p>
-                      预处理：{run.evidence?.preprocessing_version || "未提供"}
-                    </p>
-                    <p>
-                      运行创建时间：{run.created_at || "未提供"}
-                      {`；证据快照时间：${run.evidence?.created_at || "未提供"}`}
-                    </p>
-                    <p>区域：未提供；侧别：未提供</p>
+                    <p>预处理：{run.evidence?.preprocessing_version || "未提供"}</p>
+                    <p>运行创建时间：{run.created_at || "未提供"}</p>
+                    <p>证据快照时间：{run.evidence?.created_at || "未提供"}</p>
                   </Disclosure>
                 </div>
               )}

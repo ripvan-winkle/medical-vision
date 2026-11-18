@@ -65,3 +65,19 @@ def test_default_manifest_shape_uses_only_matched_processing(tmp_path, monkeypat
         assert [item["processing"] for item in unknown[:3]] == ["未记录"] * 3
         assert all(item["available"] for item in unknown)
         assert all("path" not in item for item in unknown)
+
+
+def test_learning_requires_the_registered_image_identity():
+    from medical_vision_api.sample_learning import for_registered_sample, for_sample_input
+
+    source, approved = sample_provenance.REGISTERED_SAMPLE_HASHES["sample-1"]
+    lesson = for_registered_sample("sample-1", source, approved)
+    assert lesson is not None
+    assert lesson["source_entry"] == "00012188_000.png"
+    assert lesson["source_labels"] == [
+        {"name": "Pleural_Thickening", "meaning": "胸膜增厚", "reference": None}
+    ]
+    assert for_registered_sample("sample-1", "wrong", approved) is None
+    assert for_registered_sample("sample-2", source, approved) is None
+    assert for_sample_input("upload", approved) is None
+    assert for_sample_input("sample", approved) == lesson

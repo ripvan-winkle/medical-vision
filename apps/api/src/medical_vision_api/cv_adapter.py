@@ -12,7 +12,11 @@ from .image_routes import private_file
 from .run_contract import evidence_items
 
 SAMPLE_1_SHA = "b33dee926ed7fddce24ff8c215cf12c33da9e771687b0186d0fe23de14daf0d3"
-WORKER = Path(__file__).resolve().parents[4] / "scripts/probes/v03/cv_worker.py"
+WORKER = (
+    Path(os.environ["VISION_CV_WORKER"])
+    if os.environ.get("VISION_CV_WORKER")
+    else Path(__file__).resolve().parents[4] / "scripts/probes/v03/cv_worker.py"
+)
 
 
 class CVUnavailable(Exception):

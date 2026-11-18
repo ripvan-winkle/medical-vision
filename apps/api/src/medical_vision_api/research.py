@@ -5,7 +5,7 @@ import json
 import os
 import threading
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from typing import Annotated, Any
 
@@ -25,8 +25,10 @@ from .explainer import (
 )
 from .identity import current, require_origin
 from .image_routes import private_file
+from .production_capacity import admit, execution_slot
 from .review_drafts import reanalysis_draft_stamp
 from .run_contract import check_explanations, evidence_items, explanation_request
+from .sample_learning import for_sample_input
 
 router = APIRouter(prefix="/api")
 STAGES = ("prepare", "cv", "evidence", "explanation", "check")
@@ -299,7 +301,10 @@ def run_stage(
 
 
 def execute_run(engine, run_id, explanation_service: ExplanationService | None = None):
-    with execution_lock(engine, run_id) as acquired:
+    with (
+        execution_lock(engine, run_id) as acquired,
+        execution_slot(engine) if acquired else nullcontext(),
+    ):
         if not acquired:
             return
         with engine.begin() as conn:
@@ -470,6 +475,17 @@ def serialize(conn, row):
         .mappings()
         .first()
     )
+    learning = None
+    if evidence and not evidence["is_synthetic"]:
+        source_kind = conn.execute(
+            text("""
+                SELECT i.source_kind FROM vision_image_records r
+                JOIN vision_image_inputs i ON i.id = r.input_id
+                WHERE r.id = :record
+            """),
+            {"record": row["record_id"]},
+        ).scalar_one()
+        learning = for_sample_input(source_kind, evidence["input_sha256"])
     return {
         "id": str(run_id),
         "record_id": str(row["record_id"]),
@@ -479,6 +495,7 @@ def serialize(conn, row):
         "updated_at": row["updated_at"],
         "stages": [dict(s) for s in stages],
         "evidence": dict(evidence) if evidence else None,
+        **({"sample_learning": learning} if learning else {}),
     }
 
 
@@ -531,6 +548,7 @@ def start(record_id: uuid.UUID, request: Request, background: BackgroundTasks):
             existing = current_run(conn, record_id, user["id"])
             if existing:
                 return {"id": str(existing["id"])}
+            admit(conn)
             run_id = create_queued_run(conn, record_id, user["id"], 1)
         dispatch(request, background, run_id)
         return {"id": str(run_id)}
@@ -695,6 +713,8 @@ def retry(
             ).first()
             if exists:
                 return {"id": str(run_id)}
+            if row["status"] in ("failed", "interrupted"):
+                admit(conn)
             conn.execute(
                 text(
                     "INSERT INTO vision_research_retry_keys(run_id,request_id) VALUES(:id,:key)"

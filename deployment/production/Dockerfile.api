@@ -1,0 +1,19 @@
+# syntax=docker/dockerfile:1
+ARG PYTHON_IMAGE=python:3.12.10-slim-bookworm@sha256:fd95fa221297a88e1cf49c55ec1828edd7c5a428187e67b5d1805692d11588db
+FROM ${PYTHON_IMAGE} AS cpu
+RUN python -m venv /opt/vision-cpu
+COPY deployment/production/requirements-cpu.txt /tmp/requirements-cpu.txt
+RUN /opt/vision-cpu/bin/pip install --no-cache-dir --extra-index-url https://download.pytorch.org/whl/cpu -r /tmp/requirements-cpu.txt
+
+FROM ${PYTHON_IMAGE}
+WORKDIR /app
+COPY apps/api/requirements.lock /tmp/requirements.lock
+RUN python -m pip install --no-cache-dir -r /tmp/requirements.lock && useradd --uid 10001 --create-home vision
+COPY --from=cpu /opt/vision-cpu /opt/vision-cpu
+COPY apps/api/src /app/apps/api/src
+COPY apps/api/migrations /app/apps/api/migrations
+COPY scripts/probes/v03/cv_worker.py /app/scripts/probes/v03/cv_worker.py
+ENV PYTHONPATH=/app/apps/api/src PYTHONUNBUFFERED=1 VISION_CV_WORKER=/app/scripts/probes/v03/cv_worker.py VISION_V03_CV_PYTHON=/opt/vision-cpu/bin/python
+USER 10001:10001
+EXPOSE 18181
+CMD ["python", "-m", "uvicorn", "medical_vision_api.production:create_production_app", "--factory", "--host", "0.0.0.0", "--port", "18181", "--workers", "1"]

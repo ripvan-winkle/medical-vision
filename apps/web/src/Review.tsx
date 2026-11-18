@@ -41,7 +41,7 @@ export function ReviewHeading() {
   return (
     <div className="review-summary-heading">
       <h2>人工复核</h2>
-      <p>逐项核对模型输出与解释，意见不是医学真值。</p>
+      <p>复核对象是「本项模型输出与解释」的研究判断，不是疾病诊断标签。每项默认未复核；选「存疑」或「不同意」必须填写原因；你的判断保存为个人意见，不等同医学参考真值。</p>
     </div>
   );
 }
@@ -70,14 +70,6 @@ export function Review({
   const itemsRef = useRef(items);
   const noteRef = useRef(note);
   const reasonNodes = useRef(new Map<string, HTMLTextAreaElement>());
-  const incomplete = originals.filter(({ reference }) => {
-    const item = items[reference];
-    return (
-      item.opinion === "未复核" ||
-      ((item.opinion === "存疑" || item.opinion === "不同意") &&
-        !item.reason.trim())
-    );
-  });
   function update(reference: string, changes: Partial<Item>) {
     const next = {
       ...itemsRef.current,
@@ -129,15 +121,6 @@ export function Review({
             title="仅保存在本页面内存，尚未同步；刷新、离开页面或切换账号会丢失。"
           />
         </>}
-        <div className="review-limitations">
-          <ScoreExplanation />
-          <p>本地复核内容未经过工程核对；原机器稿的检查结果不适用于人工稿。</p>
-        </div>
-        <p className="review-completeness" role="status">
-          {incomplete.length
-            ? <><span className="review-incomplete-count" aria-hidden="true">{incomplete.length}</span><span>还有 {incomplete.length} 项未完成。</span></>
-            : "五项意见均已填写；内容仍仅在本页面。"}
-        </p>
         {missingReason && (
           <Button onClick={focusFirstMissingReason}>定位未填写的理由</Button>
         )}
@@ -153,7 +136,6 @@ export function Review({
           item.opinion === "存疑" || item.opinion === "不同意";
         const missing = needsReason && !item.reason.trim();
         const reasonId = `review-reason-${original.reference}`;
-        const editId = `review-edit-${original.reference}`;
         return (
           <section className="review-finding" key={original.reference}>
             <div className="review-item-info">
@@ -213,44 +195,15 @@ export function Review({
               </p>
             )}
             </div>
-            <details className="ui-native-disclosure review-compare">
-              <summary><DownOutlined aria-hidden="true" />机器原稿与人工稿对照</summary>
-              <div className="review-compare-columns">
-                <div>
-                  <strong>机器原稿（只读）：</strong>
-                  <p>{original.text}</p>
-                  <Button
-                    onClick={() => onLocate(original.reference)}
-                    aria-label={`定位${original.label}的原始证据（${original.reference}）`}
-                  >
-                    定位原始证据
-                  </Button>
-                </div>
-                <div>
-                  <label className="review-label" htmlFor={editId}>
-                    {original.label}的人工解释
-                  </label>
-                  <Input.TextArea
-                    id={editId}
-                    maxLength={8192}
-                    value={item.text}
-                    onChange={(e) =>
-                      update(original.reference, { text: e.target.value })
-                    }
-                    autoSize={{ minRows: 3 }}
-                  />
-                </div>
-              </div>
-            </details>
+
           </section>
         );
       })}
-      <SurfaceCard title="总体备注">
-        <label className="review-label" htmlFor="review-note">
-          总体备注
-        </label>
+      <SurfaceCard bodyStyle={{ paddingTop: 10 }}>
         <Input.TextArea
           id="review-note"
+          aria-label="总体备注"
+          placeholder="总体备注（可选）"
           maxLength={8192}
           value={note}
           onChange={(e) => {
@@ -261,6 +214,24 @@ export function Review({
           autoSize={{ minRows: 3 }}
         />
       </SurfaceCard>
+      <details className="ui-native-disclosure review-editors">
+        <summary><DownOutlined aria-hidden="true" />编辑人工解释</summary>
+        {originals.map(({ reference, label }) => (
+          <div key={reference}>
+            <label className="review-label" htmlFor={`review-edit-${reference}`}>{label}的人工解释</label>
+            <Input.TextArea
+              id={`review-edit-${reference}`}
+              maxLength={8192}
+              value={items[reference].text}
+              onChange={event => update(reference, { text: event.target.value })}
+              autoSize={{ minRows: 2 }}
+            />
+            <Button size="small" onClick={() => onLocate(reference)} aria-label={`定位${label}的原始证据（${reference}）`}>
+              定位原始证据
+            </Button>
+          </div>
+        ))}
+      </details>
     </div>
   );
 }

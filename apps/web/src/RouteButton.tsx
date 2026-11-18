@@ -12,7 +12,7 @@ export function RouteButton({
 }: {
   to: string;
   children: ReactNode;
-  type?: "default" | "link";
+  type?: "default" | "link" | "text";
   state?: { reportFrom: string };
   replace?: boolean;
 }) {
@@ -24,6 +24,8 @@ export function RouteButton({
     <Button
       href={href}
       type={type}
+      color={type === "text" ? "primary" : undefined}
+      variant={type === "text" ? "text" : undefined}
       onClick={(event) => {
         if (
           event.button === 0 &&

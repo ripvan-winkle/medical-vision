@@ -21,6 +21,9 @@ export const uiTheme = {
     controlHeight: 34,
   },
   components: {
+    Table: {
+      headerBorderRadius: 0,
+    },
     Button: {
       borderRadius: 8,
       primaryShadow: '0 8px 18px rgba(22, 119, 255, 0.14)',

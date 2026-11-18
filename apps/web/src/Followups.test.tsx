@@ -1,14 +1,26 @@
 // @vitest-environment jsdom
-import { afterEach, expect, it, vi } from "vitest";
+import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import {
   cleanup,
   fireEvent,
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { Followups } from "./Followups";
 
+beforeEach(() => {
+  vi.stubGlobal("ResizeObserver", class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  });
+});
+async function chooseSavedVersion() {
+  fireEvent.mouseDown(screen.getByRole("combobox", { name: "正文依据" }));
+  fireEvent.click(await screen.findByRole("option", { name: "已保存版本 v1" }));
+}
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -101,10 +113,7 @@ it("switches saved versions without reusing the earlier conversation", async () 
   );
   render(<Followups {...props} />);
   await screen.findByText("机器回答");
-  await screen.findByRole("option", { name: "已保存版本 v1" });
-  fireEvent.change(screen.getByLabelText("正文依据"), {
-    target: { value: "v1" },
-  });
+  await chooseSavedVersion();
   await screen.findByText("当前正文还没有追问。");
   expect(screen.queryByText("机器回答")).toBeNull();
 });
@@ -126,17 +135,12 @@ it("restores the selected saved version after remount", async () => {
     }),
   );
   const view = render(<Followups {...props} />);
-  await screen.findByRole("option", { name: "已保存版本 v1" });
-  fireEvent.change(screen.getByLabelText("正文依据"), {
-    target: { value: "v1" },
-  });
+  await chooseSavedVersion();
   await screen.findByText(/当前依据：已保存版本 v1/);
   view.unmount();
   render(<Followups {...props} />);
   await screen.findByText(/当前依据：已保存版本 v1/);
-  expect((screen.getByLabelText("正文依据") as HTMLSelectElement).value).toBe(
-    "v1",
-  );
+  expect(within(screen.getByRole("combobox", { name: "正文依据" }).closest(".ant-select")!).getByTitle("已保存版本 v1")).toBeTruthy();
 });
 
 it("keeps the same operation identity when an acknowledgement is lost", async () => {
@@ -401,15 +405,12 @@ it("does not apply a late submission receipt after switching body identity", asy
     }),
   );
   render(<Followups {...props} />);
-  await screen.findByRole("option", { name: "已保存版本 v1" });
   await screen.findByText("当前正文还没有追问。");
   fireEvent.change(screen.getByLabelText("输入问题"), {
     target: { value: "E1 的分数" },
   });
   fireEvent.click(screen.getByRole("button", { name: "发送问题" }));
-  fireEvent.change(screen.getByLabelText("正文依据"), {
-    target: { value: "v1" },
-  });
+  await chooseSavedVersion();
   await screen.findByText(/当前依据：已保存版本 v1/);
   fireEvent.change(screen.getByLabelText("输入问题"), {
     target: { value: "新版本独立输入" },
@@ -420,7 +421,5 @@ it("does not apply a late submission receipt after switching body identity", asy
       (screen.getByLabelText("输入问题") as HTMLTextAreaElement).value,
     ).toBe("新版本独立输入"),
   );
-  expect((screen.getByLabelText("正文依据") as HTMLSelectElement).value).toBe(
-    "v1",
-  );
+  expect(within(screen.getByRole("combobox", { name: "正文依据" }).closest(".ant-select")!).getByTitle("已保存版本 v1")).toBeTruthy();
 });
