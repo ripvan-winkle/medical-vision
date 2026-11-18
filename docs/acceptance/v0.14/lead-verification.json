@@ -1,0 +1,207 @@
+{
+  "date": "2026-11-18",
+  "timezone": "Asia/Seoul",
+  "candidate": "/private/tmp/medical-vision-v14-candidate",
+  "baseline": "f7e0070cd78f3530c42f37feef93e0bbdd42f862",
+  "station": {
+    "web": 15284,
+    "api": 18284,
+    "postgres": 15612,
+    "synthetic": true
+  },
+  "results": {
+    "restore-paths": {
+      "synthetic": true,
+      "record": "e2eb166d-9159-4b88-83d2-bc22793253ec",
+      "tests": [
+        {
+          "mode": "denied",
+          "receipt": {
+            "put": 2,
+            "get": 0,
+            "status": 200
+          },
+          "archived": false,
+          "sameIdentity": true
+        },
+        {
+          "mode": "lost",
+          "receipt": {
+            "put": 1,
+            "get": 1,
+            "status": 200
+          },
+          "archived": false,
+          "sameIdentity": true
+        },
+        {
+          "mode": "not_written",
+          "receipt": {
+            "put": 2,
+            "get": 1,
+            "status": 200
+          },
+          "archived": false,
+          "sameIdentity": true
+        }
+      ],
+      "restoredFixture": true
+    },
+    "late-write-navigation": {
+      "synthetic": true,
+      "cases": [
+        {
+          "kind": "mode",
+          "aborted": true,
+          "serverWrite": true,
+          "unchanged": true,
+          "noOldDialog": true
+        },
+        {
+          "kind": "record",
+          "aborted": true,
+          "serverWrite": true,
+          "unchanged": true,
+          "noOldDialog": true
+        }
+      ]
+    },
+    "pagination-last-pages": {
+      "synthetic": true,
+      "cases": [
+        {
+          "mode": "active",
+          "firstCount": 20,
+          "lastCount": 2,
+          "unique": 22,
+          "afterCount": 20,
+          "backToFirst": true,
+          "nextDisabled": true,
+          "fixtureRestored": true
+        },
+        {
+          "mode": "archived",
+          "firstCount": 20,
+          "lastCount": 2,
+          "unique": 22,
+          "afterCount": 20,
+          "backToFirst": true,
+          "nextDisabled": true,
+          "fixtureRestored": true
+        }
+      ]
+    },
+    "mobile-main-chain": {
+      "synthetic": true,
+      "viewport": "390x844 desktop-responsive; CDP mouse",
+      "record": "3e4dad9e-3d96-4ee6-882e-7aba62791b3b",
+      "continuedExistingRun": true,
+      "invalid": {
+        "input": "   ",
+        "puts": 0
+      },
+      "renamePuts": 1,
+      "nameCodepoints": 80,
+      "geometry": {
+        "viewport": 390,
+        "document": 390,
+        "page": {
+          "x": 16,
+          "y": 80,
+          "width": 358,
+          "height": 1235.6640625,
+          "top": 80,
+          "right": 374,
+          "bottom": 1315.6640625,
+          "left": 16
+        }
+      },
+      "archiveCancel": true,
+      "archive": true,
+      "excludedRecent": true,
+      "archivedRunReadNoRestore": true,
+      "restore": true,
+      "runUnchanged": true,
+      "fixtureNameRestored": true
+    },
+    "real-account-switching": {
+      "synthetic": true,
+      "input": "actual browser login form",
+      "sequence": [
+        {
+          "label": "b",
+          "ownCount": 1,
+          "recent": 1,
+          "foreignStatus": 404,
+          "foreignDetailHidden": true
+        },
+        {
+          "label": "admin",
+          "ownCount": 0,
+          "recent": 0,
+          "emptyUI": true
+        },
+        {
+          "label": "a",
+          "counts": {
+            "active": 22,
+            "archived": 22
+          },
+          "recent": 5
+        }
+      ],
+      "oldAccountsHidden": true
+    },
+    "history-report-roundtrip": {
+      "synthetic": true,
+      "results": [
+        {
+          "version": 2,
+          "check": "6a42fbe5-4b09-4a55-8bdd-6cd9b5d89491",
+          "summaryCount": 1,
+          "unchanged": true
+        },
+        {
+          "version": 1,
+          "check": "dabe8c98-384c-45b6-b05a-85dd9212c851",
+          "summaryCount": 2,
+          "unchanged": true
+        }
+      ],
+      "backToRun": true
+    },
+    "native-visibility-revalidation": {
+      "synthetic": true,
+      "state": {
+        "visibilityEvents": [
+          "hidden",
+          "visible"
+        ],
+        "aborted": true,
+        "input": "Lead原生切页重验证",
+        "busy": false,
+        "unknown": true
+      },
+      "receipt": {
+        "put": 1,
+        "get": 2,
+        "status": 200
+      },
+      "fixtureRestored": true,
+      "firstProbeTimeout": "reading p1 while testing hidden reactivated p1; changed to passive event recording"
+    }
+  },
+  "final": {
+    "a_counts": {
+      "active": 22,
+      "archived": 22
+    },
+    "recent": 5,
+    "runs": 8,
+    "attempts": 40,
+    "revisions": 2,
+    "checks": 2,
+    "records": 45,
+    "test_hooks_present": false
+  }
+}

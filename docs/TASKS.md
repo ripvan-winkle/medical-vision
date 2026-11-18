@@ -1,11 +1,17 @@
 # Medical Vision 当前任务
 
+### v0.14 本地技术验收完成（2026-11-18）
+
+- 最近研究、重命名、归档/已归档及恢复已交付；Lead独立验收14/14组通过，Owner已授权收口、提交推送及v0.15开工。修复重验证丢输入、翻页旧行与请求中止卡busy，本地合成站恢复到A22/22及5条最近研究。
+- 候选 `/private/tmp/medical-vision-v14-candidate`，分支 `codex/v0.14-record-organization`，基线f7e0070；原14文件冻结一致，补充QA未改业务源码。Dev前端238、PG12+7通过；补充QA3项由Lead独立重跑通过，浏览器补齐恢复异常、迟到写、真实切号、两种末页、390主链和两版报告往返。
+- [最终报告](acceptance/v0.14/LEAD-REPORT.md) · [本地启动/登录/手工验收](acceptance/v0.14/LOCAL-ACCEPTANCE.md) · [计划](versions/v0.14-plan.md)。真机/触摸/键盘专项、生产及旧应用写入回退未验；旧v0.8.1待签收不变。未新增外部模型或真实CV；本版按Owner授权提交origin/dev，v0.15另开候选，主目录生产包及旧站点保留。
+
 ### v0.13 本地技术验收完成（2026-11-18）
 
-- Owner 已在本轮授权归档并推送 v0.13，Lead 从独立候选提交本版代码、验收和复盘；远端回执在完成后补记。
+- v0.13 已提交并推送 origin/dev，完整 SHA `f7e0070cd78f3530c42f37feef93e0bbdd42f862`。78 文件包含本版代码、验收及复盘，独立发布工作区干净，远端 SHA 一致。GitHub 0 工作流／0 检查／0 提交状态，空集合汇总 pending 不计为 CI 成功。
 
 - 从已交付 v0.12 的 `2b3abad` 实现 v0.13，四组任务及 16 组本地技术验收已完成，问题与复核记录保留。覆盖两类摘要、两个正式版本及长中文多页 PDF／JSON 一致性。 [版本计划](versions/v0.13-plan.md) · [执行方案](versions/v0.13/development-handoff.md)
-- 16/16 组本地技术验收通过，B 阶段本地主链收口。旧基准提示回修、两版保存、两号两图／迟到响应、390px 与累计回归通过。两版 CDP PDF 各 4 页；Owner 完成原生取消和另存 v2，Lead 独立核对原生 4 页、92 字段及返回后正文／Check／JSON 均一致。代码未提交推送，未进入 v0.14。 [最终验收](acceptance/v0.13/LEAD-REPORT.md) · [本地步骤](versions/v0.13/local-acceptance.md) · [复盘](versions/v0.13-retrospective.md)
+- 16/16 组本地技术验收通过，B 阶段本地主链收口。旧基准提示回修、两版保存、两号两图／迟到响应、390px 与累计回归通过。两版 CDP PDF 各 4 页；Owner 完成原生取消和另存 v2，Lead 独立核对原生 4 页、92 字段及返回后正文／Check／JSON 均一致。本版已按上方提交归档，原验收边界保留。 [最终验收](acceptance/v0.13/LEAD-REPORT.md) · [本地步骤](versions/v0.13/local-acceptance.md) · [复盘](versions/v0.13-retrospective.md)
 
 ### v0.12 交付（2026-11-18）
 

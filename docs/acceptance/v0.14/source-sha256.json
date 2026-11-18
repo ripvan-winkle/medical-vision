@@ -1,0 +1,20 @@
+{
+  "baseline": "f7e0070cd78f3530c42f37feef93e0bbdd42f862",
+  "scope": "Changed and new candidate API/web business, tests and v14 station scripts; excludes docs, dependencies and generated data.",
+  "files": {
+    "apps/api/migrations/013_record_organization.sql": "e64a9fb14dc26dab674591b64a508a7bc0c19a5a23c0ba7ac1f1502269445cd0",
+    "apps/api/src/medical_vision_api/image_routes.py": "00cd32263ed9753d264117724fda28a0e0916fa36a379b9e66675130ed38afa4",
+    "apps/api/tests/test_records_v14.py": "8a643b162f50df46754aa89f7aca8df9895d721d2daa999d790dc11ef99f1694",
+    "apps/web/src/Images.test.tsx": "c29077f8abd2322601cf7c4959d02a603c444ffff04a2ff278a9cf22a16980a0",
+    "apps/web/src/Images.tsx": "66d11e6c3577427388bbd06af2a80f30d838fa3b122cab9ac95dc543ca6d7e77",
+    "apps/web/src/RecordOrganization.test.tsx": "58ba3da073dd6883f9545b3088c0af90e80bba6db413068f63db554d9eb511ba",
+    "apps/web/src/RecordOrganization.tsx": "029f79456525f54f3504cfc155996c3b0302ae998a40eda3ee60f863d019f4d1",
+    "apps/web/vite.v14-station.config.ts": "09e1180ed4457246e2fd0e6e1a629cd7f51d66b976a194090b39c4f5c64a522e",
+    "scripts/acceptance/v14/prepare_station.sh": "87e1e4ab3a3369f05a095ffc45746c84ad4a577c08695978129de7af87d692e8",
+    "scripts/acceptance/v14/run_offline.sh": "6130b5ed68c99d499b4ecd283bd52060923f08b8a5942e5f83226a869528d793",
+    "scripts/acceptance/v14/seed_station.py": "e097cbe40fb0696455296bca6dc22439e7cafcf170bbe7b739b87755892acfaf",
+    "scripts/acceptance/v14/serve_station.py": "b5e82c38ff679c4161dd710590c669e96158905945717cdb05154ffa725059d2",
+    "scripts/acceptance/v14/start_station.sh": "5de9eccf0e145b7045cdc6ae15af57863ca12dc672be6c60885f8d9e7c4409de",
+    "scripts/acceptance/v14/verify_existing_snapshots.py": "99da5f7345b9187d42d65681c584cb4b42bb0b5036f81548758a671ffd76ced4"
+  }
+}

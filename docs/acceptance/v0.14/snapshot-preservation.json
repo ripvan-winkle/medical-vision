@@ -1,0 +1,25 @@
+{
+  "synthetic": true,
+  "run_id": "3f3dfa1c-d8c9-4ed8-a754-1fab552c5e72",
+  "record_id": "3e4dad9e-3d96-4ee6-882e-7aba62791b3b",
+  "revision_ids": [
+    "8bf41ff1-4a1d-4e93-b1ac-4bbe64837985",
+    "126fee35-4f0e-4059-88f2-938728834cf5"
+  ],
+  "reports": [
+    "/api/research-runs/3f3dfa1c-d8c9-4ed8-a754-1fab552c5e72/revisions/8bf41ff1-4a1d-4e93-b1ac-4bbe64837985/report/attempts/6a42fbe5-4b09-4a55-8bdd-6cd9b5d89491/snapshot",
+    "/api/research-runs/3f3dfa1c-d8c9-4ed8-a754-1fab552c5e72/revisions/126fee35-4f0e-4059-88f2-938728834cf5/report/attempts/dabe8c98-384c-45b6-b05a-85dd9212c851/snapshot"
+  ],
+  "snapshot_sha256": "177017f827f23177bca6b2de3c717952891ece80f92dea80ef97de71ce23bc89",
+  "counts": {
+    "active": 22,
+    "archived": 22
+  },
+  "unchanged_after": [
+    "rename",
+    "archive",
+    "restore"
+  ],
+  "e3": null,
+  "draft_sync": "applied"
+}

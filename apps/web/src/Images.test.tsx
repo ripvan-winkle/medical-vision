@@ -9,6 +9,8 @@ import {
   within,
 } from "@testing-library/react";
 import { Link, MemoryRouter, Route, Routes } from "react-router";
+import { useEffect } from "react";
+import { DraftMemoryProvider, useDraftMemory } from "./DraftMemory";
 import { Confirm, RecordDetail, Records, Workspace } from "./Images";
 
 afterEach(() => {
@@ -416,7 +418,7 @@ it("renders a fixed end action column with the correct link for each record", as
     ["来源甲", "/records/record-a"],
     ["来源乙", "/records/record-b"],
   ]) {
-    const row = rows.find((candidate) => within(candidate).queryByText(source));
+    const row = rows.find((candidate) => within(candidate).queryAllByText(source).length > 0);
     expect(row).toBeTruthy();
     const link = within(row!).getByRole("link", { name: "查看" });
     expect(link.getAttribute("href")).toBe(target);
@@ -426,7 +428,7 @@ it("renders a fixed end action column with the correct link for each record", as
   }
   const colgroup = container.querySelector("table colgroup");
   expect(colgroup?.lastElementChild?.getAttribute("style")).toContain(
-    "width: 88px",
+    "width: 250px",
   );
 });
 
@@ -445,7 +447,7 @@ it("opens sample provenance and read-only preview without staging or starting a 
       disconnect() {}
     },
   );
-  const fetchMock = vi.fn(() =>
+  const fetchMock = vi.fn<(path: string, options?: RequestInit) => Promise<Response>>(() =>
     Promise.resolve(
       new Response(
         JSON.stringify([
@@ -482,7 +484,8 @@ it("opens sample provenance and read-only preview without staging or starting a 
   ).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "重试样例预览" }));
   expect(image.getAttribute("src")).toContain("attempt=1");
-  expect(fetchMock.mock.calls).toHaveLength(1);
+  expect(fetchMock.mock.calls.filter(([path]) => String(path) === "/api/samples")).toHaveLength(1);
+  expect(fetchMock.mock.calls.every(([, options]) => !options || !options.method || options.method === "GET")).toBe(true);
 });
 
 it.each([
@@ -542,3 +545,53 @@ it.each([
     ).toBe(true);
   },
 );
+
+it("keeps list rename input across the same account revalidation", async () => {
+  vi.stubGlobal("matchMedia", (media:string)=>({media,matches:false,addListener(){},removeListener(){},addEventListener(){},removeEventListener(){}}));
+  vi.stubGlobal("ResizeObserver",class {observe(){} unobserve(){} disconnect(){}});
+  const row={id:"rec-a",display_name:"初始名称",source_label:"合成来源",source_kind:"upload",archived:false,metadata_version:0,run_status:null,latest_revision:null,updated_at:"2026-01-01T00:00:00Z"};
+  vi.stubGlobal("fetch",vi.fn(()=>Promise.resolve(new Response(JSON.stringify({items:[row],next_cursor:null,counts:{active:1,archived:0}})))));
+  function Host(){const m=useDraftMemory()!;useEffect(()=>m.authorize("a"),[m.authorize]);return <><button onClick={()=>m.suspend()}>暂停验证</button><button onClick={()=>m.authorize("a")}>恢复验证</button><Records onIdentityFailure={()=>{}}/></>;}
+  render(<MemoryRouter><DraftMemoryProvider><Host/></DraftMemoryProvider></MemoryRouter>);
+  fireEvent.click(await screen.findByRole("button",{name:"重命名"}));fireEvent.change(screen.getByLabelText("记录名称"),{target:{value:"持续输入"}});
+  fireEvent.click(screen.getByRole("button",{name:"暂停验证"}));fireEvent.click(screen.getByRole("button",{name:"恢复验证"}));
+  expect((screen.getByLabelText("记录名称") as HTMLInputElement).value).toBe("持续输入");
+});
+
+it("hides old-page actions while the next page loads or fails", async () => {
+  vi.stubGlobal("matchMedia",(media:string)=>({media,matches:false,addListener(){},removeListener(){},addEventListener(){},removeEventListener(){}}));
+  vi.stubGlobal("ResizeObserver",class{observe(){} unobserve(){} disconnect(){}});
+  let rejectPage!:(reason:Error)=>void;
+  const record={id:"first-page",display_name:"第一页唯一名称",source_label:"第一来源",source_kind:"upload",archived:false,metadata_version:0,run_status:null,latest_revision:null,updated_at:"2026-01-01T00:00:00Z"};
+  vi.stubGlobal("fetch",vi.fn((path:string)=>path.includes("cursor=next") ? new Promise<Response>((_,reject)=>{rejectPage=reject;}) : Promise.resolve(new Response(JSON.stringify({items:[record],next_cursor:"next",counts:{active:21,archived:0}})))));
+  render(<MemoryRouter><Records onIdentityFailure={()=>{}}/></MemoryRouter>);
+  expect(await screen.findByText("第一页唯一名称")).toBeTruthy();fireEvent.click(screen.getByRole("button",{name:"下一页"}));
+  expect(screen.getByRole("status").textContent).toContain("加载中");expect(screen.queryByText("第一页唯一名称")).toBeNull();expect(screen.queryByRole("button",{name:"重命名"})).toBeNull();
+  rejectPage(Error("network"));await screen.findByText(/network/);expect(screen.queryByText("第一页唯一名称")).toBeNull();expect(screen.queryByRole("button",{name:"重命名"})).toBeNull();
+});
+
+it("ignores a delayed prior-mode listing after switching to archived", async () => {
+  vi.stubGlobal("matchMedia",(media:string)=>({media,matches:false,addListener(){},removeListener(){},addEventListener(){},removeEventListener(){}}));
+  vi.stubGlobal("ResizeObserver",class{observe(){} unobserve(){} disconnect(){}});
+  let release!:(value:Response)=>void;
+  const make=(id:string)=>({id,display_name:id,source_label:"合成来源",source_kind:"upload",archived:false,metadata_version:0,run_status:null,latest_revision:null,updated_at:"2026-01-01T00:00:00Z"});
+  vi.stubGlobal("fetch",vi.fn((path:string)=>path.includes("mode=archived") ? Promise.resolve(new Response(JSON.stringify({items:[make("归档条目")],next_cursor:null,counts:{active:1,archived:1}}))) : new Promise<Response>(resolve=>{release=resolve;})));
+  render(<MemoryRouter><Records onIdentityFailure={()=>{}}/></MemoryRouter>);
+  fireEvent.click(screen.getByRole("button",{name:/已归档/}));expect(await screen.findByText("归档条目")).toBeTruthy();
+  release(new Response(JSON.stringify({items:[make("旧模式条目")],next_cursor:null,counts:{active:1,archived:1}})));
+  await waitFor(()=>expect(screen.queryByText("旧模式条目")).toBeNull());expect(screen.getByText("归档条目")).toBeTruthy();
+});
+
+it("keeps image selection available when recent studies fail and allows a separate retry", async () => {
+  let recent=0;
+  vi.stubGlobal("fetch",vi.fn((path:string)=>{
+    if(path==="/api/samples") return Promise.resolve(new Response(JSON.stringify([])));
+    if(path==="/api/image-records-recent") { recent++; return Promise.resolve(recent===1 ? new Response("{}",{status:503}) : new Response(JSON.stringify({items:[]}))); }
+    throw Error("unexpected request");
+  }));
+  render(<MemoryRouter><Workspace onIdentityFailure={()=>{}}/></MemoryRouter>);
+  expect(await screen.findByText("最近研究读取失败。")).toBeTruthy();
+  expect((screen.getByRole("button",{name:"选择影像文件"}) as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(screen.getByRole("button",{name:"重试最近研究"}));
+  expect(await screen.findByText("暂无可继续的研究。")).toBeTruthy();expect(recent).toBe(2);
+});

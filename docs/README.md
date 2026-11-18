@@ -2,6 +2,11 @@
 
 - [产品需求](PRD.md)
 - [任务与验收记录](TASKS.md)
+- [v0.14 最近研究与记录整理计划](versions/v0.14-plan.md)
+- [v0.14 开发任务与验收标准](versions/v0.14/development-handoff.md)
+- [v0.14 验收复盘](versions/v0.14-retrospective.md)
+- [v0.14 Lead最终验收](acceptance/v0.14/LEAD-REPORT.md)
+- [v0.14 本地启动与手工验收](acceptance/v0.14/LOCAL-ACCEPTANCE.md)
 - [认可原型](prototype/key-pages.html)
 - [技术准备](architecture/current-preparation.md)
 - [交付计划](versions/mvp-delivery-plan.md)

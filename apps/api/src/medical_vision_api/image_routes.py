@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import tempfile
+import unicodedata
 import uuid
 from datetime import datetime
 from io import BytesIO
@@ -13,7 +14,7 @@ from typing import Annotated
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, Response
 from PIL import Image, UnidentifiedImageError
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -34,6 +35,26 @@ LOCAL_SAMPLE_MANIFEST = (
 
 class Confirmation(BaseModel):
     confirmed: bool
+
+
+class OrganizationWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_version: int = Field(ge=0, strict=True)
+    display_name: str | None = None
+    archived: StrictBool | None = None
+
+    @field_validator("display_name")
+    @classmethod
+    def validate_name(cls, value):
+        if value is None:
+            return value
+        if any(unicodedata.category(c) == "Cc" or c in "\u2028\u2029" for c in value):
+            raise ValueError("名称不能包含换行或控制字符")
+        name = value.strip()
+        if not 1 <= len(name) <= 80:
+            raise ValueError("名称须为 1–80 个字符")
+        return name
+
 
 
 def image_root() -> Path:
@@ -392,11 +413,13 @@ def confirm(input_id: uuid.UUID, request: Request, body: Confirmation) -> dict:
 
 
 @router.get("/image-records")
-def records(request: Request, page: int | None = None, cursor: str | None = None) -> dict:
+def records(request: Request, page: int | None = None, cursor: str | None = None, mode: str = "active") -> dict:
+    if mode not in {"active", "archived"}:
+        raise HTTPException(400, "列表模式无效")
     if page is not None and cursor is not None:
         raise HTTPException(400, "分页参数冲突")
     if cursor is not None:
-        return cursor_records(request, cursor)
+        return cursor_records(request, cursor, mode)
     page = page if page is not None else 1
     if page < 1:
         raise HTTPException(400, "页码无效")
@@ -406,9 +429,9 @@ def records(request: Request, page: int | None = None, cursor: str | None = None
             rows = (
                 conn.execute(
                     text(
-                        "SELECT r.id,r.updated_at,i.source_label,i.source_kind FROM vision_image_records r JOIN vision_image_inputs i ON i.id=r.input_id WHERE r.owner_id=:owner ORDER BY r.updated_at DESC,r.id DESC LIMIT 21 OFFSET :offset"
+                        "SELECT r.id,r.updated_at,r.display_name,r.archived,r.metadata_version,i.source_label,i.source_kind,run.status AS run_status FROM vision_image_records r JOIN vision_image_inputs i ON i.id=r.input_id LEFT JOIN vision_research_runs run ON run.record_id=r.id AND run.owner_id=r.owner_id WHERE r.owner_id=:owner AND r.archived=:archived ORDER BY r.updated_at DESC,r.id DESC LIMIT 21 OFFSET :offset"
                     ),
-                    {"owner": user["id"], "offset": (page - 1) * 20},
+                    {"owner": user["id"], "archived": mode == "archived", "offset": (page - 1) * 20},
                 )
                 .mappings()
                 .all()
@@ -420,7 +443,11 @@ def records(request: Request, page: int | None = None, cursor: str | None = None
                         "updated_at": row["updated_at"],
                         "source_label": row["source_label"],
                         "source_kind": row["source_kind"],
-                        "status": "待分析",
+                        "status": row["run_status"] or "未运行",
+                        "run_status": row["run_status"],
+                        "display_name": row["display_name"] or row["source_label"],
+                        "archived": row["archived"],
+                        "metadata_version": row["metadata_version"],
                     }
                     for row in rows[:20]
                 ],
@@ -431,24 +458,61 @@ def records(request: Request, page: int | None = None, cursor: str | None = None
         raise HTTPException(503, "服务暂不可用") from exc
 
 
-def cursor_records(request: Request, cursor: str) -> dict:
+def cursor_records(request: Request, cursor: str, mode: str) -> dict:
     user = current(request)
-    bound = decode_cursor(cursor,"records",user["id"],request.cookies[COOKIE]) if cursor else None
+    bound = decode_cursor(cursor, "records", user["id"], request.cookies[COOKIE], mode) if cursor else None
     try:
         with request.app.state.engine.connect() as conn:
-            params = {"owner":user["id"]}
+            params = {"owner": user["id"], "archived": mode == "archived"}
             where = ""
             if bound:
                 where = "AND (r.created_at,r.id)<=(:high_time,:high_id) AND (r.created_at,r.id)<(:after_time,:after_id)"
-                params.update(high_time=datetime.fromisoformat(bound["high"][0]),high_id=uuid.UUID(bound["high"][1]),after_time=datetime.fromisoformat(bound["after"][0]),after_id=uuid.UUID(bound["after"][1]))
-            rows = conn.execute(text(f"SELECT r.id,r.created_at,GREATEST(r.updated_at,run.updated_at,rev.saved_at) AS updated_at,i.source_label,i.source_kind,run.status AS run_status,rev.id AS revision_id,rev.number AS revision_number,rev.saved_at AS revision_saved_at FROM vision_image_records r JOIN vision_image_inputs i ON i.id=r.input_id AND i.owner_id=r.owner_id LEFT JOIN vision_research_runs run ON run.record_id=r.id AND run.owner_id=r.owner_id LEFT JOIN LATERAL (SELECT v.id,v.number,v.saved_at FROM vision_revisions v WHERE v.run_id=run.id AND v.owner_id=r.owner_id ORDER BY v.number DESC LIMIT 1) rev ON true WHERE r.owner_id=:owner {where} ORDER BY r.created_at DESC,r.id DESC LIMIT 21"),params).mappings().all()
+                params.update(high_time=datetime.fromisoformat(bound["high"][0]), high_id=uuid.UUID(bound["high"][1]), after_time=datetime.fromisoformat(bound["after"][0]), after_id=uuid.UUID(bound["after"][1]))
+            rows = conn.execute(text(f"SELECT r.id,r.created_at,r.display_name,r.archived,r.metadata_version,GREATEST(r.updated_at,run.updated_at,rev.saved_at) AS updated_at,i.source_label,i.source_kind,run.status AS run_status,run.id AS run_id,rev.id AS revision_id,rev.number AS revision_number,rev.saved_at AS revision_saved_at FROM vision_image_records r JOIN vision_image_inputs i ON i.id=r.input_id AND i.owner_id=r.owner_id LEFT JOIN vision_research_runs run ON run.record_id=r.id AND run.owner_id=r.owner_id LEFT JOIN LATERAL (SELECT v.id,v.number,v.saved_at FROM vision_revisions v WHERE v.run_id=run.id AND v.owner_id=r.owner_id ORDER BY v.number DESC LIMIT 1) rev ON true WHERE r.owner_id=:owner AND r.archived=:archived {where} ORDER BY r.created_at DESC,r.id DESC LIMIT 21"), params).mappings().all()
+            counts = conn.execute(text("SELECT count(*) FILTER (WHERE NOT archived) AS active, count(*) FILTER (WHERE archived) AS archived FROM vision_image_records WHERE owner_id=:owner"), params).mappings().one()
             visible = rows[:20]
             def key(row): return [row["created_at"].isoformat(),str(row["id"])]
             high = bound["high"] if bound else (key(visible[0]) if visible else None)
-            next_cursor = encode_cursor({"kind":"records","owner":str(user["id"]),"scope":None,"high":high,"after":key(visible[-1])},request.cookies[COOKIE]) if len(rows)>20 else None
-            return {"items":[{"id":str(row["id"]),"source_label":row["source_label"],"source_kind":row["source_kind"],"run_status":row["run_status"],"updated_at":row["updated_at"],"latest_revision":{"id":str(row["revision_id"]),"number":row["revision_number"],"saved_at":row["revision_saved_at"]} if row["revision_id"] else None} for row in visible],"next_cursor":next_cursor}
+            next_cursor = encode_cursor({"kind":"records","owner":str(user["id"]),"scope":mode,"high":high,"after":key(visible[-1])},request.cookies[COOKIE]) if len(rows)>20 else None
+            return {"items":[{"id":str(row["id"]),"display_name":row["display_name"] or row["source_label"],"source_label":row["source_label"],"source_kind":row["source_kind"],"archived":row["archived"],"metadata_version":row["metadata_version"],"run_id":str(row["run_id"]) if row["run_id"] else None,"run_status":row["run_status"],"updated_at":row["updated_at"],"latest_revision":{"id":str(row["revision_id"]),"number":row["revision_number"],"saved_at":row["revision_saved_at"]} if row["revision_id"] else None} for row in visible],"next_cursor":next_cursor,"counts":dict(counts),"mode":mode}
     except SQLAlchemyError as exc:
         raise HTTPException(503,"服务暂不可用") from exc
+
+
+@router.get("/image-records-recent")
+def recent_records(request: Request) -> dict:
+    user = current(request)
+    try:
+        with request.app.state.engine.connect() as conn:
+            rows = conn.execute(text("SELECT r.id, r.display_name, i.source_label, run.id AS run_id, run.status, GREATEST(r.updated_at,run.updated_at,rev.saved_at) AS updated_at FROM vision_image_records r JOIN vision_image_inputs i ON i.id=r.input_id AND i.owner_id=r.owner_id JOIN vision_research_runs run ON run.record_id=r.id AND run.owner_id=r.owner_id LEFT JOIN LATERAL (SELECT saved_at FROM vision_revisions v WHERE v.run_id=run.id AND v.owner_id=r.owner_id ORDER BY v.number DESC LIMIT 1) rev ON true WHERE r.owner_id=:owner AND NOT r.archived ORDER BY GREATEST(r.updated_at,run.updated_at,rev.saved_at) DESC,r.id DESC LIMIT 5"), {"owner":user["id"]}).mappings().all()
+            return {"items":[{"id":str(x["id"]),"display_name":x["display_name"] or x["source_label"],"source_label":x["source_label"],"run_id":str(x["run_id"]),"status":x["status"],"updated_at":x["updated_at"]} for x in rows]}
+    except SQLAlchemyError as exc:
+        raise HTTPException(503,"最近研究暂不可用") from exc
+
+
+@router.put("/image-records/{record_id}/organization", response_model=None)
+def update_organization(record_id: uuid.UUID, request: Request, body: OrganizationWrite) -> dict | Response:
+    require_origin(request)
+    user = current(request)
+    if body.display_name is None and body.archived is None:
+        raise HTTPException(422, "请选择要修改的整理信息")
+    try:
+        with request.app.state.engine.begin() as conn:
+            row = conn.execute(text("SELECT r.display_name,r.archived,r.metadata_version,r.updated_at,i.source_label FROM vision_image_records r JOIN vision_image_inputs i ON i.id=r.input_id AND i.owner_id=r.owner_id WHERE r.id=:id AND r.owner_id=:owner FOR UPDATE OF r"), {"id":record_id,"owner":user["id"]}).mappings().first()
+            if not row:
+                raise HTTPException(404,"记录不存在")
+            effective = row["display_name"] or row["source_label"]
+            current_meta = {"id":str(record_id), "display_name":effective, "source_label":row["source_label"], "archived":row["archived"], "metadata_version":row["metadata_version"], "updated_at":row["updated_at"].isoformat()}
+            if row["metadata_version"] != body.expected_version:
+                return Response(content=json.dumps({"detail":"整理信息已变化", "current":current_meta},ensure_ascii=False), status_code=409, media_type="application/json")
+            name = body.display_name if body.display_name is not None else effective
+            archived = body.archived if body.archived is not None else row["archived"]
+            if name == effective and archived == row["archived"]:
+                return {"outcome":"unchanged", **current_meta}
+            updated = conn.execute(text("UPDATE vision_image_records SET display_name=:name, archived=:archived, metadata_version=metadata_version+1, updated_at=clock_timestamp() WHERE id=:id AND owner_id=:owner RETURNING metadata_version,updated_at"), {"name": name if name != row["source_label"] or row["display_name"] is not None else None,"archived":archived,"id":record_id,"owner":user["id"]}).mappings().one()
+            return {"outcome":"applied", "id":str(record_id),"display_name":name,"source_label":row["source_label"],"archived":archived,"metadata_version":updated["metadata_version"],"updated_at":updated["updated_at"].isoformat()}
+    except SQLAlchemyError as exc:
+        raise HTTPException(503,"整理信息暂不可用") from exc
 
 
 @router.get("/image-records/{record_id}")
@@ -459,7 +523,7 @@ def record_detail(record_id: uuid.UUID, request: Request) -> dict:
             row = (
                 conn.execute(
                     text(
-                        "SELECT r.created_at,r.updated_at,i.id AS input_id,i.source_kind,i.source_label,i.view_evidence,i.width,i.height,i.input_sha256,i.saved_sha256 FROM vision_image_records r JOIN vision_image_inputs i ON i.id=r.input_id WHERE r.id=:id AND r.owner_id=:owner"
+                        "SELECT r.created_at,r.updated_at,r.display_name,r.archived,r.metadata_version,run.id AS run_id,run.status AS run_status,i.id AS input_id,i.source_kind,i.source_label,i.view_evidence,i.width,i.height,i.input_sha256,i.saved_sha256 FROM vision_image_records r JOIN vision_image_inputs i ON i.id=r.input_id LEFT JOIN vision_research_runs run ON run.record_id=r.id AND run.owner_id=r.owner_id WHERE r.id=:id AND r.owner_id=:owner"
                     ),
                     {"id": record_id, "owner": user["id"]},
                 )
@@ -469,8 +533,11 @@ def record_detail(record_id: uuid.UUID, request: Request) -> dict:
             if not row:
                 raise HTTPException(404, "记录不存在")
             result = dict(row)
+            result["id"] = str(record_id)
             result["input_id"] = str(result["input_id"])
-            result["status"] = "待分析"
+            result["display_name"] = row["display_name"] or row["source_label"]
+            result["run_id"] = str(row["run_id"]) if row["run_id"] else None
+            result["status"] = row["run_status"] or "未运行"
             return result
     except SQLAlchemyError as exc:
         raise HTTPException(503, "服务暂不可用") from exc
