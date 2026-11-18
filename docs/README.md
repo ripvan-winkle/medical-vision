@@ -1,6 +1,10 @@
 # 文档索引
 
 - [产品需求](PRD.md)
+- [v0.9–v0.17 用户整体验收](acceptance/v0.9-v0.17/USER-REVIEW.md)
+- [当前 81 张原型逐图矩阵](acceptance/v0.9-v0.17/PROTOTYPE-MATRIX.md)
+- [本地启动实核](acceptance/v0.9-v0.17/STARTUP-VERIFICATION.md)
+- [v0.17 验收复盘](versions/v0.17-retrospective.md) · [技术验收](acceptance/v0.17/LEAD-REPORT.md)
 - [v0.17 旧版续编与 C 阶段计划](versions/v0.17-plan.md)
 - [v0.17 开发任务及 18 组验收](versions/v0.17/development-handoff.md)
 - [v0.16 验收复盘](versions/v0.16-retrospective.md)
@@ -24,7 +28,7 @@
 - [交付计划](versions/mvp-delivery-plan.md)
 - [v0.9–v0.17 交付总计划与九份版本计划](versions/v0.9-v0.17-delivery-plan.md)
 - [完整功能路线](versions/full-feature-roadmap-2026-11-17.md)
-- [81 图范围与版本矩阵](versions/full-feature-screen-matrix-2026-11-17.md)
+- [81 图历史范围与排期矩阵（2026-11-17）](versions/full-feature-screen-matrix-2026-11-17.md)
 - [v0.10 验收报告](acceptance/v0.10/BAILIAN-COVERAGE-LEAD-REPORT.md)
 - [v0.10 复盘](versions/v0.10-retrospective.md)
 - [v0.11 开发执行单](versions/v0.11/development-handoff.md)

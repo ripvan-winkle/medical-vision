@@ -5,6 +5,8 @@
 - 旧版取稿、续编来源与保存基准、线性追加及 A/B/C 累积回归四组功能，按 18 组验收。[版本计划](versions/v0.17-plan.md) · [开发执行单](versions/v0.17/development-handoff.md)
 - 候选为 `/private/tmp/medical-vision-v17-candidate`，基线为 v0.16 发布提交 `de28ce2f74bb96c39d584df0b44f838b2cf0227e`。Dev 已交付冻结候选。Lead 已核对 18 组，旧版续编及 C 阶段累积主链通过。草稿、回执、Check、权限、迟到报告、390px 导出与原生打印取消已补验。原生切标签重验缺证。Owner 已授权发布到 `origin/dev`，本地整体验收结果待记录。[复盘](versions/v0.17-retrospective.md) · [Lead 验收](acceptance/v0.17/LEAD-REPORT.md) · [本地验收](acceptance/v0.17/LOCAL-ACCEPTANCE.md)
 
+- v0.17 源码与复盘已发布，应用提交为 `c08014a1562c6fcddbe31a00933fad38c3ae6bef`。历史技术证据归档，D/E/F 暂停。Owner 本地验收使用同一累计站，个人结论尚待记录。[整体验收](acceptance/v0.9-v0.17/USER-REVIEW.md) · [81 图矩阵](acceptance/v0.9-v0.17/PROTOTYPE-MATRIX.md) · [启动实核](acceptance/v0.9-v0.17/STARTUP-VERIFICATION.md)
+
 ### v0.16 签收与发布（2026-11-18）
 
 - Owner 已签收。18 组本地验收通过，前端 242 项及隔离 PostgreSQL 回归 31 项通过。修复保存依据校验和放弃草稿显示，同候选 Ego Lite 实测防重、报告绑定及账号隔离。
