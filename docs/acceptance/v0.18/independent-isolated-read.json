@@ -1,0 +1,147 @@
+[
+  {
+    "id": "7fdf6ad2-a622-4d55-91e2-5b4620b4b291",
+    "status": "succeeded",
+    "model": "v0.15-five-label-cnn-v2",
+    "synthetic": false,
+    "stages": [
+      "succeeded",
+      "succeeded",
+      "succeeded",
+      "succeeded",
+      "succeeded"
+    ],
+    "scores": [
+      0.39856261014938354,
+      0.0031680383253842592,
+      0.3889716565608978,
+      0.6576030254364014,
+      0.654541015625
+    ],
+    "visible": [
+      "0.3986",
+      "0.0032",
+      "0.3890",
+      "0.6576",
+      "0.6545"
+    ],
+    "source": "local_rules",
+    "allShown": true
+  },
+  {
+    "id": "8c4d6dfd-0a69-440e-a5ec-fff00b365ad9",
+    "status": "succeeded",
+    "model": "v0.15-five-label-cnn-v2",
+    "synthetic": false,
+    "stages": [
+      "succeeded",
+      "succeeded",
+      "succeeded",
+      "succeeded",
+      "succeeded"
+    ],
+    "scores": [
+      0.5844978094100952,
+      0.050324853509664536,
+      0.6880325675010681,
+      0.9316211938858032,
+      0.8275480270385742
+    ],
+    "visible": [
+      "0.5845",
+      "0.0503",
+      "0.6880",
+      "0.9316",
+      "0.8275"
+    ],
+    "source": "local_rules",
+    "allShown": true
+  },
+  {
+    "id": "5a504f86-7765-4a08-9b0a-d13e821b42d4",
+    "status": "succeeded",
+    "model": "v0.15-five-label-cnn-v2",
+    "synthetic": false,
+    "stages": [
+      "succeeded",
+      "succeeded",
+      "succeeded",
+      "succeeded",
+      "succeeded"
+    ],
+    "scores": [
+      0.11054559051990509,
+      0.00408476497977972,
+      0.01944715343415737,
+      0.03292100131511688,
+      0.029308324679732323
+    ],
+    "visible": [
+      "0.1105",
+      "0.0041",
+      "0.0194",
+      "0.0329",
+      "0.0293"
+    ],
+    "source": "local_rules",
+    "allShown": true
+  },
+  {
+    "id": "d277d6a0-7f64-411c-bd89-e6e9ea284f5f",
+    "status": "succeeded",
+    "model": "v0.15-five-label-cnn-v2",
+    "synthetic": false,
+    "stages": [
+      "succeeded",
+      "succeeded",
+      "succeeded",
+      "succeeded",
+      "succeeded"
+    ],
+    "scores": [
+      0.19256867468357086,
+      0.0006057889549992979,
+      0.06438053399324417,
+      0.012420041486620903,
+      0.2876307964324951
+    ],
+    "visible": [
+      "0.1926",
+      "0.0006",
+      "0.0644",
+      "0.0124",
+      "0.2876"
+    ],
+    "source": "local_rules",
+    "allShown": true
+  },
+  {
+    "id": "638d70aa-f478-4a4b-b314-681a8e001306",
+    "status": "succeeded",
+    "model": "v0.15-five-label-cnn-v2",
+    "synthetic": false,
+    "stages": [
+      "succeeded",
+      "succeeded",
+      "succeeded",
+      "succeeded",
+      "succeeded"
+    ],
+    "scores": [
+      0.8462962508201599,
+      0.2622348368167877,
+      0.6775586605072021,
+      0.020086340606212616,
+      0.09151703864336014
+    ],
+    "visible": [
+      "0.8463",
+      "0.2622",
+      "0.6776",
+      "0.0201",
+      "0.0915"
+    ],
+    "source": "local_rules",
+    "allShown": true
+  }
+]

@@ -1,15 +1,25 @@
 .evidence-detail-row.evidence-learning-row {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
   flex-wrap: wrap;
 }
 
-.evidence-learning-row .evidence-concept {
+.evidence-detail-row.evidence-learning-row .evidence-concept {
   flex: 1 1 12rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .evidence-learning-row .evidence-actions {
+  display: flex;
+  align-items: center;
   justify-content: flex-start;
   flex-wrap: wrap;
   gap: 0 6px;
   min-width: 0;
   max-width: 100%;
 }
+.evidence-learning-row .evidence-actions .ant-btn { flex-shrink: 0; }

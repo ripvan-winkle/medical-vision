@@ -1,3 +1,5 @@
+> 归档说明：以下为主工作区混合候选的原始 Dev 证据，不代表隔离发布候选散列或最终 Lead 验收。隔离归属见 RELEASE-EXTRACTION.md，隔离散列另见 release-candidate.sha256。
+
 # v0.18 Dev 交付 · 读懂五张样例
 
 2026-11-19。候选位于主目录 `/Users/winkle/project/medical_ai/medical-vision` 的本地 `dev`，基线为 `8977a8b`，保留原有 UI 和生产在途改动。v0.18 的文件快照见 [候选散列](candidate.sha256)。由 Lead 独立复验。[执行单](../../versions/v0.18/development-handoff.md)

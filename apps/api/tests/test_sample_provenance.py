@@ -68,7 +68,10 @@ def test_default_manifest_shape_uses_only_matched_processing(tmp_path, monkeypat
 
 
 def test_learning_requires_the_registered_image_identity():
-    from medical_vision_api.sample_learning import for_registered_sample, for_sample_input
+    from medical_vision_api.sample_learning import (
+        for_registered_sample,
+        for_sample_input,
+    )
 
     source, approved = sample_provenance.REGISTERED_SAMPLE_HASHES["sample-1"]
     lesson = for_registered_sample("sample-1", source, approved)
