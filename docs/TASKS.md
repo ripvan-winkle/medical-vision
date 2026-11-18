@@ -1,6 +1,13 @@
 # Medical Vision 当前任务
 
+### v0.15 验收收口（2026-11-18）
+
+- 四类筛选、两字段四方向排序、两模式分页与异常恢复已完成，Lead 独立验收 16／16 组。A15 窄屏名称遮挡已修复并复验。前端构建、lint、240 项通过，独立 PG 回归 v0.15／v0.14／v0.13 共 26 项通过。原始失败和未测项保留。
+- 候选为 `/private/tmp/medical-vision-v15-candidate`。已核对 18 个冻结文件，Owner 已签收并授权提交推送到 origin/dev。[验收复盘](versions/v0.15-retrospective.md)[验收报告](acceptance/v0.15/LEAD-REPORT.md) · [本地步骤](acceptance/v0.15/LOCAL-ACCEPTANCE.md) · [版本计划](versions/v0.15-plan.md)
+
 ### v0.14 本地技术验收完成（2026-11-18）
+
+- v0.14已提交并推送origin/dev，SHA `611507e004bc9e30eeface2fc8d8e8947089b093`，50文件。远端dev相等，main仍f7e0070，v14独立发布区干净。[验收复盘](versions/v0.14-retrospective.md)
 
 - 最近研究、重命名、归档/已归档及恢复已交付；Lead独立验收14/14组通过，Owner已授权收口、提交推送及v0.15开工。修复重验证丢输入、翻页旧行与请求中止卡busy，本地合成站恢复到A22/22及5条最近研究。
 - 候选 `/private/tmp/medical-vision-v14-candidate`，分支 `codex/v0.14-record-organization`，基线f7e0070；原14文件冻结一致，补充QA未改业务源码。Dev前端238、PG12+7通过；补充QA3项由Lead独立重跑通过，浏览器补齐恢复异常、迟到写、真实切号、两种末页、390主链和两版报告往返。

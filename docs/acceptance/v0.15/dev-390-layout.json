@@ -1,0 +1,29 @@
+{
+  "geometry": {
+    "width": 390,
+    "document": 390,
+    "tableVisible": 316,
+    "tableScroll": 1020,
+    "nameCellWidth": 192,
+    "nameLength": 80,
+    "fullText": true,
+    "allLinesVisible": true,
+    "actionSticky": false
+  },
+  "actions": [
+    {
+      "label": "查看",
+      "hit": true
+    },
+    {
+      "label": "重命名",
+      "hit": true
+    },
+    {
+      "label": "归档",
+      "hit": true
+    }
+  ],
+  "fixtureNameRestored": true,
+  "desktopActionFixed": true
+}

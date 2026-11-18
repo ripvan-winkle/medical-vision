@@ -6,7 +6,6 @@ import os
 import tempfile
 import unicodedata
 import uuid
-from datetime import datetime
 from io import BytesIO
 from pathlib import Path
 from typing import Annotated
@@ -18,10 +17,10 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
-from .cursors import decode_cursor, encode_cursor
 from .cv_contract import configuration_summary
-from .identity import COOKIE, current, require_origin
+from .identity import current, require_origin
 from .images import MAX_BYTES, ImageInputError, normalize_image
+from .record_listing import PARAMETERS, query_records, validate_fields
 from .sample_provenance import processing_for_sample
 
 router = APIRouter(prefix="/api")
@@ -414,13 +413,13 @@ def confirm(input_id: uuid.UUID, request: Request, body: Confirmation) -> dict:
 
 @router.get("/image-records")
 def records(request: Request, page: int | None = None, cursor: str | None = None, mode: str = "active") -> dict:
+    validate_fields(request)
     if mode not in {"active", "archived"}:
         raise HTTPException(400, "列表模式无效")
-    if page is not None and cursor is not None:
+    if page is not None and set(request.query_params) & (PARAMETERS - {"page", "mode"}):
         raise HTTPException(400, "分页参数冲突")
-    if cursor is not None:
-        return cursor_records(request, cursor, mode)
-    page = page if page is not None else 1
+    if page is None:
+        return query_records(request, cursor or "", mode)
     if page < 1:
         raise HTTPException(400, "页码无效")
     user = current(request)
@@ -456,27 +455,6 @@ def records(request: Request, page: int | None = None, cursor: str | None = None
             }
     except SQLAlchemyError as exc:
         raise HTTPException(503, "服务暂不可用") from exc
-
-
-def cursor_records(request: Request, cursor: str, mode: str) -> dict:
-    user = current(request)
-    bound = decode_cursor(cursor, "records", user["id"], request.cookies[COOKIE], mode) if cursor else None
-    try:
-        with request.app.state.engine.connect() as conn:
-            params = {"owner": user["id"], "archived": mode == "archived"}
-            where = ""
-            if bound:
-                where = "AND (r.created_at,r.id)<=(:high_time,:high_id) AND (r.created_at,r.id)<(:after_time,:after_id)"
-                params.update(high_time=datetime.fromisoformat(bound["high"][0]), high_id=uuid.UUID(bound["high"][1]), after_time=datetime.fromisoformat(bound["after"][0]), after_id=uuid.UUID(bound["after"][1]))
-            rows = conn.execute(text(f"SELECT r.id,r.created_at,r.display_name,r.archived,r.metadata_version,GREATEST(r.updated_at,run.updated_at,rev.saved_at) AS updated_at,i.source_label,i.source_kind,run.status AS run_status,run.id AS run_id,rev.id AS revision_id,rev.number AS revision_number,rev.saved_at AS revision_saved_at FROM vision_image_records r JOIN vision_image_inputs i ON i.id=r.input_id AND i.owner_id=r.owner_id LEFT JOIN vision_research_runs run ON run.record_id=r.id AND run.owner_id=r.owner_id LEFT JOIN LATERAL (SELECT v.id,v.number,v.saved_at FROM vision_revisions v WHERE v.run_id=run.id AND v.owner_id=r.owner_id ORDER BY v.number DESC LIMIT 1) rev ON true WHERE r.owner_id=:owner AND r.archived=:archived {where} ORDER BY r.created_at DESC,r.id DESC LIMIT 21"), params).mappings().all()
-            counts = conn.execute(text("SELECT count(*) FILTER (WHERE NOT archived) AS active, count(*) FILTER (WHERE archived) AS archived FROM vision_image_records WHERE owner_id=:owner"), params).mappings().one()
-            visible = rows[:20]
-            def key(row): return [row["created_at"].isoformat(),str(row["id"])]
-            high = bound["high"] if bound else (key(visible[0]) if visible else None)
-            next_cursor = encode_cursor({"kind":"records","owner":str(user["id"]),"scope":mode,"high":high,"after":key(visible[-1])},request.cookies[COOKIE]) if len(rows)>20 else None
-            return {"items":[{"id":str(row["id"]),"display_name":row["display_name"] or row["source_label"],"source_label":row["source_label"],"source_kind":row["source_kind"],"archived":row["archived"],"metadata_version":row["metadata_version"],"run_id":str(row["run_id"]) if row["run_id"] else None,"run_status":row["run_status"],"updated_at":row["updated_at"],"latest_revision":{"id":str(row["revision_id"]),"number":row["revision_number"],"saved_at":row["revision_saved_at"]} if row["revision_id"] else None} for row in visible],"next_cursor":next_cursor,"counts":dict(counts),"mode":mode}
-    except SQLAlchemyError as exc:
-        raise HTTPException(503,"服务暂不可用") from exc
 
 
 @router.get("/image-records-recent")

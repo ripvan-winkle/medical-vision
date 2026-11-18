@@ -14,7 +14,7 @@ pytest_plugins = ("test_v04_recovery_integration",)
 def tamper_cursor(cursor):
     payload, signature = cursor.split(".")
     value = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
-    if value["kind"] == "history":
+    if value["kind"] in {"history", "record_query"}:
         value["after"] -= 1
     else:
         value["after"][1] = str(uuid.UUID(int=0))
@@ -155,15 +155,10 @@ def test_records_cursor_tie_insertion_update_and_legacy_page(context):
             ),
             {"id": new_record, "owner": owner, "input": new_image},
         )
-    second = (
-        context["a"]
-        .get("/api/image-records", params={"cursor": first["next_cursor"]})
-        .json()
+    invalidated = context["a"].get(
+        "/api/image-records", params={"cursor": first["next_cursor"]}
     )
-    assert len(second["items"]) == 5 and not set(ids).intersection(
-        x["id"] for x in second["items"]
-    )
-    assert str(new_record) not in ids + [x["id"] for x in second["items"]]
+    assert invalidated.status_code == 409
     refreshed = context["a"].get("/api/image-records?cursor=").json()
     assert refreshed["items"][0]["id"] == str(new_record)
     refreshed2 = (

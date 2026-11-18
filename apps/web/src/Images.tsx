@@ -8,7 +8,9 @@ import {
 } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 import { useDraftMemory } from "./DraftMemory";
+import { analysisLabels, applyFilters, readFilters, reviewLabels, sortLabels, sourceLabels, type FilterKey } from "./recordQuery";
 import { RecordOrganization } from "./RecordOrganization";
+import { useIsMobileViewport } from "./ui-contract/components/useIsMobileViewport";
 import { Checkbox, Modal, Tooltip } from "antd";
 import { Eye, RotateCcw, ZoomIn, ZoomOut } from "lucide-react";
 import { BackIconButton } from "./BackIconButton";
@@ -75,8 +77,11 @@ type Listing = {
     run_status: string | null;
     latest_revision: { id: string; number: number; saved_at: string } | null;
     updated_at: string;
+    created_at: string;
+    review_status: keyof typeof reviewLabels;
   }[];
   next_cursor: string | null;
+  matched_count: number;
   counts: {active:number; archived:number};
 };
 type Props = { onIdentityFailure: (reason: "401" | "503") => void };
@@ -665,37 +670,127 @@ function RecentStudies({onIdentityFailure}:Props) {
   </SurfaceCard>;
 }
 export function Records(props: Props) {
-  const [params,setParams]=useSearchParams();
-  const mode=params.get("mode")==="archived" ? "archived" : "active";
-  const memory=useDraftMemory();
-  return <RecordsMode key={`${mode}:${memory?.owner}`} {...props} mode={mode} onMode={(value)=>{const p=new URLSearchParams(params); if(value==="active") p.delete("mode");else p.set("mode",value);setParams(p);}} />;
+  const [params, setParams] = useSearchParams();
+  const memory = useDraftMemory();
+  return <RecordsMode key={memory?.owner ?? ""} {...props} params={params} setParams={setParams} />;
 }
-function RecordsMode({onIdentityFailure,mode,onMode}:Props & {mode:"active"|"archived";onMode:(mode:"active"|"archived")=>void}) {
-  const memory=useDraftMemory();
-  const [data,setData]=useState<Listing|null>(null), [cursors,setCursors]=useState<string[]>([""]), [revision,setRevision]=useState(0), [error,setError]=useState(""), [loadedKey,setLoadedKey]=useState("");
-  const pageKey=JSON.stringify([mode,cursors[cursors.length-1],revision]);
-  const visible=loadedKey===pageKey ? data : null;
+
+function RecordsMode({onIdentityFailure, params, setParams}: Props & {
+  params: URLSearchParams; setParams: (params: URLSearchParams) => void;
+}) {
+  const memory = useDraftMemory();
+  const narrow = useIsMobileViewport(768);
+  const query = params.toString();
+  const mode = params.get("mode") === "archived" ? "archived" : "active";
+  const applied = readFilters(params);
+  const draftKey = JSON.stringify(applied);
+  const [editing, setEditing] = useState({key:draftKey, filters:applied});
+  const draft = editing.key === draftKey ? editing.filters : applied;
+  const [formError,setFormError] = useState("");
+  const [page,setPage] = useState({query,cursors:[""]});
+  const cursors = page.query === query ? page.cursors : [""];
+  const cursor = cursors[cursors.length-1];
+  const [revision,setRevision] = useState(0);
+  const [result,setResult] = useState<{key:string; data?:Listing; error?:string}>({key:""});
+  const pageKey = JSON.stringify([query,cursor,revision]);
+  const visible = result.key === pageKey ? result.data : undefined;
+  const error = result.key === pageKey ? result.error : undefined;
   useEffect(()=>{
     if (memory && (!memory.active || !memory.owner)) return;
-    const c=new AbortController(), untrack=memory?.track(c); setError("");
-    request<Listing>(`/api/image-records?mode=${mode}&cursor=${encodeURIComponent(cursors[cursors.length-1])}`,{signal:c.signal}).then(v=>{if(!c.signal.aborted){setData(v);setLoadedKey(pageKey);}}).catch(e=>{if(!c.signal.aborted){if(e instanceof Error && e.message==="400")setError("分页已失效，请刷新第一页。");else failure(e,onIdentityFailure,setError);}});
-    return ()=>{c.abort();untrack?.();};
-  },[mode,cursors,revision,pageKey,onIdentityFailure,memory?.active,memory?.owner,memory?.epoch,memory?.track]);
-  const changed=()=>{setCursors([""]);setRevision(n=>n+1);};
-  return <PageFrame kind="management"><PageHeader title="我的影像记录" description="仅显示当前账号的记录，不重新运行分析。" />
-    <div><Button type={mode==="active"?"primary":"default"} onClick={()=>onMode("active")}>未归档（{visible?.counts?.active ?? "—"}）</Button>{" "}<Button type={mode==="archived"?"primary":"default"} onClick={()=>onMode("archived")}>已归档（{visible?.counts?.archived ?? "—"}）</Button></div>
-    {error && <><Alert type="error" showIcon title={error}/><Button onClick={()=>setRevision(n=>n+1)}>重试当前页</Button><Button onClick={changed}>刷新第一页</Button></>}
+    const controller = new AbortController();
+    const untrack = memory?.track(controller);
+    const requestParams = new URLSearchParams(query);
+    // Forward invalid URL parameters to the API so it can reject them explicitly.
+    requestParams.append("cursor",cursor);
+    request<Listing>(`/api/image-records?${requestParams}`,{signal:controller.signal}).then(data=>{
+      if (!controller.signal.aborted) setResult({key:pageKey,data});
+    }).catch((reason:unknown)=>{
+      if (controller.signal.aborted) return;
+      if (reason instanceof Error && reason.message === "409") {
+        setResult({key:pageKey,error:"记录已变化，请返回第一页。"});
+      } else if (reason instanceof Error && ["400","422"].includes(reason.message)) {
+        setResult({key:pageKey,error:cursor ? "分页已失效，请返回第一页。" : "筛选、排序或列表条件无效，请修正或清空。"});
+      } else {
+        failure(reason,onIdentityFailure,message=>setResult({key:pageKey,error:message}));
+      }
+    });
+    return ()=>{controller.abort();untrack?.();};
+  },[query,cursor,pageKey,onIdentityFailure,memory?.active,memory?.owner,memory?.epoch,memory?.track]);
+  const changed = () => {setPage({query,cursors:[""]});setRevision(n=>n+1);};
+  const navigate = (next: URLSearchParams) => {
+    setPage({query:next.toString(),cursors:[""]});
+    setRevision(n=>n+1);
+    setParams(next);
+  };
+  const changeOption = (key: "mode" | "sort", value:string) => {
+    if (params.get(key) === value) return;
+    const next = new URLSearchParams(params);
+    next.set(key,value);
+    navigate(next);
+  };
+  function apply(clear = false) {
+    try {
+      navigate(applyFilters(params, clear ? undefined : draft));
+      setEditing({key:"",filters:applied});
+      setFormError("");
+    } catch (e) {
+      setFormError(e instanceof Error ? e.message : "日期条件无效。");
+    }
+  }
+  function edit(key:FilterKey,value:string) {
+    setEditing({key:draftKey,filters:{...draft,[key]:value}});
+    setFormError("");
+  }
+  const filters = [
+    ["analysis","分析状态",analysisLabels],
+    ["review","复核状态",reviewLabels],
+    ["source","来源",sourceLabels],
+  ] as const;
+  const summary = filters.flatMap(([key,label,labels])=>{
+    const value = applied[key];
+    return value ? [`${label}：${(labels as Record<string,string>)[value] ?? value}`] : [];
+  });
+  if (applied.start || applied.end) summary.push(`创建日期：${applied.start || "不限"} 至 ${applied.end || "不限"}（${params.get("zone") || "时区无效"}）`);
+  const helper = {display:"flex",flexWrap:"wrap",gap:"var(--space-2)",alignItems:"center"} as const;
+  const sort = params.get("sort") ?? "created_desc";
+  return <PageFrame kind="management"><PageHeader title="我的影像记录" />
+    <div style={helper}><Button type={mode==="active"?"primary":"default"} onClick={()=>changeOption("mode","active")}>未归档（{visible?.counts?.active ?? "—"}）</Button><Button type={mode==="archived"?"primary":"default"} onClick={()=>changeOption("mode","archived")}>已归档（{visible?.counts?.archived ?? "—"}）</Button></div>
+    <SurfaceCard>
+      <form onSubmit={e=>{e.preventDefault();apply();}}>
+        <div style={helper}>
+          {filters.map(([key,label,labels])=><label key={key}>{label} <select value={draft[key]} onChange={e=>edit(key,e.target.value)}>
+            <option value="">全部</option>{Object.entries(labels).map(([value,name])=><option value={value} key={value}>{name}</option>)}
+          </select></label>)}
+          <label>创建起日 <input type="date" value={draft.start} onChange={e=>edit("start",e.target.value)}/></label>
+          <label>创建止日 <input type="date" value={draft.end} onChange={e=>edit("end",e.target.value)}/></label>
+          <Button type="primary" htmlType="submit">应用筛选</Button>
+          <Button onClick={()=>apply(true)}>清空筛选</Button>
+        </div>
+        {formError && <p role="alert">{formError}</p>}
+      </form>
+      <div style={helper}>
+        <p style={{overflowWrap:"anywhere"}}>已应用：{summary.join(" · ") || "全部条件"}{JSON.stringify(draft)!==draftKey && " · 筛选有待应用更改"}</p>
+        <label>排序 <select value={sort} onChange={e=>changeOption("sort",e.target.value)}>
+          {Object.entries(sortLabels).map(([value,name])=><option key={value} value={value}>{name}</option>)}
+        </select></label>
+      </div>
+      {visible && <p>当前模式匹配{visible.matched_count ?? visible.items.length}条／全部{visible.counts?.[mode]}条</p>}
+    </SurfaceCard>
+    {error && <><Alert type="error" showIcon title={error}/><Button onClick={()=>setRevision(n=>n+1)}>重试当前页</Button><Button onClick={changed}>返回第一页</Button></>}
+    {narrow && !!visible?.items.length && <p>左右滑动表格可查看完整信息和操作。</p>}
     <SurfaceCard bodyStyle={{padding:0}}>{!visible&&!error&&<div className="table-feedback" role="status">加载中…</div>}
-      {visible && (visible.items.length===0 ? <EmptyState title={mode==="archived"?"暂无已归档记录。":"暂无记录，请先选择影像。"} action={<RouteButton to="/">返回影像工作台</RouteButton>}/> : <Table rowKey="id" dataSource={visible.items} scroll={{x:760}} pagination={false} columns={[
+      {visible && (visible.items.length===0 ? <EmptyState title={(visible.counts?.[mode] ?? 0)>0 ? "没有符合条件的记录。" : mode==="archived"?"暂无已归档记录。":"暂无记录，请先选择影像。"} action={(visible.counts?.[mode] ?? 0)>0 ? <Button onClick={()=>apply(true)}>清空筛选</Button> : <RouteButton to="/">返回影像工作台</RouteButton>}/> : <Table rowKey="id" dataSource={visible.items} scroll={{x:1020}} pagination={false} columns={[
         {title:"影像",width:96,render:(_,record)=><RecordThumbnail id={record.id}/>},
-        {title:"名称",render:(_,record)=><span style={{overflowWrap:"anywhere"}}>{record.display_name || record.source_label}</span>},
+        {title:"名称",width:narrow ? 192 : undefined,render:(_,record)=><span style={{overflowWrap:"anywhere"}}>{record.display_name || record.source_label}</span>},
         {title:"来源",dataIndex:"source_label"},
-        {title:"状态",render:(_,record)=><StatusTag status="neutral">{runLabel(record.run_status)}</StatusTag>},
+        {title:"分析状态",render:(_,record)=><StatusTag status="neutral">{runLabel(record.run_status)}</StatusTag>},
+        {title:"复核状态",render:(_,record)=>reviewLabels[record.review_status] || "未保存版本"},
         {title:"最新版本",render:(_,record)=>record.latest_revision?`人工 v${record.latest_revision.number}`:"尚无正式版本"},
+        {title:"创建时间",render:(_,record)=>record.created_at && new Date(record.created_at).toLocaleString()},
         {title:"更新时间",render:(_,record)=>new Date(record.updated_at).toLocaleString()},
-        {title:"操作",fixed:"end",width:250,render:(_,record)=><><RouteButton to={`/records/${record.id}`}>查看</RouteButton><RecordOrganization record={{...record,display_name:record.display_name || record.source_label}} onChanged={changed} onIdentityFailure={onIdentityFailure}/></>},
+        {title:"操作",fixed:narrow ? undefined : "end",width:250,render:(_,record)=><><RouteButton to={`/records/${record.id}${query ? "?" + query : ""}`}>查看</RouteButton><RecordOrganization record={{...record,display_name:record.display_name || record.source_label}} onChanged={changed} onIdentityFailure={onIdentityFailure}/></>},
       ]}/>)}
-      <Toolbar className="table-feedback" right={<div className="pager"><Button disabled={cursors.length===1} onClick={()=>setCursors(p=>p.slice(0,-1))}>上一页</Button><span>第 {cursors.length} 页</span><Button disabled={!visible?.next_cursor} onClick={()=>{if(visible?.next_cursor)setCursors(p=>[...p,visible.next_cursor!]);}}>下一页</Button><Button onClick={changed}>刷新列表</Button></div>}/>
+      <Toolbar className="table-feedback" right={<div className="pager" style={helper}><Button disabled={!visible || cursors.length===1} onClick={()=>setPage({query,cursors:cursors.slice(0,-1)})}>上一页</Button><span>第 {cursors.length} 页</span><Button disabled={!visible?.next_cursor} onClick={()=>{if(visible?.next_cursor)setPage({query,cursors:[...cursors,visible.next_cursor]});}}>下一页</Button><Button onClick={changed}>刷新列表</Button></div>}/>
     </SurfaceCard>
   </PageFrame>;
 }
@@ -707,6 +802,7 @@ function RecordDetailForId({
   id,
   onIdentityFailure,
 }: Props & { id: string | undefined }) {
+  const [params] = useSearchParams();
   const [data, setData] = useState<Details | null>(null),
     [revision, setRevision] = useState(0),
     [error, setError] = useState("");
@@ -732,7 +828,7 @@ function RecordDetailForId({
       <PageHeader
         title="影像记录"
         actions={
-          <RouteButton to="/records" type="default">
+          <RouteButton to={`/records${params.size ? "?" + params.toString() : ""}`} type="default">
             返回记录
           </RouteButton>
         }

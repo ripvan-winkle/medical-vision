@@ -1,6 +1,11 @@
 # 文档索引
 
 - [产品需求](PRD.md)
+- [v0.15 验收复盘](versions/v0.15-retrospective.md)
+- [v0.15 独立验收报告](acceptance/v0.15/LEAD-REPORT.md)
+- [v0.15 本地启动与验收](acceptance/v0.15/LOCAL-ACCEPTANCE.md)
+- [v0.15 筛选、排序与分页计划](versions/v0.15-plan.md)
+- [v0.15 开发任务与16组验收](versions/v0.15/development-handoff.md)
 - [任务与验收记录](TASKS.md)
 - [v0.14 最近研究与记录整理计划](versions/v0.14-plan.md)
 - [v0.14 开发任务与验收标准](versions/v0.14/development-handoff.md)

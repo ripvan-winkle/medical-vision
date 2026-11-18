@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   cleanup,
   fireEvent,
@@ -12,6 +12,14 @@ import { Link, MemoryRouter, Route, Routes } from "react-router";
 import { useEffect } from "react";
 import { DraftMemoryProvider, useDraftMemory } from "./DraftMemory";
 import { Confirm, RecordDetail, Records, Workspace } from "./Images";
+
+beforeEach(() => {
+  vi.stubGlobal("matchMedia", (media: string) => ({
+    media, matches: false,
+    addEventListener() {}, removeEventListener() {},
+    addListener() {}, removeListener() {},
+  }));
+});
 
 afterEach(() => {
   cleanup();
@@ -355,10 +363,10 @@ it("ignores records responses after the account shell is replaced", async () => 
   await waitFor(() => expect(screen.queryByText("旧账号来源")).toBeNull());
 });
 
-it("renders a fixed end action column with the correct link for each record", async () => {
+it.each([false, true])("keeps record actions reachable with the correct links (narrow viewport: %s)", async (narrow) => {
   vi.stubGlobal("matchMedia", (media: string) => ({
     media,
-    matches: false,
+    matches: narrow && media === "(max-width: 768px)",
     addListener() {},
     removeListener() {},
     addEventListener() {},
@@ -372,6 +380,7 @@ it("renders a fixed end action column with the correct link for each record", as
       disconnect() {}
     },
   );
+  const longName = "影像研究".repeat(20);
   vi.stubGlobal(
     "fetch",
     vi.fn(() =>
@@ -382,6 +391,7 @@ it("renders a fixed end action column with the correct link for each record", as
               {
                 id: "record-a",
                 source_label: "来源甲",
+                display_name: longName,
                 source_kind: "upload",
                 run_status: "succeeded",
                 latest_revision: {
@@ -412,7 +422,10 @@ it("renders a fixed end action column with the correct link for each record", as
     </MemoryRouter>,
   );
   const header = await screen.findByRole("columnheader", { name: "操作" });
-  expect(header.classList.contains("ant-table-cell-fix-end")).toBe(true);
+  expect(header.classList.contains("ant-table-cell-fix-end")).toBe(!narrow);
+  await screen.findByText(longName);
+  const hint = screen.queryByText("左右滑动表格可查看完整信息和操作。");
+  expect(Boolean(hint)).toBe(narrow);
   const rows = screen.getAllByRole("row");
   for (const [source, target] of [
     ["来源甲", "/records/record-a"],
@@ -424,7 +437,7 @@ it("renders a fixed end action column with the correct link for each record", as
     expect(link.getAttribute("href")).toBe(target);
     expect(
       link.closest("td")?.classList.contains("ant-table-cell-fix-end"),
-    ).toBe(true);
+    ).toBe(!narrow);
   }
   const colgroup = container.querySelector("table colgroup");
   expect(colgroup?.lastElementChild?.getAttribute("style")).toContain(
@@ -594,4 +607,42 @@ it("keeps image selection available when recent studies fail and allows a separa
   expect((screen.getByRole("button",{name:"选择影像文件"}) as HTMLButtonElement).disabled).toBe(false);
   fireEvent.click(screen.getByRole("button",{name:"重试最近研究"}));
   expect(await screen.findByText("暂无可继续的研究。")).toBeTruthy();expect(recent).toBe(2);
+});
+
+it("keeps unapplied edits across sort and mode, aborts an old query, and restores an invalidated page", async () => {
+  let release!: (response: Response) => void;
+  let oldSignal: AbortSignal | null | undefined;
+  const first = (count: number, next: string | null = null) =>
+    Response.json({items:[],next_cursor:next,matched_count:count,counts:{active:60,archived:60}});
+  const fetchMock = vi.fn((path:string, options?:RequestInit) => {
+    const q = new URL(path,"http://local").searchParams;
+    if (q.get("cursor")) return Promise.resolve(new Response("{}",{status:409}));
+    if (q.get("analysis") === "unrun") return Promise.resolve(first(24,"page-two"));
+    if (q.has("sort") && !q.has("mode")) {
+      oldSignal=options?.signal;
+      return new Promise<Response>(resolve=>{release=resolve;});
+    }
+    return Promise.resolve(first(60));
+  });
+  vi.stubGlobal("fetch",fetchMock);
+  render(<MemoryRouter><Records onIdentityFailure={()=>{}}/></MemoryRouter>);
+  await screen.findByText(/匹配60条/);
+  const analysis=screen.getByLabelText("分析状态");
+  fireEvent.change(analysis,{target:{value:"unrun"}});
+  expect(screen.getByText(/待应用更改/)).toBeTruthy();
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  fireEvent.change(screen.getByLabelText("排序"),{target:{value:"updated_asc"}});
+  fireEvent.click(screen.getByRole("button",{name:/已归档/}));
+  await screen.findByText(/匹配60条/);
+  expect(oldSignal?.aborted).toBe(true);
+  expect((analysis as HTMLSelectElement).value).toBe("unrun");
+  fireEvent.click(screen.getByRole("button",{name:"应用筛选"}));
+  await screen.findByText(/匹配24条/);
+  release(first(99));
+  fireEvent.click(screen.getByRole("button",{name:"下一页"}));
+  await screen.findByText("记录已变化，请返回第一页。");
+  expect(screen.queryByText(/匹配99条/)).toBeNull();
+  fireEvent.click(screen.getByRole("button",{name:"返回第一页"}));
+  await screen.findByText(/匹配24条/);
+  expect(screen.getByText(/已应用：分析状态：未运行/)).toBeTruthy();
 });

@@ -1,0 +1,105 @@
+{
+  "revalidation-and-long-name": {
+    "visibility": [],
+    "aborted": true,
+    "inputPreserved": true,
+    "receipt": {
+      "put": 1,
+      "get": 1,
+      "status": 200,
+      "query": "?analysis=unrun&source=upload&sort=created_asc",
+      "draft": "complete"
+    },
+    "layout": {
+      "viewport": 390,
+      "document": 390,
+      "tableScroll": 1020,
+      "cell": {
+        "left": 37,
+        "right": 133.28125,
+        "height": 353
+      },
+      "textLength": 80
+    },
+    "fixtureNameRestored": true
+  },
+  "account-and-zone": {
+    "results": [
+      {
+        "label": "b",
+        "counts": {
+          "active": 4,
+          "archived": 3
+        },
+        "matched": 0,
+        "detailStatus": 404
+      },
+      {
+        "label": "admin",
+        "counts": {
+          "active": 0,
+          "archived": 0
+        },
+        "matched": 0,
+        "detailStatus": 404
+      },
+      {
+        "label": "a",
+        "counts": {
+          "active": 60,
+          "archived": 60
+        },
+        "matched": 24,
+        "detailStatus": 200
+      }
+    ],
+    "crossZone": {
+      "browserZone": "America/New_York",
+      "query": "?analysis=unrun&review=unsaved&source=upload&start=2026-01-26&from=2026-01-25T15%3A00%3A00.000Z&zone=Asia%2FSeoul",
+      "appliedZone": "Asia/Seoul",
+      "matched": 24
+    }
+  },
+  "fixed-narrow-layout": {
+    "layout": {
+      "viewport": 390,
+      "document": 390,
+      "scroll": 1020,
+      "container": 316,
+      "text": 80,
+      "pinned": false,
+      "rightVisible": true,
+      "left": 53,
+      "right": 209,
+      "clipLeft": 37,
+      "clipRight": 353
+    },
+    "actionReachable": true,
+    "secondPageRows": 4,
+    "desktop": {
+      "viewport": 1437,
+      "document": 1437,
+      "pinned": true
+    }
+  },
+  "offline": {
+    "v15": 7,
+    "v14": 12,
+    "v13": 7,
+    "restore": {
+      "before": [
+        60,
+        60
+      ],
+      "after": [
+        61,
+        59
+      ],
+      "old_cursor_status": [
+        409,
+        409
+      ]
+    },
+    "old_backend_read_equivalent": true
+  }
+}
