@@ -4,7 +4,9 @@
 
 2026-11-20，Owner 确认先看 E3 一项。Vision lead 接 v0.41，拆给 Dev 启动专家判读清单核对与 RAG 接口准备，分别提交人数缺口和隔离验证证据；medical-llm lead 负责规划固定课题、低权限角色、E3 资料与跨服务联调条件。v0.42 以真实双轮回证收口，v0.43 依独立数据决定 E3 能否展示；后续各版分别独立验收。[本轮执行与验收](versions/v0.41-v0.43-e3-pilot.md) · [已有弱标签结果](acceptance/rag-calibration-feasibility/README.md)
 
-Vision Dev 已领取 v0.41 的患者级数据核对与 E3 隔离双轮验收。medical-llm Lead 已交付配套 V6.4 草案：S1 由其原 Dev 预分工设计固定课题、受限查询身份和独立导入身份；S2 规划两份 E3 资料入库和双轮回证。拟用课题键 `vision-chest-x-ray`，以创建回执为准。第二份原创资料 r1 已可读。V6.4 尚未激活，可写基址、凭据交付和真实检索结果待实测。[配套规划](../../medical-llm/docs/versions/V6.4.md) · [同步接口合同](../../medical-llm/docs/tasks/TASK-V6.4.md) · [第二份 E3 资料](../../medical-llm/docs/_reference/rag/REFERENCE-V6.4-VISION-E3-PLEURAL-SPACE.md)
+v0.41 已完成 Dev 交付并通过 Lead 隔离复验，待 Owner 签收。Lead 核对续问无新命中时仍回证首轮两段原文、撤权停止展示、并发同键只发起一次，以及按原操作查回原生状态。独立复算了已探索的 1,500 人及剩余的 3,437 名候选，当前已核合格的独立开发和最终测试各 0 人。E3 继续使用原始研究分数。[开发执行单](versions/v0.41/development-handoff.md) · [独立复验](acceptance/v0.41/LEAD-REPORT.md) · [数据准入复核](acceptance/v0.41/LEAD-DATA.md)
+
+v0.42 通过 A1–A4 本机技术复验，Owner 于 2026-11-20 签收并授权发布到 `origin/dev`。普通页样例 2 的双轮均能回点本图 E3 和逐轮 PDF 原文，超时按原操作精确恢复，两个并发同键仅发一次。实际撤权和恢复在独立副本通过，旧引用持续 409，新修订可读。953 字原答逐字回证，390px 两条引用均可完整打开。两份 E3 PDF 由本机 V6.4 实际检索，生成使用回环替身。公网和外部模型另行验收。[v0.42 独立复验与签收](acceptance/v0.42/LEAD-REPORT.md) · [本机回访](acceptance/v0.42/LOCAL-REVIEW.md) · [v0.42 执行单](versions/v0.42/development-handoff.md)
 
 ### v0.34–v0.40 逐版技术交付
 

@@ -8,6 +8,7 @@ import { request } from "./identity";
 import { Alert, Button, Disclosure, Input, Select, SurfaceCard } from "./ui-contract/components";
 import "./followups.css";
 import { FollowupSources } from "./FollowupSources";
+import { E3Pilot } from "./E3Pilot";
 import { GenerationSources, generationErrors, generationModeLabels, type GenerationEvidence,
   type GenerationMode, type GenerationOrigin, type Literature, type ModeStatus } from "./GenerationSources";
 import { GroundedFollowups } from "./GroundedFollowups";
@@ -117,7 +118,7 @@ export function Followups({
     [busy, setBusy] = useState<string | null>(null),
     [notice, setNotice] = useState("");
   const [mode, setMode] = useState<GenerationMode>("local");
-  const [modeProfile, setModeProfile] = useState<{ scope: string; value?: Partial<Record<GenerationMode, ModeStatus>> }>();
+  const [modeProfile, setModeProfile] = useState<{ scope: string; value?: Partial<Record<GenerationMode, ModeStatus>>; e3?: boolean }>();
   const [quotes, setQuotes] = useState<QuoteRequest[]>([]);
   const [quoteDetail, setQuoteDetail] = useState<{ status: "loading" | "failed" | "ready"; value?: QuoteDetail } | null>(null);
   const quoteRequest = useRef<AbortController | null>(null);
@@ -183,12 +184,12 @@ export function Followups({
   useEffect(() => {
     if (!active || !ready || !recordId || !conversationOpen) return;
     const controller = new AbortController();
-    void request<{ run_id: string; modes: Record<"qwen" | "knowledge", ModeStatus> }>(
+    void request<{ run_id: string; modes: Record<"qwen" | "knowledge", ModeStatus>; e3_pilot?: boolean }>(
       `/api/research-runs/${runId}/followup-modes`, { signal: controller.signal },
     ).then(response => {
       if (controller.signal.aborted) return;
       if (response.run_id !== runId || !response.modes) throw Error("scope");
-      setModeProfile({ scope: recordScope, value: response.modes });
+      setModeProfile({ scope: recordScope, value: response.modes, e3: response.e3_pilot === true });
     }).catch(error => {
       if (controller.signal.aborted) return;
       if (error instanceof Error && error.message === "401") onIdentityFailure("401");
@@ -697,6 +698,11 @@ export function Followups({
               target={historyReference ?? questionTarget}
               onIdentityFailure={onIdentityFailure}
             />
+          )}
+          {conversationOpen && current.value?.body_key && modeProfile?.scope === recordScope && modeProfile.e3 && (
+            <E3Pilot key={`e3-pilot:${scope}:${current.value.body_key}`} runId={runId}
+              base={current.value.base} bodyKey={current.value.body_key} readOnly={Boolean(readOnly)}
+              onEvidence={onEvidence} onIdentityFailure={onIdentityFailure} />
           )}
           {conversationOpen && recordId && !historyMode && recordTimeline?.error && <p role="alert">影像对话读取失败，可重新读取。</p>}
           {conversationOpen && recordId && !historyMode && !recordTimeline && <p role="status">正在读取影像对话…</p>}

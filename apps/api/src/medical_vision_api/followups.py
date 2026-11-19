@@ -744,4 +744,5 @@ def followup_modes(run_id: uuid.UUID, request: Request):
             modes[mode] = "approval_required"
         else:
             modes[mode] = "isolated" if services.origin(mode) == "isolated" else "ready"
-    return {"run_id": str(run_id), "modes": modes}
+    keys = request.app.state.e3_query_keys
+    return {"run_id": str(run_id), "modes": modes, **({"e3_pilot": True} if keys and owner in keys.owners else {})}

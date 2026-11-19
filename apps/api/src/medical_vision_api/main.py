@@ -2,6 +2,7 @@ import asyncio
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -11,6 +12,9 @@ from sqlalchemy.exc import SQLAlchemyError
 from .config import Settings
 from .continuations import router as continuation_router
 from .db import build_engine
+from .e3_pilot import router as e3_pilot_router
+from .e3_pilot_contract import IsolatedPilot
+from .e3_pilot_transport import load_keys
 from .followups import router as followups_router
 from .grounded_followups import router as grounded_followups_router
 from .identity import router as identity_router
@@ -51,8 +55,14 @@ def create_app(
     run_check_worker: bool = True,
     generation_services: GenerationServices | None = None,
     allow_v19_trials: bool = False,
+    e3_pilot: IsolatedPilot | None = None,
 ) -> FastAPI:
     config = settings or Settings.from_env()
+    signed_keys = None
+    if path := os.environ.get("VISION_E3_PILOT_CONFIG"):
+        if e3_pilot is not None or os.environ.get("VISION_LOCAL_HTTP") != "1":
+            raise ValueError("E3 query configuration requires the dedicated local application")
+        signed_keys = load_keys(Path(path))
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -159,6 +169,8 @@ def create_app(
     app.state.v27_batch_id = None
     app.state.explanation_service = explanation_service
     app.state.generation_services = generation_services
+    app.state.e3_pilot = e3_pilot
+    app.state.e3_query_keys = signed_keys
 
     @app.middleware("http")
     async def no_store(request: Request, call_next):
@@ -201,6 +213,8 @@ def create_app(
     app.include_router(identity_router)
     app.include_router(summary_sources_router)
     app.include_router(followups_router)
+    if e3_pilot is not None or signed_keys is not None:
+        app.include_router(e3_pilot_router)
     app.include_router(grounded_followups_router)
     app.include_router(knowledge_router)
     app.include_router(knowledge_library_router)

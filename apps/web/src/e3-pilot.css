@@ -1,0 +1,17 @@
+.e3-pilot-panel .ant-btn {
+  block-size: var(--page-control-height);
+}
+
+.e3-pilot-panel .e3-pilot-citation.ant-btn {
+  block-size: auto;
+  min-block-size: var(--page-control-height);
+  max-inline-size: 100%;
+  justify-content: flex-start;
+  text-align: start;
+  white-space: normal;
+}
+
+.e3-pilot-citation.ant-btn > span {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
