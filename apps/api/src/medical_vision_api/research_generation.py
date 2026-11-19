@@ -40,6 +40,10 @@ FOLLOWUP_EXAMPLE = json.dumps({
     "kind": "scores", "references": ["E3"], "literature": [],
     "text": "E3 对应积液，本次模型分数为 0.6250。该读数未经校准，仅供研究。",
 }, ensure_ascii=False, separators=(",", ":"))
+FOLLOWUP_LIMITATION_EXAMPLE = json.dumps({
+    "kind": "limitations", "references": ["E4"], "literature": [],
+    "text": "E4 的分数只表示研究模型对该标签的响应。该读数未经校准，不是患病概率。",
+}, ensure_ascii=False, separators=(",", ":"))
 OVERVIEW_PROMPT = (
     "仅按五项 Evidence 组织研究说明，返回 JSON：evidence 原样复写全部五项，"
     "highlights 从有值的引用中选择最多两项供阅读；text 是中文短说明，最多 480 字。"
@@ -50,8 +54,12 @@ FOLLOWUP_PROMPT = (
     "返回 JSON，字段 kind、references、literature、text。kind 只能为 scores、limitations 或 no_basis。"
     "references 只使用当前 Evidence 中的编号，literature 固定为空数组，text 最多 480 字。"
     "limitations 必须在 references 和正文写明支持它的 E 编号。"
+    "若续问指向上一轮的某项读数，只围绕该项回答。"
+    "如果问为什么分数不是患病概率，使用 limitations，解释未校准的模型响应含义，"
+    "无需重报分数或列举其他项，也不要为此补充证据未提供的原因。"
     "确无可核资料或无法回答时使用 no_basis，references 和 literature 均为空。"
-    + QWEN_PROSE_RULES + "以下 JSON 仅示例，应用本次输入重新填写：" + FOLLOWUP_EXAMPLE
+    + QWEN_PROSE_RULES + "以下 JSON 仅示例，应用本次输入重新填写。读取分数：" + FOLLOWUP_EXAMPLE
+    + "解释分数限制：" + FOLLOWUP_LIMITATION_EXAMPLE
 )
 QWEN_UNSUPPORTED = re.compile(
     r"排序|排名|位列|最高|最低|最强|最弱|居首|名次|位居|高于|低于|"

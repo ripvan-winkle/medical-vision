@@ -169,6 +169,12 @@ def test_qwen_short_prompt_examples_and_equivalent_decimal_pass_the_wire_adapter
     evidence = evidence_items([0.125, None, 0.625, 0.25, None])
     overview_input = {"evidence": evidence}
     turn_input = {"question": "E3 的研究分数怎么读？", "evidence": evidence, "history": []}
+    score_reply = "E3 对应积液，本次模型分数为 0.625。该读数未经校准，仅供研究。"
+    continuation_input = {
+        "question": "刚才的读数为什么不是患病概率？",
+        "evidence": evidence,
+        "history": [{"question": turn_input["question"], "answer": score_reply}],
+    }
     calls = []
 
     def mock(request):
@@ -178,22 +184,35 @@ def test_qwen_short_prompt_examples_and_equivalent_decimal_pass_the_wire_adapter
         calls.append(wire)
         assert "1–3 句" in prompt and "每句写支持它的 E 编号" in prompt
         assert "禁止排名" in prompt and "真实世界验证" in prompt
-        example = json.loads(prompt.rsplit("以下 JSON 仅示例，应用本次输入重新填写：", 1)[1])
+        if wire == overview_input:
+            example = json.loads(prompt.rsplit("以下 JSON 仅示例，应用本次输入重新填写：", 1)[1])
+        else:
+            score_example, limitation_example = prompt.split("读取分数：", 1)[1].split("解释分数限制：", 1)
+            if wire == continuation_input:
+                assert "只围绕该项回答" in prompt
+                example = json.loads(limitation_example)
+                assert example["kind"] == "limitations"
+                return provider_response({**example, "references": ["E3"], "text": example["text"].replace("E4", "E3")})
+            example = json.loads(score_example)
         assert "0.6250" in example["text"]
         return provider_response({**example, "text": example["text"].replace("0.6250", "0.625")})
 
     services = mock_services(mock, [
         grant("owner", "run", "qwen", "overview", overview_input),
         grant("owner", "run", "qwen", "followup", turn_input),
+        grant("owner", "run", "qwen", "followup", continuation_input),
     ])
     result = overview_generation(services, "owner", "run", evidence)
     assert result["status"] == "generated" and result["origin"] == "isolated"
     assert result["text"] == "E3 的本次模型分数为 0.625。该读数未经校准，仅供研究。"
     proposal = services.invoke("owner", "run", "qwen", "followup", turn_input)
     result = followup_answer(services, "qwen", proposal, evidence)
-    assert result["text"] == "E3 对应积液，本次模型分数为 0.625。该读数未经校准，仅供研究。"
+    assert result["text"] == score_reply
     assert result["evidence"] == [evidence[2]]
-    assert calls == [overview_input, turn_input]
+    continuation = services.invoke("owner", "run", "qwen", "followup", continuation_input)
+    result = followup_answer(services, "qwen", continuation, evidence)
+    assert result["evidence"] == [evidence[2]] and "不是患病概率" in result["text"]
+    assert calls == [overview_input, turn_input, continuation_input]
 
 
 @pytest.mark.parametrize("prose", [
