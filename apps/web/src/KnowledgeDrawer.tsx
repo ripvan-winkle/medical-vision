@@ -37,6 +37,7 @@ export function KnowledgeDrawer({
   catalogSha,
   onClose,
   onEvidence,
+  onLibrary,
   onIdentityFailure,
 }: {
   runId: string;
@@ -44,6 +45,7 @@ export function KnowledgeDrawer({
   catalogSha?: string | null;
   onClose: () => void;
   onEvidence?: (reference: string) => void;
+  onLibrary?: (reference: string) => void;
   onIdentityFailure: (reason: "401" | "503") => void;
 }) {
   const [state, setState] = useState<State | null>(null);
@@ -135,6 +137,7 @@ export function KnowledgeDrawer({
         {entry?.display_sha256 && draftBase && (
           <SummaryButton runId={runId} base="machine" bodyKey={`machine:${draftBase}`} kind="knowledge" reference={entry.reference} displaySha={entry.display_sha256} knowledgeMode={catalogSha ? "local" : "catalog"} onIdentityFailure={onIdentityFailure} />
         )}
+        {onLibrary && reference && <Button onClick={() => onLibrary(reference)}>在知识库阅读</Button>}
         <Button type="primary" onClick={onClose}>关闭</Button>
       </div>}
       placement="right"

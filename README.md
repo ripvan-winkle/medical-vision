@@ -16,7 +16,7 @@
 | --- | --- | --- |
 | 前端 | `127.0.0.1:15173` | Vite，启动一个前端 |
 | 后端 | `127.0.0.1:18181` | Uvicorn，普通样例应用 |
-| 样例数据库 | `127.0.0.1:15643` | Docker 容器 `medicalvision-v17-samples-pg`，已到迁移 015 |
+| 样例数据库 | `127.0.0.1:15643` | Docker 容器 `medicalvision-v17-samples-pg`，已到迁移 020 |
 
 历史验收报告里的临时工作区和端口用于保存当时的验证记录。启动时以本节的目录、分支和端口为准。先核对当前源码。
 
@@ -34,6 +34,14 @@ git log -1 --oneline
 ```bash
 docker start medicalvision-v17-samples-pg
 docker exec medicalvision-v17-samples-pg pg_isready -U vision_app -d vision_app
+```
+
+使用更早的本地库升级时，先停止向该库写入、备份并在隔离副本核对迁移。确认后，在项目根目录使用该库的环境配置执行：
+
+```bash
+cd /Users/winkle/project/medical_ai/medical-vision
+source storage/v17-samples/api-env.sh
+storage/envs/api/bin/python -m medical_vision_api.manage migrate
 ```
 
 ### 终端 A 启动 API
@@ -76,7 +84,7 @@ npm ci
 
 全新机器需要另备专用数据库、受邀账号、获准样例清单和本地 CV 权重。普通应用处理许可内的样例，知识解释和追问在本机执行。[普通应用环境说明](docs/acceptance/v0.9/LOCAL-ACCEPTANCE.md)
 
-原 v0.8.1 数据库保存在 15490，原有账号、记录及图片目录保持原样。当前默认入口使用已到 015 的样例库，保留了新版样例 1 的 Run。若要升级原库，先停写、备份并在隔离副本验证。[迁移和回退边界](docs/acceptance/v0.17/LOCAL-ACCEPTANCE.md)
+原 v0.8.1 数据库保存在 15490。默认入口使用 15643 的样例库，保留已有的样例 Run，并提供知识库和历史草稿会话。若要升级原库，先停写、备份并在隔离副本验证。[迁移和回退边界](docs/acceptance/v0.21/LEAD-REPORT.md)
 
 ## 代码和验收资料
 

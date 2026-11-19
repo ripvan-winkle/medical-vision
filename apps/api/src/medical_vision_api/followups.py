@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 import uuid
 from typing import Annotated
 
@@ -10,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
+from . import draft_followup_bases
 from .followup_knowledge import answer_question
 from .identity import COOKIE, current, require_origin
 from .identity import digest as session_digest
@@ -25,6 +27,7 @@ router = APIRouter(prefix="/api")
 class Submission(BaseModel):
     model_config = ConfigDict(extra="forbid")
     base: str
+    body_key: str | None = None
     question: str = Field(max_length=500)
 
     @field_validator("question", mode="before")
@@ -38,15 +41,26 @@ class Submission(BaseModel):
 class RetryBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     base: str
+    body_key: str | None = None
 
 
 def context(conn, run_id, owner, base):
-    owned_record(conn, run_id, owner)
-    if base == "machine":
+    record = owned_record(conn, run_id, owner)
+    extra = {}
+    if base.startswith("draft:"):
+        extra = draft_followup_bases.resolve(conn, run_id, owner, record, base)
+        snapshot = extra["source_snapshot"]
+        body_key, label = extra["key"], extra["label"]
+    elif base == "machine":
         _, digest = owned_base(conn, run_id, owner)
         snapshot = source_snapshot(conn, run_id)
         body_key = "machine:" + digest
         label = "机器原稿"
+        explanation = snapshot.get("explanation") or {}
+        extra["body_texts"] = {
+            item["reference"]: item["text"] for item in explanation.get("items") or []
+            if isinstance(item, dict) and isinstance(item.get("reference"), str) and isinstance(item.get("text"), str)
+        }
     else:
         try:
             revision = uuid.UUID(base)
@@ -55,7 +69,7 @@ def context(conn, run_id, owner, base):
         row = (
             conn.execute(
                 text(
-                    "SELECT id,number,content_digest,source_digest,source_snapshot FROM vision_revisions WHERE id=:id AND run_id=:run AND owner_id=:owner"
+                    "SELECT id,number,content,content_digest,source_digest,source_snapshot FROM vision_revisions WHERE id=:id AND run_id=:run AND owner_id=:owner"
                 ),
                 {"id": revision, "run": run_id, "owner": owner},
             )
@@ -69,6 +83,10 @@ def context(conn, run_id, owner, base):
             f"revision:{row['id']}:{row['content_digest']}:{row['source_digest']}"
         )
         label = f"已保存版本 v{row['number']}"
+        extra["body_texts"] = {
+            ref: item["text"] for ref, item in ((row.get("content") or {}).get("items") or {}).items()
+            if isinstance(item, dict) and isinstance(item.get("text"), str)
+        }
     try:
         evidence = snapshot["evidence"]
         if evidence != evidence_items([item["score"] for item in evidence]):
@@ -78,7 +96,7 @@ def context(conn, run_id, owner, base):
             raise TypeError
     except (KeyError, ValueError, TypeError) as exc:
         raise HTTPException(409, "证据快照不可用") from exc
-    return {"key": body_key, "label": label, "evidence": evidence, "model": model, "source_snapshot": snapshot}
+    return {**extra, "key": body_key, "label": label, "evidence": evidence, "model": model, "source_snapshot": snapshot}
 
 
 
@@ -159,7 +177,17 @@ def generate(
     executor,
 ):
     try:
-        value = executor(question, snapshot["evidence"], previous, snapshot["model"])
+        references = set(re.findall(r"\bE[1-5]\b", question.upper()))
+        body_texts = snapshot.get("body_texts", {})
+        if ("正文" in question and ("原文" in question or "写了什么" in question)
+            and len(references) == 1 and (reference := next(iter(references))) in body_texts):
+            value = {
+                "text": f"所选正文（{snapshot['label']}）：{body_texts[reference]}",
+                "references": [reference],
+                "focus": reference,
+            }
+        else:
+            value = executor(question, snapshot["evidence"], previous, snapshot["model"])
         if not isinstance(value, dict) or set(value) not in (
             {"text", "references", "focus"},
             {"text", "references", "focus", "knowledge_refs"},
@@ -279,14 +307,26 @@ def read_knowledge_snapshot(
         raise HTTPException(503, "引用服务暂不可用") from exc
 
 
+@router.get("/research-runs/{run_id}/followup-bases")
+def list_bases(run_id: uuid.UUID, request: Request):
+    owner = current(request)["id"]
+    try:
+        with request.app.state.engine.begin() as conn:
+            record = owned_record(conn, run_id, owner)
+            return {"run_id": str(run_id), **draft_followup_bases.choices(conn, run_id, owner, record)}
+    except SQLAlchemyError as exc:
+        raise HTTPException(503, "正文列表暂不可用") from exc
+
+
 @router.get("/research-runs/{run_id}/followups")
-def list_turns(run_id: uuid.UUID, request: Request, base: str = "machine"):
+def list_turns(run_id: uuid.UUID, request: Request, base: str = "machine", history_view: bool = False):
     user = current(request)
     try:
         with request.app.state.engine.begin() as conn:
             scope = context(conn, run_id, user["id"], base)
             lock(conn, user["id"], run_id, scope["key"])
-            expire_pending(conn, user["id"], run_id, scope["key"])
+            if not history_view and not scope.get("read_only"):
+                expire_pending(conn, user["id"], run_id, scope["key"])
             rows = (
                 conn.execute(
                     text(
@@ -302,14 +342,19 @@ def list_turns(run_id: uuid.UUID, request: Request, base: str = "machine"):
                 "base": base,
                 "body_key": scope["key"],
                 "label": scope["label"],
+                "read_only": history_view or scope.get("read_only", False),
                 "items": [view_turn(x) for x in rows],
             }
     except SQLAlchemyError as exc:
         raise HTTPException(503, "追问服务暂不可用") from exc
 
 
-def submit(conn, user, run_id, base, question, operation_id, retry_id=None):
+def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expected_key=None):
     scope = context(conn, run_id, user["id"], base)
+    if expected_key is not None and expected_key != scope["key"]:
+        raise HTTPException(409, "正文已变化，请重新选择")
+    if scope.get("read_only"):
+        raise HTTPException(409, "旧草稿会话只读，请选择当前正文")
     lock(conn, user["id"], run_id, scope["key"])
     expire_pending(conn, user["id"], run_id, scope["key"])
     if retry_id is not None:
@@ -356,6 +401,8 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None):
         if prior["fingerprint"] != fingerprint:
             raise HTTPException(409, "操作标识与请求不一致")
         return scope, prior["id"], False, None, question
+    if scope.get("read_only"):
+        raise HTTPException(409, "旧草稿会话只读，请选择当前正文")
     if retry_id is not None and (
         original["status"] != "failed"
         or original["deleted"]
@@ -376,6 +423,8 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None):
         ),
         {"owner": user["id"], "run": run_id, "key": scope["key"]},
     ).scalar_one_or_none()
+    if base.startswith("draft:"):
+        draft_followup_bases.freeze(conn, run_id, user["id"], base, scope)
     turn_id = uuid.uuid4()
     conn.execute(
         text(
@@ -401,12 +450,12 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None):
 
 
 def execute(
-    request, background, user, run_id, base, question, operation_id, retry_id=None
+    request, background, user, run_id, base, question, operation_id, retry_id=None, expected_key=None
 ):
     try:
         with request.app.state.engine.begin() as conn:
             scope, turn_id, created, previous, question = submit(
-                conn, user, run_id, base, question, operation_id, retry_id
+                conn, user, run_id, base, question, operation_id, retry_id, expected_key
             )
         if created:
             background.add_task(
@@ -439,7 +488,7 @@ def create_turn(
     require_origin(request)
     user = current(request)
     return execute(
-        request, background, user, run_id, body.base, body.question, operation_id
+        request, background, user, run_id, body.base, body.question, operation_id, expected_key=body.body_key
     )
 
 
@@ -455,7 +504,7 @@ def retry_turn(
     require_origin(request)
     user = current(request)
     return execute(
-        request, background, user, run_id, body.base, None, operation_id, turn_id
+        request, background, user, run_id, body.base, None, operation_id, turn_id, body.body_key
     )
 
 
@@ -468,6 +517,8 @@ def delete_turn(
     try:
         with request.app.state.engine.begin() as conn:
             scope = context(conn, run_id, user["id"], base)
+            if scope.get("read_only"):
+                raise HTTPException(409, "旧草稿会话只读")
             lock(conn, user["id"], run_id, scope["key"])
             row = conn.execute(
                 text(

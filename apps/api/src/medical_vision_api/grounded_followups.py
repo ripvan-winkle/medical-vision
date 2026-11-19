@@ -40,6 +40,8 @@ class Submit(PreviewBody):
 
 
 def prepare(conn, run, owner, base, question, schema_repair_source_id=None):
+    if base.startswith("draft:"):
+        raise HTTPException(422, "草稿正文仅用于本地追问")
     scope = context(conn, run, owner, base)
     raw = scope["source_snapshot"]
     sample = (

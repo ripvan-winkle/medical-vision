@@ -5,6 +5,8 @@ import { LoadingOutlined } from "@ant-design/icons";
 import { Check } from "lucide-react";
 import { BackIconButton } from "./BackIconButton";
 import { KnowledgeDrawer } from "./KnowledgeDrawer";
+import type { LibraryReturn } from "./KnowledgeLibrary";
+import { SummaryButton } from "./SummaryButton";
 import { LocalExplanation } from "./LocalExplanation";
 import { Followups } from "./Followups";
 import { TrialExplanations } from "./TrialExplanations";
@@ -241,6 +243,9 @@ function RunResultForId({
 }: Props & { id: string | undefined }) {
   const memory = useDraftMemory();
   const location = useLocation();
+  const navigate = useNavigate();
+  const staged = location.state?.libraryReturn as LibraryReturn | undefined;
+  const libraryReturn = memory?.active && staged?.owner === memory.owner && staged?.runId === id ? staged : undefined;
   const [showProgress, setShowProgress] = useState(
     () => location.state?.showProgress === true,
   );
@@ -257,7 +262,9 @@ function RunResultForId({
     [tab, setTab] = useState<"explanation" | "checks" | "review" | "followups">(
       location.state?.openReview===true ? "review" : "explanation",
     ),
-    [selectedEvidence, setSelectedEvidence] = useState<string | null>(null),
+    [selectedEvidence, setSelectedEvidence] = useState<string | null>(() =>
+      libraryReturn?.reference && !libraryReturn.entry && canonicalLabels[libraryReturn.reference] ? libraryReturn.reference : null,
+    ),
     [sampleComparison, setSampleComparison] = useState<string | null>(null),
     [questionTarget, setQuestionTarget] = useState<string | null>(null),
     [selectedKnowledge, setSelectedKnowledge] = useState<string | null>(null),
@@ -473,6 +480,10 @@ function RunResultForId({
         {run?.stages.some(stage => stage.name === "prepare" && stage.result?.replay_provenance === "v18_verified_snapshot") && (
           <Alert type="info" showIcon title="本次展示 v0.18 已核对的 CV 快照。真实问答请求另行记录。" />
         )}
+        {libraryReturn?.entry && run && reviewOriginals && (
+          <LibraryTransfer key={`${memory?.epoch}:${run.id}:${libraryReturn.entry.version}`}
+            target={libraryReturn} onIdentityFailure={onIdentityFailure} onEvidence={setSelectedEvidence} />
+        )}
         {error && <Alert type="error" showIcon title={error} />}
         {error && (
           <Button disabled={busy} onClick={() => setRevision((x) => x + 1)}>
@@ -587,7 +598,7 @@ function RunResultForId({
                         );
                         return (
                           <div
-                            className={`research-evidence${selectedEvidence === reference ? " is-selected" : ""}`}
+                            className={`research-evidence${(selectedEvidence ?? libraryReturn?.reference) === reference ? " is-selected" : ""}`}
                             key={reference}
                             tabIndex={-1}
                             aria-label={`${label}的证据 ${reference}`}
@@ -897,6 +908,7 @@ function RunResultForId({
                     onIdentityFailure={onIdentityFailure}
                     conversationOpen={tab === "followups"}
                     questionTarget={questionTarget}
+                    draftStatus={draftStatus}
                     onSent={() => setTab("followups")}
                   />
                 </div>
@@ -925,6 +937,11 @@ function RunResultForId({
               runId={run.id}
               reference={selectedKnowledge}
               catalogSha={selectedKnowledgeCatalog}
+              onLibrary={memory?.active ? reference => {
+                if (!memory.owner) return;
+                const options = {state:{library:{owner:memory.owner,runId:run.id,reference} satisfies LibraryReturn}};
+                if (!memory.guardNavigation({to:"/knowledge",options})) navigate("/knowledge",options);
+              } : undefined}
               onClose={() => setSelectedKnowledge(null)}
               onEvidence={evidenceItems.some(item => item.reference === selectedKnowledge) ? reference => {
                 setSelectedKnowledge(null);
@@ -981,4 +998,40 @@ function RunResultForId({
       </div>
     </PageFrame>
   );
+}
+
+
+function LibraryTransfer({target,onIdentityFailure,onEvidence}: {
+  target: LibraryReturn;
+  onIdentityFailure: Props["onIdentityFailure"];
+  onEvidence: (reference: string) => void;
+}) {
+  const [body,setBody] = useState<string | null>();
+  const [reload,setReload] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    void request<{run_id:string; base:string; body_key:string}>(`/api/research-runs/${target.runId}/followups?base=machine`, {signal:controller.signal})
+      .then(value => {
+        if (controller.signal.aborted) return;
+        if (value.run_id !== target.runId || value.base !== "machine") throw Error("scope");
+        setBody(value.body_key);
+      }).catch(error => {
+        if (controller.signal.aborted) return;
+        if (error instanceof Error && error.message === "401") onIdentityFailure("401");
+        else setBody(null);
+      });
+    return () => controller.abort();
+  }, [target.runId,onIdentityFailure,reload]);
+  const entry = target.entry!;
+  return <SurfaceCard title="待加入研究摘要的知识">
+    <p>{entry.label} · {entry.source.version}</p>
+    <p>目标为本次运行，条目以所选知识版本和机器原稿身份保存。</p>
+    {target.reference && canonicalLabels[target.reference] && (
+      <Button onClick={()=>onEvidence(target.reference!)}>查看原证据 {target.reference}</Button>
+    )}
+    {body === undefined && <p role="status">正在核对目标正文…</p>}
+    {body === null && <Button onClick={() => {setBody(undefined);setReload(n=>n+1);}}>重试核对目标正文</Button>}
+    {body && <SummaryButton runId={target.runId} base="machine" bodyKey={body} kind="knowledge"
+      reference={entry.knowledge_id} displaySha={entry.version} knowledgeMode="library" onIdentityFailure={onIdentityFailure} />}
+  </SurfaceCard>;
 }

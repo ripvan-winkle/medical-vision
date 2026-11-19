@@ -15,7 +15,7 @@ type Turn = {
   status: "pending" | "failed" | "succeeded";
   answer: { text: string; references: string[] } | null;
 };
-type Response = { run_id: string; base: string; label: string; body_key: string; items: Turn[] };
+type Response = { run_id: string; base: string; label: string; body_key: string; read_only?: boolean; items: Turn[] };
 type Marker = { key: string; question: string };
 function readMarker(k: string): Marker | null {
   try {
@@ -43,6 +43,7 @@ export function Followups({
   onIdentityFailure,
   conversationOpen = true,
   questionTarget,
+  draftStatus,
   onSent,
 }: {
   runId: string;
@@ -51,6 +52,7 @@ export function Followups({
   onIdentityFailure: (r: "401" | "503") => void;
   conversationOpen?: boolean;
   questionTarget?: string | null;
+  draftStatus?: string;
   onSent?: () => void;
 }) {
   const memory = useDraftMemory(),
@@ -102,7 +104,29 @@ export function Followups({
       items: { id: string; number: number }[];
       failed: boolean;
     } | null>(null);
-  const scope = JSON.stringify([owner, epoch, runId, base]),
+  const [historyMode, setHistoryMode] = useState(false);
+  const [draftChoices, setDraftChoices] = useState<{
+    scope: string;
+    data: {current: {key:string; revision:number} | null; history: {key:string; revision:number}[]} | null;
+  }>();
+  const draftScope = JSON.stringify([owner, epoch, runId, draftStatus, reload]);
+  useEffect(() => {
+    if (!memory || !active || !ready || !conversationOpen) return;
+    const controller = new AbortController();
+    void request<{run_id:string;current:{key:string;revision:number}|null;history:{key:string;revision:number}[]}>(
+      `/api/research-runs/${runId}/followup-bases`, {signal:controller.signal},
+    ).then(value => {
+      if (controller.signal.aborted) return;
+      if (value.run_id !== runId) throw Error("scope");
+      setDraftChoices({scope:draftScope,data:value});
+    }).catch(error => {
+      if (controller.signal.aborted) return;
+      if (error instanceof Error && error.message === "401") onIdentityFailure("401");
+      else setDraftChoices({scope:draftScope,data:null});
+    });
+    return () => controller.abort();
+  }, [!!memory,active,ready,conversationOpen,runId,draftScope,onIdentityFailure]);
+  const scope = JSON.stringify([owner, epoch, runId, base, historyMode]),
     markerKey = `vision-followup:${owner}:${runId}:${base}`,
     root = `/api/research-runs/${runId}/followups`,
     action = useRef<AbortController | null>(null);
@@ -156,7 +180,7 @@ export function Followups({
     if (!active || !ready) return;
     const c = new AbortController();
     setState({ scope, status: "loading" });
-    void request<Response>(`${root}?base=${encodeURIComponent(base)}`, {
+    void request<Response>(`${root}?base=${encodeURIComponent(base)}${historyMode ? "&history_view=1" : ""}`, {
       signal: c.signal,
     })
       .then((value) => {
@@ -190,6 +214,7 @@ export function Followups({
     scope,
     runId,
     base,
+    historyMode,
     reload,
     root,
     markerKey,
@@ -198,6 +223,10 @@ export function Followups({
   const current = active && state?.scope === scope ? state : null,
     items = current?.value?.items ?? [],
     pending = items.some((x) => x.status === "pending");
+  const choices = draftChoices?.scope === draftScope ? draftChoices.data : undefined;
+  const draftBase = base.startsWith("draft:");
+  const dirty = Boolean(memory?.drafts.get(runId)?.dirty);
+  const readOnly = historyMode || current?.value?.read_only || (draftBase && (choices?.current?.key !== base || dirty));
   useEffect(() => {
     if (!pending || !active) return;
     const t = setTimeout(() => setReload((x) => x + 1), 1000);
@@ -233,7 +262,7 @@ export function Followups({
   }
   function send() {
     const q = question.trim();
-    if (!q || q.length > 500 || pending || busy === scope) return;
+    if (readOnly || !q || q.length > 500 || pending || busy === scope) return;
     const saved = readMarker(markerKey);
     if (saved && saved.question !== q) {
       setNotice("上一操作回执未确认，请先用原问题确认。");
@@ -245,7 +274,7 @@ export function Followups({
       return;
     }
     onSent?.();
-    void perform(root, { base, question: q }, marker.key);
+    void perform(root, { base, question: q, ...(draftBase ? {body_key:current?.value?.body_key} : {}) }, marker.key);
   }
   async function openSource(turn: string, reference: string) {
     sourceRequest.current?.abort();
@@ -327,12 +356,17 @@ export function Followups({
           value={base}
           options={[
             { value: "machine", label: "机器原稿" },
+            ...(choices?.current ? [{value:choices.current.key,label:`当前同步草稿 #${choices.current.revision}`}] : []),
+            ...(choices?.history ?? []).map(item=>({value:item.key,label:`历史草稿 #${item.revision}（只读）`})),
+            ...(draftBase && ![choices?.current?.key,...(choices?.history ?? []).map(item=>item.key)].includes(base)
+              ? [{value:base,label:"先前选择的草稿"}] : []),
             ...(versions?.scope === JSON.stringify([owner, epoch, runId])
               ? versions.items.map(item => ({ value: item.id, label: `已保存版本 v${item.number}` }))
               : []),
           ]}
           onChange={value => {
             setBase(value);
+            setHistoryMode(false);
             try {
               sessionStorage.setItem(basisKey, value);
             } catch {
@@ -343,7 +377,13 @@ export function Followups({
           }}
         />
         <span>仅基于所选正文与本次运行的证据。模型分数未经校准。</span>
+        {conversationOpen && <Button onClick={()=>setHistoryMode(value=>!value)}>
+          {historyMode ? "返回追问" : "只读查看会话"}
+        </Button>}
       </div>
+      {choices === null && <p role="alert">草稿正文列表暂不可用，可重新读取会话。</p>}
+      {draftBase && dirty && <p>草稿有未同步改动。现有回答仍使用先前同步的正文。</p>}
+      {draftBase && readOnly && !historyMode && <p>若要继续追问，请同步并明确选择新的草稿正文。</p>}
       {versions?.scope === JSON.stringify([owner, epoch, runId]) &&
         versions.failed && (
           <p role="alert">保存版本列表暂不可用，机器原稿仍可选择。</p>
@@ -386,12 +426,14 @@ export function Followups({
                   <strong>问题：</strong>
                   {turn.question}
                 </p>
+                <p>回答使用的正文：{current.value?.label}</p>
                 {turn.status === "pending" && (
                   <p role="status">正在处理，问题已保存…</p>
                 )}
                 {turn.status === "failed" && (
                   <>
                     <p role="alert">处理失败，问题已保留。</p>
+                    {!readOnly && <>
                     <Button
                       disabled={busy === scope || pending}
                       onClick={() =>
@@ -410,6 +452,7 @@ export function Followups({
                     >
                       删除失败问题
                     </Button>
+                    </>}
                   </>
                 )}
                 {turn.status === "succeeded" && turn.answer && (
@@ -437,6 +480,7 @@ export function Followups({
                 )}
               </article>
             ))}
+          {!readOnly && <>
           <div className="followups-suggestions" aria-label="建议问题（选择后可修改）">
             {[
               questionTarget ? `${questionTarget} 的分数和来源是什么？` : "E1 的来源是什么？",
@@ -468,8 +512,9 @@ export function Followups({
               发送问题
             </Button>
           </form>
+          </>}
           <Button onClick={() => setReload((x) => x + 1)}>重新读取会话</Button>
-          {conversationOpen && current.value?.body_key && (
+          {!readOnly && !draftBase && conversationOpen && current.value?.body_key && (
             <GroundedFollowups
               key={`${scope}:${current.value.body_key}`}
               runId={runId}

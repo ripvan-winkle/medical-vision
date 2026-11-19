@@ -27,7 +27,7 @@ export function SummaryButton({
   turnId?: string;
   reference?: string;
   displaySha?: string;
-  knowledgeMode?: "catalog" | "local";
+  knowledgeMode?: "catalog" | "local" | "library";
   onIdentityFailure: (reason: "401" | "503") => void;
 }) {
   const memory = useDraftMemory();
@@ -60,7 +60,7 @@ export function SummaryButton({
       (kind === "answer"
         ? x.turn_id === turnId
         : x.knowledge_refs.some(
-            (k) => k.reference === (turnId ? reference : `K${reference?.slice(1)}`) && x.turn_id === turnId && (turnId || k.catalog_sha256 === displaySha),
+            (k) => k.reference === (turnId || knowledgeMode === "library" ? reference : `K${reference?.slice(1)}`) && x.turn_id === turnId && (turnId || k.catalog_sha256 === displaySha),
           )),
   );
   function dispatch(item: SummaryItem, action: "add" | "remove") {
@@ -94,6 +94,7 @@ export function SummaryButton({
           body: JSON.stringify({
             kind,
             base,
+            ...(knowledgeMode === "library" || base.startsWith("draft:") ? { body_key: bodyKey } : {}),
             ...(kind === "answer" ? { turn_id: turnId } : turnId ? { turn_id: turnId, reference } : { reference, display_sha256: displaySha, knowledge_mode: knowledgeMode }),
           }),
         },

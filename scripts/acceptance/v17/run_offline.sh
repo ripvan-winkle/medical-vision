@@ -27,7 +27,7 @@ export PYTHONPATH="$ROOT/apps/api/src"
 cd "$ROOT"
 case "${1:-}" in
   v15|v16) export VISION_V17_LEGACY_FIXTURE=1 ;;
-  "") ;;
+  ""|v21) ;;
   *) exit 2 ;;
 esac
 "$PYTHON" scripts/acceptance/v17/seed_station.py
@@ -37,5 +37,6 @@ case "${1:-}" in
     sed -e "s/VISION_V${version}_FIXTURE_DIR/VISION_V17_FIXTURE_DIR/g"         -e 's/15621/15641/g' -e 's/15631/15641/g'         "apps/api/tests/test_records_${1}.py" > "$task/test_regression.py"
     "$PYTHON" -m pytest --rootdir "$task" --confcutdir "$task" "$task/test_regression.py" -q
     ;;
+  v21) "$PYTHON" -m pytest apps/api/tests/test_records_v21.py -q ;;
   *) "$PYTHON" -m pytest apps/api/tests/test_records_v17.py -q ;;
 esac

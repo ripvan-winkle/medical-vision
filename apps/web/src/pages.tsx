@@ -11,6 +11,7 @@ import {
 import { Route, Routes, useLocation, useNavigate } from "react-router";
 import {
   ArrowUpRight,
+  BookOpen,
   ClipboardList,
   Lock,
   ScanLine,
@@ -19,6 +20,7 @@ import {
   UserRound,
   UsersRound,
 } from "lucide-react";
+import { KnowledgeLibrary } from "./KnowledgeLibrary";
 import { LoginFlow } from "./LoginFlow";
 import "./login.css";
 import {
@@ -307,6 +309,7 @@ export function Shell({
   const items = [
     { key: "/", label: "影像工作台", icon: <ScanLine size={16} /> },
     { key: "/records", label: "影像记录", icon: <ClipboardList size={16} /> },
+    { key: "/knowledge", label: "知识库", icon: <BookOpen size={16} /> },
     ...(user.role === "admin"
       ? [{ key: "/users", label: "用户管理", icon: <UsersRound size={16} /> }]
       : []),
@@ -316,7 +319,7 @@ export function Shell({
       ? "/"
       : pathname.startsWith("/runs/")
         ? "/records"
-        : (["/records", "/users"].find(
+        : (["/records", "/users", "/knowledge"].find(
             (path) => pathname === path || pathname.startsWith(path + "/"),
           ) ?? "");
 
@@ -354,6 +357,7 @@ export function Shell({
       )}
       <Routes>
         <Route path="/help" element={<Help />} />
+        <Route path="/knowledge" element={<KnowledgeLibrary onIdentityFailure={onIdentityFailure} />} />
         <Route
           path="/"
           element={<Workspace onIdentityFailure={onIdentityFailure} />}

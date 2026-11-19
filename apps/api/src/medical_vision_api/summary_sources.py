@@ -10,8 +10,9 @@ from sqlalchemy.exc import SQLAlchemyError
 from .followups import context
 from .identity import current, require_origin
 from .knowledge import KnowledgeError, load_entry
+from .knowledge_library import resolve_entry
 from .knowledge_retrieval import SOURCES, retrieve_by_label
-from .review_drafts import canonical, digest
+from .review_drafts import canonical, digest, is_current_run, owned_record
 from .run_contract import LABELS
 
 router = APIRouter(prefix="/api")
@@ -21,6 +22,7 @@ class SourceRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     kind: str
     base: str
+    body_key: str | None = None
     turn_id: uuid.UUID | None = None
     reference: str | None = None
     catalog_sha256: str | None = None
@@ -62,6 +64,8 @@ def resolve_source(run_id: uuid.UUID, body: SourceRequest, request: Request):
     try:
         with request.app.state.engine.begin() as conn:
             scope = context(conn, run_id, user["id"], body.base)
+            if body.body_key is not None and body.body_key != scope["key"]:
+                raise HTTPException(409, "正文已变化，请重新选择来源")
             if body.kind == "answer":
                 if not body.turn_id or body.reference or body.catalog_sha256 or body.display_sha256 or body.knowledge_mode:
                     raise HTTPException(422, "摘要来源无效")
@@ -114,7 +118,24 @@ def resolve_source(run_id: uuid.UUID, body: SourceRequest, request: Request):
                     "knowledge_refs": ks,
                 }
             else:
-                if body.turn_id:
+                if body.knowledge_mode == "library":
+                    if (body.turn_id or not body.reference or not body.display_sha256 or body.catalog_sha256
+                        or not body.body_key):
+                        raise HTTPException(422, "知识库版本或目标正文无效")
+                    owner = user["id"]
+                    if not is_current_run(conn,run_id,owned_record(conn,run_id,owner),owner):
+                        raise HTTPException(409, "请在记录的当前运行添加摘要")
+                    registered = resolve_entry(conn, owner, body.reference, body.display_sha256)
+                    entry = {key: value for key, value in registered.items() if key not in {"version", "corpus_version"}}
+                    ks = [{
+                        "reference": body.reference, "corpus_version": registered["corpus_version"],
+                        "catalog_sha256": registered["version"], "entry": entry,
+                    }]
+                    result = {
+                        "text": "通用知识：" + entry["concept"]["text"] + entry["limitation"],
+                        "references": [body.reference],
+                    }
+                elif body.turn_id:
                     if body.reference not in {f"K{i}" for i in range(1, 6)} or body.catalog_sha256 or body.display_sha256 or body.knowledge_mode:
                         raise HTTPException(422, "知识来源无效")
                     answer = conn.execute(text("SELECT answer FROM vision_followup_turns WHERE id=:turn AND owner_id=:owner AND run_id=:run AND body_key=:key AND status='succeeded' AND NOT deleted AND superseded_by IS NULL"), {"turn":body.turn_id,"owner":user["id"],"run":run_id,"key":scope["key"]}).scalar_one_or_none()

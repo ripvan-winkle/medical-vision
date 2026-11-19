@@ -1,0 +1,26 @@
+.library-controls, .library-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.library-controls .ant-input, .library-controls .ant-select {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.library-row {
+  padding-block: var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.library-source {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.library-digest {
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
