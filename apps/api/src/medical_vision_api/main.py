@@ -23,6 +23,7 @@ from .knowledge_questions import router as knowledge_questions_router
 from .reports import router as reports_router
 from .research import ExplanationService, recover_orphans
 from .research import router as research_router
+from .research_generation import GenerationServices
 from .review_drafts import cleanup_expired as cleanup_review_drafts
 from .review_drafts import router as review_drafts_router
 from .revision_checks import (
@@ -48,6 +49,7 @@ def create_app(
     *,
     explanation_service: ExplanationService | None = None,
     run_check_worker: bool = True,
+    generation_services: GenerationServices | None = None,
     allow_v19_trials: bool = False,
 ) -> FastAPI:
     config = settings or Settings.from_env()
@@ -156,6 +158,7 @@ def create_app(
     app.state.allow_v19_trials = allow_v19_trials is True
     app.state.v27_batch_id = None
     app.state.explanation_service = explanation_service
+    app.state.generation_services = generation_services
 
     @app.middleware("http")
     async def no_store(request: Request, call_next):

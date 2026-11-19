@@ -23,10 +23,16 @@ from .explainer import (
     ExplainerError,
     explain,
 )
-from .identity import current, require_origin
+from .identity import COOKIE, current, require_origin
+from .identity import digest as session_digest
 from .image_regions import regions_for_image
 from .image_routes import private_file
 from .production_capacity import admit, execution_slot
+from .research_generation import (
+    GenerationServices,
+    active_generation_session,
+    overview_generation,
+)
 from .result_overview import result_overview
 from .review_drafts import reanalysis_draft_stamp
 from .run_contract import (
@@ -306,7 +312,10 @@ def run_stage(
     raise StageFailure("unsupported_stage")
 
 
-def execute_run(engine, run_id, explanation_service: ExplanationService | None = None):
+def execute_run(
+    engine, run_id, explanation_service: ExplanationService | None = None,
+    generation_services: GenerationServices | None = None, session_hash: str | None = None,
+):
     with (
         execution_lock(engine, run_id) as acquired,
         execution_slot(engine) if acquired else nullcontext(),
@@ -369,6 +378,21 @@ def execute_run(engine, run_id, explanation_service: ExplanationService | None =
                     explanation_service=explanation_service,
                     run_id=run_id,
                 )
+                if name == "check":
+                    if generation_services is None:
+                        generated = overview_generation(None, row["owner_id"], run_id, prior["evidence"]["items"])
+                    else:
+                        with engine.begin() as conn:
+                            permitted_session = active_generation_session(conn, row["owner_id"], session_hash)
+                        generated = (
+                            overview_generation(generation_services, row["owner_id"], run_id, prior["evidence"]["items"])
+                            if permitted_session else {"status": "fallback", "reason": "not_authorized"}
+                        )
+                        if generated["status"] == "generated":
+                            with engine.begin() as conn:
+                                if not active_generation_session(conn, row["owner_id"], session_hash):
+                                    generated = {"status": "fallback", "reason": "source_changed"}
+                    result["overview_generation"] = generated
                 with engine.begin() as conn:
                     if name == "evidence":
                         conn.execute(
@@ -493,7 +517,10 @@ def serialize(conn, row):
             """),
             {"record": row["record_id"]},
         ).mappings().one()
+        check = next((stage["result"] for stage in stages if stage["name"] == "check"), None)
         overview = result_overview(run_id, source["source_kind"], evidence)
+        if overview and check and check.get("overview_generation"):
+            overview["generation"] = check["overview_generation"]
         evidence_source = {
             "kind": source["source_kind"],
             "label": source["source_label"],
@@ -555,7 +582,10 @@ def create_queued_run(conn, record_id, owner, number):
 
 
 def dispatch(request, background, run_id):
-    background.add_task(execute_run, request.app.state.engine, run_id, request.app.state.explanation_service)
+    background.add_task(
+        execute_run, request.app.state.engine, run_id, request.app.state.explanation_service,
+        request.app.state.generation_services, session_digest(request.cookies[COOKIE]),
+    )
 
 
 @router.post("/image-records/{record_id}/run")
@@ -811,6 +841,7 @@ def retry(
                     request.app.state.engine,
                     run_id,
                     request.app.state.explanation_service,
+                    request.app.state.generation_services, session_digest(request.cookies[COOKIE]),
                 )
         return {"id": str(run_id)}
     except SQLAlchemyError as exc:

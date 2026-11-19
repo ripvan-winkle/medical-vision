@@ -5,11 +5,12 @@ import os
 from . import research
 from .cv_adapter import CVUnavailable
 from .main import create_app
+from .research_generation import GenerationServices
 from .sample_provenance import REGISTERED_SAMPLE_HASHES
 from .v27_batch import configured_batch
 
 
-def create_ordinary_app():
+def create_ordinary_app(*, generation_services: GenerationServices | None = None):
     if any(
         os.environ.get(key)
         for key in (
@@ -34,7 +35,7 @@ def create_ordinary_app():
         raise CVUnavailable("input_not_approved")
 
     research.run_cv = approved_cv
-    app = create_app()
+    app = create_app() if generation_services is None else create_app(generation_services=generation_services)
     if batch_id := configured_batch():
         app.state.v27_batch_id = batch_id
     return app

@@ -434,3 +434,160 @@ def test_quote_migration_preserves_legacy_projection(ctx, tmp_path):
         assert conn.execute(text("SELECT question FROM vision_followup_turns")).scalar_one() == "legacy"
         assert conn.execute(text("SELECT quotes FROM vision_followup_turns")).scalar_one() == []
         assert conn.execute(text("SELECT version FROM vision_schema_version")).scalar_one() == 23
+
+
+def test_v36_modes_keep_text_sources_and_retry_frozen(ctx):
+    from datetime import UTC, datetime, timedelta
+
+    from medical_vision_api.research_generation import (
+        Citation,
+        GenerationServices,
+        Grant,
+        GrantBook,
+        payload_digest,
+    )
+
+    a, b = ctx["a"], ctx["b"]
+    run = ctx["runs"][0]
+    root = f"/api/research-runs/{run}"
+    owner = a.get("/api/auth/me").json()["id"]
+    evidence = evidence_items(SCORES)
+    first, second = "E4 的研究分数如何读？", "依据是什么？"
+    qwen_text = "E4 的本次模型响应为 0.7000。该读数未经校准。"
+    knowledge_text = "E4 的读数为 0.7000。[K1] 说明模型输出应保留研究限制。"
+    scope = "test-allowlist"
+    expired_question = "许可过期"
+    gone_question = "没有获准文献时怎么办？"
+    failed_question = "请再核对 E4。"
+
+    def payload(q, mode, history):
+        return {"question": q, "evidence": evidence, "history": history,
+                **({"knowledge_scope": scope} if mode == "knowledge" else {})}
+
+    one_qwen = [{"question": first, "answer": qwen_text}]
+    one_knowledge = [{"question": first, "answer": knowledge_text}]
+    two_qwen = [*one_qwen, {"question": second, "answer": qwen_text}]
+    two_knowledge = [*one_knowledge, {"question": second, "answer": knowledge_text}]
+    allowed = [
+        ("qwen", payload(first, "qwen", [])),
+        ("knowledge", payload(first, "knowledge", [])),
+        ("qwen", payload(second, "qwen", one_qwen)),
+        ("knowledge", payload(second, "knowledge", one_knowledge)),
+        ("qwen", payload(failed_question, "qwen", two_qwen)),
+        ("qwen", payload(failed_question, "qwen", two_qwen)),
+        ("knowledge", payload(gone_question, "knowledge", two_knowledge)),
+    ]
+    permits = [
+        Grant(owner, run, mode, "followup", payload_digest(wire), datetime.now(UTC) + timedelta(minutes=1))
+        for mode, wire in allowed
+    ]
+    permits.append(Grant(owner, run, "knowledge", "followup",
+                         payload_digest(payload(expired_question, "knowledge", [])),
+                         datetime.now(UTC) - timedelta(seconds=1)))
+    calls = []
+
+    def qwen(_, wire):
+        calls.append(("qwen", wire))
+        if wire["question"] == failed_question and sum(row[1]["question"] == failed_question for row in calls) == 1:
+            raise httpx.ReadTimeout("isolated timeout")
+        return {"kind": "scores", "references": ["E4"], "literature": [], "text": qwen_text}
+
+    def knowledge(_, wire):
+        calls.append(("knowledge", wire))
+        if wire["question"] == gone_question:
+            return {"matched_sources": [], "answer": {
+                "kind": "no_basis", "text": "现有资料不足。", "references": [], "literature": [],
+            }}
+        return {"matched_sources": ["K1"], "answer": {
+            "kind": "knowledge", "text": knowledge_text, "references": ["E4"], "literature": ["K1"],
+        }}
+
+    app = ctx["app"]
+    app.state.generation_services = GenerationServices(
+        GrantBook(permits), isolated={"qwen": qwen, "knowledge": knowledge}, isolated_scope=scope,
+        isolated_catalog=(Citation("K1", "验证资料", "模型输出应保留研究限制。", "https://example.org/research", "test-v1"),),
+    )
+
+    def post(q, mode):
+        response = a.post(root + "/followups", json={"base": "machine", "question": q, "mode": mode},
+                          headers={"Idempotency-Key": str(uuid.uuid4())})
+        assert response.status_code == 202, response.text
+        return response.json()["id"]
+
+    def turn(turn_id):
+        data = a.get(root + "/record-followups").json()["items"]
+        return next(item for item in data if item["id"] == turn_id)
+
+    assert a.get(root + "/followup-modes").json()["modes"] == {"qwen": "isolated", "knowledge": "isolated"}
+    assert b.get(root + "/followup-modes").status_code == 404
+    first_qwen = post(first, "qwen")
+    first_knowledge = post(first, "knowledge")
+    for mode in ("qwen", "knowledge"):
+        answer = turn(post(second, mode))
+        assert answer["executed_mode"] == mode and answer["generation_origin"] == "isolated"
+    assert turn(first_qwen)["answer"]["text"] == qwen_text
+    assert turn(first_knowledge)["answer"]["text"] == knowledge_text
+    assert turn(first_knowledge)["answer"]["literature"][0]["version"] == "test-v1"
+    assert calls == allowed[:4]
+    timed_out = turn(post(failed_question, "qwen"))
+    assert timed_out["status"] == "failed" and timed_out["error_code"] == "timeout"
+    retry = a.post(root + f"/followups/{timed_out['id']}/retry", json={"base": "machine"},
+                   headers={"Idempotency-Key": str(uuid.uuid4())})
+    assert retry.status_code == 202, retry.text
+    assert turn(retry.json()["id"])["answer"]["text"] == qwen_text
+    assert calls[4] == calls[5] == allowed[4]
+    no_hits = turn(post(gone_question, "knowledge"))["answer"]
+    assert no_hits["zero_hits"] and no_hits["literature"] == []
+    assert turn(post(expired_question, "knowledge"))["error_code"] == "not_authorized"
+    assert turn(post("未被批准？", "qwen"))["executed_mode"] is None
+    assert len(calls) == 7 and all(set(wire) <= {"question", "evidence", "history", "knowledge_scope"} for _, wire in calls)
+
+
+def test_v36_rechecks_session_before_publishing(ctx):
+    from datetime import UTC, datetime, timedelta
+
+    from medical_vision_api.research_generation import (
+        GenerationServices,
+        Grant,
+        GrantBook,
+        payload_digest,
+    )
+
+    client, engine = ctx["a"], ctx["engine"]
+    run = ctx["runs"][0]
+    root = f"/api/research-runs/{run}"
+    owner = client.get("/api/auth/me").json()["id"]
+    question = "E4 分数可核对吗？"
+    wire = {"question": question, "evidence": evidence_items(SCORES), "history": []}
+
+    def revoke_before_reply(*_args):
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM vision_sessions WHERE user_id=:owner"), {"owner": owner})
+        return {"kind": "scores", "references": ["E4"], "literature": [],
+                "text": "E4 的模型响应为 0.7000。该值未经校准。"}
+
+    ctx["app"].state.generation_services = GenerationServices(GrantBook([
+        Grant(owner, run, "qwen", "followup", payload_digest(wire), datetime.now(UTC) + timedelta(minutes=1)),
+    ]), isolated={"qwen": revoke_before_reply})
+    submitted = client.post(root + "/followups", json={"base": "machine", "question": question, "mode": "qwen"},
+                            headers={"Idempotency-Key": str(uuid.uuid4())})
+    assert submitted.status_code == 202, submitted.text
+    assert client.get(root + "/record-followups").status_code == 401
+    with engine.connect() as conn:
+        status = conn.execute(text("SELECT status,error_code,answer FROM vision_followup_turns WHERE id=:id"),
+                              {"id": submitted.json()["id"]}).one()
+    assert tuple(status) == ("failed", "source_changed", None)
+
+
+def test_v36_migration_keeps_legacy_mode_and_does_not_rewrite_question(ctx, tmp_path):
+    migration = ROOT / "apps/api/migrations/024_followup_generation.sql"
+    (tmp_path / migration.name).write_text(migration.read_text())
+    with ctx["engine"].begin() as conn:
+        conn.execute(text("CREATE TEMP TABLE vision_followup_turns (question text) ON COMMIT DROP"))
+        conn.execute(text("CREATE TEMP TABLE vision_schema_version (version integer PRIMARY KEY) ON COMMIT DROP"))
+        conn.execute(text("INSERT INTO vision_followup_turns VALUES ('legacy')"))
+        apply_migrations(conn, tmp_path)
+        apply_migrations(conn, tmp_path)
+        row = conn.execute(text("SELECT question,requested_mode,generation FROM vision_followup_turns")).one()
+        assert tuple(row) == ("legacy", "local", None)
+        assert conn.execute(text("SELECT version FROM vision_schema_version")).scalar_one() == 24

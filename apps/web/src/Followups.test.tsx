@@ -458,3 +458,42 @@ it("pages an owned record conversation and opens a frozen quote from an earlier 
   fireEvent.click(screen.getByRole("button", { name: /回到原句/ }));
   await waitFor(() => expect(document.querySelector(".ant-drawer mark")?.textContent).toBe("原句"));
 });
+
+it("keeps local sending available when the knowledge mode is unconfigured and shows generated sources", async () => {
+  const { MemoryRouter } = await import("react-router");
+  const calls: string[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => {
+    if (url.endsWith("/followup-modes")) return json({
+      run_id: "run-1", modes: { qwen: "isolated", knowledge: "not_configured" },
+    });
+    if (url.endsWith("/record-followups")) return json({ record_id: "record", next_cursor: null, items: [{
+      id: "previous", question: "以前的知识问题", run_id: "run-1",
+      requested_mode: "knowledge", executed_mode: "knowledge", generation_origin: "isolated",
+      status: "succeeded", answer: {
+        text: "E4 是本次模型响应。[K1] 保留研究使用边界。", references: ["E4"],
+        evidence: [{ reference: "E4", label: "气胸", score: 0.6 }],
+        literature: [{ id: "K1", title: "研究资料", excerpt: "原始文献片段。", url: "https://example.org/test", version: "fixture" }],
+      },
+    }] });
+    if (options?.method === "POST") {
+      calls.push(JSON.parse(String(options.body)).mode ?? "local");
+      return json({ id: "saved" });
+    }
+    if (url.endsWith("/revisions")) return json({ items: [], next_cursor: null });
+    return json({ run_id: "run-1", base: "machine", body_key: "machine:key", label: "机器原稿", items: [] });
+  }));
+  render(<MemoryRouter><Followups {...props} recordId="record" /></MemoryRouter>);
+  expect(await screen.findByText("原始文献片段。")).toBeTruthy();
+  expect(screen.getByRole("region", { name: "本次 Evidence" })).toBeTruthy();
+  expect(screen.getByRole("region", { name: "获准文献" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("switch", { name: "使用生成服务" }));
+  expect(await screen.findByText("当前为隔离测试服务。")).toBeTruthy();
+  fireEvent.click(screen.getByRole("switch", { name: "知识增强" }));
+  expect(await screen.findByText(/尚未配置获准的专用身份/)).toBeTruthy();
+  fireEvent.change(screen.getByRole("textbox", { name: "输入问题" }), { target: { value: "核对 E4" } });
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "发送问题" }).disabled).toBe(true);
+  fireEvent.click(screen.getByRole("switch", { name: "使用生成服务" }));
+  fireEvent.click(screen.getByRole("button", { name: "发送问题" }));
+  await waitFor(() => expect(calls).toEqual(["local"]));
+  expect(await screen.findByText("以前的知识问题")).toBeTruthy();
+});

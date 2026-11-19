@@ -1,3 +1,4 @@
+import { GenerationSources, generationErrors, type GenerationEvidence, type GenerationOrigin } from "./GenerationSources";
 import type { SampleLearning } from "./SampleLearning";
 import { Button, SurfaceCard } from "./ui-contract/components";
 import "./result-overview.css";
@@ -14,6 +15,8 @@ export type ResultOverview = {
   sample: SampleLearning | null;
   sentences: Sentence[];
   limitation: string;
+  generation?: { status: "generated"; mode: "qwen"; origin: GenerationOrigin; text: string; highlights: GenerationEvidence[]; evidence: GenerationEvidence[] }
+    | { status: "fallback"; reason: string };
 };
 
 export type OverviewQuestion = { reference: string; quote: string };
@@ -40,6 +43,15 @@ export function ResultOverviewCard({ overview, reading = false, imageLabel, onEv
     </SurfaceCard>
   );
   const sample = overview.sample;
+  const generated = overview.generation;
+  const generation = generated?.status === "generated" ? <>
+    <h3>Qwen 整图说明{generated.origin === "isolated" ? "（隔离测试）" : ""}</h3>
+    <p className="result-overview-line">{generated.text}</p>
+    <GenerationSources evidence={generated.evidence} literature={[]} onEvidence={onEvidence} />
+    <h3>本机规则说明</h3>
+  </> : generated?.status === "fallback" ? (
+    <p role="status">整图生成{generationErrors[generated.reason] ? ` · ${generationErrors[generated.reason]}` : "暂不可用"}。下方为本机规则说明。</p>
+  ) : null;
   if (reading) return (
     <section className="result-overview result-overview-reading" aria-labelledby="live-result-overview">
       <h2 id="live-result-overview">本次结果说明</h2>
@@ -47,6 +59,7 @@ export function ResultOverviewCard({ overview, reading = false, imageLabel, onEv
         <strong>{sample ? `研究样例 ${sample.sample_id.split("-").at(-1)} · ${sample.source_entry}` : imageLabel || "本次影像"}</strong>
         {" · "}{overview.available}/{overview.total} 项有分数 · 本地规则根据本次 Evidence 生成
       </p>
+      {generation}
       {overview.sentences.filter(sentence => !sample || sentence.id !== "next").map(sentence => (
         <p className="result-overview-line" key={sentence.id}>
           {sentence.text}
@@ -67,6 +80,7 @@ export function ResultOverviewCard({ overview, reading = false, imageLabel, onEv
         {sample && <strong>研究样例 {sample.sample_id.split("-").at(-1)} · {sample.source_entry}{" · "}</strong>}
         <span>{overview.available}/{overview.total} 项有分数 · 本地规则根据本次 Evidence 生成</span>
       </p>
+      {generation}
       {overview.sentences.map(sentence => (
         <div className="result-overview-sentence" key={sentence.id}><p>{sentence.text}</p></div>
       ))}

@@ -286,6 +286,10 @@ def _previous(previous: Any, payload: dict, case: str) -> dict | None:
     }
 
 
+def check_research_prose(value: str, references: list[str]) -> None:
+    _check_answer(value, references, set(references))
+
+
 SCHEMA_REPAIR_ERRORS = {
     "V19-N02": "unsent_or_undeclared_reference",
     "V19-N03": "next_step_invalid",

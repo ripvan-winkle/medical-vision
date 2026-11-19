@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Drawer, Empty } from "antd";
+import { Drawer, Empty, Switch } from "antd";
 import { Send } from "lucide-react";
 import { Link } from "react-router";
 import { useDraftMemory } from "./DraftMemory";
@@ -8,6 +8,8 @@ import { request } from "./identity";
 import { Alert, Button, Disclosure, Input, Select, SurfaceCard } from "./ui-contract/components";
 import "./followups.css";
 import { FollowupSources } from "./FollowupSources";
+import { GenerationSources, generationErrors, generationModeLabels, type GenerationEvidence,
+  type GenerationMode, type GenerationOrigin, type Literature, type ModeStatus } from "./GenerationSources";
 import { GroundedFollowups } from "./GroundedFollowups";
 import type { FrozenQuote, QuoteRequest } from "./QuoteSelection";
 import type { OverviewQuestion } from "./ResultOverview";
@@ -26,7 +28,12 @@ type Turn = {
   body_key?: string;
   label?: string;
   source?: "local" | "legacy";
-  answer: { text: string; references: string[]; sample_source?: SampleLearning } | null;
+  requested_mode?: GenerationMode;
+  executed_mode?: GenerationMode | null;
+  generation_origin?: GenerationOrigin | null;
+  error_code?: string | null;
+  answer: { text: string; references: string[]; sample_source?: SampleLearning;
+    evidence?: GenerationEvidence[]; literature?: Literature[]; zero_hits?: boolean } | null;
 };
 type Response = { run_id: string; base: string; label: string; body_key: string; read_only?: boolean; sample_questions?: string[]; items: Turn[] };
 type Conversation = { base: string; body_key: string; label: string; turns: number };
@@ -37,7 +44,7 @@ type Bases = {
   conversations?: Conversation[];
 };
 type RecordPage = { record_id: string; items: Turn[]; next_cursor: string | null };
-type Marker = { key: string; question: string; reference?: string; quotes?: QuoteRequest[] };
+type Marker = { key: string; question: string; mode?: GenerationMode; reference?: string; quotes?: QuoteRequest[] };
 type QuoteDetail = FrozenQuote & { body: string };
 function readMarker(k: string): Marker | null {
   try {
@@ -109,6 +116,8 @@ export function Followups({
     [reload, setReload] = useState(0),
     [busy, setBusy] = useState<string | null>(null),
     [notice, setNotice] = useState("");
+  const [mode, setMode] = useState<GenerationMode>("local");
+  const [modeProfile, setModeProfile] = useState<{ scope: string; value?: Partial<Record<GenerationMode, ModeStatus>> }>();
   const [quotes, setQuotes] = useState<QuoteRequest[]>([]);
   const [quoteDetail, setQuoteDetail] = useState<{ status: "loading" | "failed" | "ready"; value?: QuoteDetail } | null>(null);
   const quoteRequest = useRef<AbortController | null>(null);
@@ -171,6 +180,22 @@ export function Followups({
     });
     return () => controller.abort();
   }, [active, conversationOpen, recordId, recordRoot, recordScope, reload, onIdentityFailure]);
+  useEffect(() => {
+    if (!active || !ready || !recordId || !conversationOpen) return;
+    const controller = new AbortController();
+    void request<{ run_id: string; modes: Record<"qwen" | "knowledge", ModeStatus> }>(
+      `/api/research-runs/${runId}/followup-modes`, { signal: controller.signal },
+    ).then(response => {
+      if (controller.signal.aborted) return;
+      if (response.run_id !== runId || !response.modes) throw Error("scope");
+      setModeProfile({ scope: recordScope, value: response.modes });
+    }).catch(error => {
+      if (controller.signal.aborted) return;
+      if (error instanceof Error && error.message === "401") onIdentityFailure("401");
+      else setModeProfile({ scope: recordScope });
+    });
+    return () => controller.abort();
+  }, [active, ready, recordId, runId, recordScope, conversationOpen, reload, onIdentityFailure]);
   async function readOlder() {
     if (!olderCursor || recordAction.current) return;
     const controller = new AbortController();
@@ -348,6 +373,7 @@ export function Followups({
           setNotice("");
         } else if (marker) {
           setQuestion(marker.question);
+          setMode(marker.mode ?? "local");
           setQuotes(marker.quotes ?? []);
           setNotice("上次操作回执未确认；可用原操作标识再次发送。");
         }
@@ -451,17 +477,25 @@ export function Followups({
       }
     }
   }
+  const modeStatus = modeProfile?.scope === recordScope ? modeProfile.value?.[mode] : undefined;
+  const modeReady = mode === "local" || modeStatus === "isolated" || modeStatus === "ready";
+  const modeNotice = mode === "local" ? null : modeStatus === "not_configured"
+    ? mode === "knowledge" ? "知识服务尚未配置获准的专用身份。可用本机规则继续。" : "Qwen 尚未配置。可用本机规则继续。"
+    : modeStatus === "approval_required" ? "本次运行尚无有效单轮许可。可用本机规则继续。"
+    : modeStatus === "isolated" ? "当前为隔离测试服务。"
+    : modeStatus === "ready" ? "发送前仍会核对本轮问题和资料范围的单独许可。"
+    : "暂未核实服务状态。可重新读取会话。";
   function send() {
     const q = question.trim();
     const bodyKey = current?.value?.body_key;
-    if (readOnly || !bodyKey || !q || q.length > 500 || pending || busy === scope) return;
+    if (readOnly || (!modeReady && !readMarker(markerKey)) || !bodyKey || !q || q.length > 500 || pending || busy === scope) return;
     const saved = readMarker(markerKey);
-    if (saved && (saved.question !== q || JSON.stringify(saved.quotes ?? []) !== JSON.stringify(quotes))) {
+    if (saved && (saved.question !== q || (saved.mode ?? "local") !== mode || JSON.stringify(saved.quotes ?? []) !== JSON.stringify(quotes))) {
       setNotice("上一操作回执未确认，请先用原问题确认。");
       return;
     }
     const reference = base === "machine" ? overviewQuestion?.reference : undefined;
-    const marker = saved ?? { key: crypto.randomUUID(), question: q, reference, quotes };
+    const marker = saved ?? { key: crypto.randomUUID(), question: q, reference, quotes, mode };
     if (!writeMarker(markerKey, marker)) {
       setNotice("浏览器无法保存操作标识，暂不能安全提交，请检查浏览器存储。");
       return;
@@ -472,6 +506,7 @@ export function Followups({
       ...(marker.reference ? { reference: marker.reference } : {}),
       body_key: bodyKey,
       ...(marker.quotes?.length ? { quotes: marker.quotes } : {}),
+      ...(marker.mode && marker.mode !== "local" ? { mode: marker.mode } : {}),
     }, marker.key);
   }
   async function openSource(turn: string, reference: string) {
@@ -547,6 +582,14 @@ export function Followups({
       </SurfaceCard>
     );
   const composer = <form className="followups-composer" onSubmit={event => { event.preventDefault(); send(); }}>
+    {recordId && <div className="generation-mode-controls">
+      <label><Switch size="small" aria-label="使用生成服务" checked={mode !== "local"} disabled={pending || busy === scope}
+        onChange={enabled => setMode(enabled ? "qwen" : "local")} /> 使用生成服务</label>
+      <label><Switch size="small" aria-label="知识增强" checked={mode === "knowledge"} disabled={mode === "local" || pending || busy === scope}
+        onChange={enabled => setMode(enabled ? "knowledge" : "qwen")} /> 知识增强</label>
+      <span>当前模式 {generationModeLabels[mode]}</span>
+      {modeNotice && <p role="status">{modeNotice}</p>}
+    </div>}
     {!!quotes.length && <div className="followup-quote-tags" aria-label="已引用文字">
       {quotes.map((quote, index) => <span className="followup-quote-tag" key={`${quote.run_id}:${quote.reference}:${quote.start}:${quote.end}:${quote.body_sha256}`}>
         <span>{quote.text}</span><Button type="text" size="small" aria-label={`移除引用 ${index + 1}`}
@@ -564,7 +607,7 @@ export function Followups({
       showCount
     />
     <Button type="primary" htmlType="submit" icon={<Send size={14} />}
-      disabled={!question.trim() || pending || busy === scope}
+      disabled={!question.trim() || pending || busy === scope || (!modeReady && !readMarker(markerKey))}
     >
       发送问题
     </Button>
@@ -666,6 +709,7 @@ export function Followups({
             {visibleTurns.map((turn) => {
               const turnRun = turn.run_id ?? runId, turnBase = turn.base ?? base;
               const sameBody = turnRun === runId && (!turn.body_key || turn.body_key === current.value?.body_key);
+              const generatedTurn = !!turn.requested_mode && turn.requested_mode !== "local";
               const turnRoot = `/api/research-runs/${turnRun}/followups`;
               return (
               <article className="followup-turn" key={turn.id}>
@@ -677,6 +721,10 @@ export function Followups({
                   {turn.run_number ? `第 ${turn.run_number} 次运行 · ` : ""}{turn.label ?? current.value?.label}
                   {turnRun !== runId && <> · <Link to={`/runs/${turnRun}`}>打开来源运行</Link></>}
                 </p>
+                {generatedTurn && <p>本轮模式 {generationModeLabels[turn.executed_mode ?? turn.requested_mode ?? "local"]}
+                  {turn.generation_origin === "isolated" ? "（隔离测试）" : ""}
+                  {turn.status === "pending" ? " · 正在核对许可或处理" : !turn.executed_mode ? " · 未调用" : ""}
+                </p>}
                 {turn.quotes?.map((quote, index) => <Button type="link" size="small" key={index}
                   onClick={event => void openQuote(turn, index, event.currentTarget)}>回到原句 · {quote.text}</Button>)}
                 {turn.source === "legacy" && turn.status !== "approved" && <p>历史试验状态：{{
@@ -687,7 +735,7 @@ export function Followups({
                 )}
                 {turn.status === "failed" && turn.source !== "legacy" && (
                   <>
-                    <p role="alert">处理失败，问题已保留。</p>
+                    <p role="alert">{generatedTurn && turn.error_code ? generationErrors[turn.error_code] ?? "生成失败" : "处理失败"}，问题已保留。</p>
                     {!historyMode && (recordId || !readOnly) && <>
                     <Button
                       disabled={busy === scope || pending}
@@ -710,12 +758,15 @@ export function Followups({
                 )}
                 {(turn.status === "succeeded" || turn.status === "approved") && turn.answer && (
                   <>
-                    <p><strong>回答来源</strong> · {turn.source === "legacy" ? "历史试验" : "本地规则"}</p>
+                    <p><strong>回答来源</strong> · {turn.source === "legacy" ? "历史试验" : generatedTurn ? generationModeLabels[turn.executed_mode ?? "local"] : "本地规则"}</p>
                     <p className="research-sentence-text"
                       data-quote-reference={turn.id}
                       data-quote-kind="answer" data-quote-base={turnBase} data-quote-run={turnRun}>{turn.answer.text}</p>
-                    {sameBody && turn.source !== "legacy" && (turn.answer.references?.length ?? 0) > 0 && !turn.answer.text.includes("超出") && <SummaryButton runId={runId} base={base} bodyKey={current?.value?.body_key} kind="answer" turnId={turn.id} onIdentityFailure={onIdentityFailure} />}
-                    {sameBody && turn.source !== "legacy" && (turn.answer.references ?? [])
+                    {generatedTurn && <GenerationSources evidence={turn.answer.evidence ?? []}
+                      literature={turn.answer.literature ?? []} noHits={turn.answer.zero_hits}
+                      onEvidence={turnRun === runId ? onEvidence : undefined} />}
+                    {sameBody && !generatedTurn && turn.source !== "legacy" && (turn.answer.references?.length ?? 0) > 0 && !turn.answer.text.includes("超出") && <SummaryButton runId={runId} base={base} bodyKey={current?.value?.body_key} kind="answer" turnId={turn.id} onIdentityFailure={onIdentityFailure} />}
+                    {sameBody && !generatedTurn && turn.source !== "legacy" && (turn.answer.references ?? [])
                       .filter((x) => /^E[1-5]$/.test(x))
                       .map((x) => (
                         <Button key={x} onClick={() => {
@@ -727,7 +778,7 @@ export function Followups({
                           查看 {x} 依据
                         </Button>
                       ))}
-                    {sameBody && turn.source !== "legacy" && (turn.answer.references ?? [])
+                    {sameBody && !generatedTurn && turn.source !== "legacy" && (turn.answer.references ?? [])
                       .filter((x) => /^K[1-5]$/.test(x))
                       .map((x) => (
                         <Button

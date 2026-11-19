@@ -18,6 +18,7 @@ from .followup_quotes import Quote, body_label, freeze_quotes, public_quotes, sc
 from .identity import COOKIE, current, require_origin
 from .identity import digest as session_digest
 from .knowledge_retrieval import retrieve_by_label
+from .research_generation import Mode, followup_payload, generated_followup
 from .review_drafts import owned_base, owned_record
 from .revisions import source_snapshot
 from .run_contract import evidence_items
@@ -38,6 +39,7 @@ class Submission(BaseModel):
     question: str = Field(max_length=500)
     reference: Literal["E1", "E2", "E3", "E4", "E5"] | None = None
     quotes: list[Quote] = Field(default_factory=list, max_length=5)
+    mode: Mode = "local"
 
     @field_validator("question", mode="before")
     @classmethod
@@ -167,6 +169,11 @@ def view_turn(row):
         "error_code": row["error_code"],
         "created_at": row["created_at"].isoformat(),
         "quotes": public_quotes(row.get("quotes") or []),
+        **({
+            "requested_mode": row["requested_mode"],
+            "executed_mode": (row.get("generation") or {}).get("executed_mode"),
+            "generation_origin": (row.get("generation") or {}).get("origin"),
+        } if row.get("requested_mode") not in (None, "local") else {}),
         **({"retry_of": str(row["retry_of"])} if row.get("retry_of") else {}),
     }
 
@@ -393,7 +400,7 @@ def list_turns(run_id: uuid.UUID, request: Request, base: str = "machine", histo
             rows = (
                 conn.execute(
                     text(
-                        "SELECT id,operation_id,question,status,answer,error_code,created_at,quotes FROM vision_followup_turns WHERE owner_id=:owner AND run_id=:run AND body_key=:key AND NOT deleted AND superseded_by IS NULL ORDER BY created_at,id"
+                        "SELECT id,operation_id,question,status,answer,error_code,created_at,quotes,requested_mode,generation FROM vision_followup_turns WHERE owner_id=:owner AND run_id=:run AND body_key=:key AND NOT deleted AND superseded_by IS NULL ORDER BY created_at,id"
                     ),
                     {"owner": user["id"], "run": run_id, "key": scope["key"]},
                 )
@@ -413,7 +420,7 @@ def list_turns(run_id: uuid.UUID, request: Request, base: str = "machine", histo
         raise HTTPException(503, "追问服务暂不可用") from exc
 
 
-def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expected_key=None, reference=None, quotes=()):
+def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expected_key=None, reference=None, quotes=(), mode="local", services=None):
     scope = context(conn, run_id, user["id"], base)
     if expected_key is not None and expected_key != scope["key"]:
         raise HTTPException(409, "正文已变化，请重新选择")
@@ -427,7 +434,7 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
         original = (
             conn.execute(
                 text(
-                    "SELECT id,question,status,deleted,superseded_by,focus,quotes FROM vision_followup_turns WHERE id=:id AND owner_id=:owner AND run_id=:run AND body_key=:key FOR UPDATE"
+                    "SELECT id,question,status,deleted,superseded_by,focus,quotes,requested_mode,generation FROM vision_followup_turns WHERE id=:id AND owner_id=:owner AND run_id=:run AND body_key=:key FOR UPDATE"
                 ),
                 {
                     "id": retry_id,
@@ -443,6 +450,7 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
             raise HTTPException(404, "问题不存在或无权访问")
         question = original["question"]
         reference = original["focus"]
+        mode = original["requested_mode"]
     fingerprint = hashlib.sha256(
         json.dumps(
             {
@@ -451,6 +459,7 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
                 "retry": str(retry_id) if retry_id else None,
                 **({"reference": reference} if reference else {}),
                 **({"quotes": [item.model_dump() for item in quotes]} if quotes else {}),
+                **({"mode": mode} if mode != "local" else {}),
             },
             ensure_ascii=False,
             sort_keys=True,
@@ -498,16 +507,31 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
         if quote["run_id"] == str(run_id) and quote["body_key"] == scope["key"] and quote["kind"] == "body"
     ), None) or conn.execute(
         text(
-            "SELECT focus FROM vision_followup_turns WHERE owner_id=:owner AND run_id=:run AND body_key=:key AND status='succeeded' ORDER BY created_at DESC,id DESC LIMIT 1"
+            "SELECT focus FROM vision_followup_turns WHERE owner_id=:owner AND run_id=:run AND body_key=:key AND status='succeeded' AND requested_mode='local' ORDER BY created_at DESC,id DESC LIMIT 1"
         ),
         {"owner": user["id"], "run": run_id, "key": scope["key"]},
     ).scalar_one_or_none()
+    generation = None
+    if mode != "local":
+        if retry_id is not None:
+            generation = {"payload": original["generation"]["payload"]}
+        else:
+            history = conn.execute(text("""
+                SELECT question,answer->>'text' AS answer FROM vision_followup_turns
+                WHERE owner_id=:owner AND run_id=:run AND body_key=:key AND status='succeeded'
+                  AND requested_mode=:mode AND NOT deleted AND superseded_by IS NULL
+                ORDER BY created_at DESC,id DESC LIMIT 2
+            """), {"owner": user["id"], "run": run_id, "key": scope["key"], "mode": mode}).mappings().all()
+            generation = {"payload": followup_payload(
+                services, mode, question, scope["evidence"], [dict(item) for item in reversed(history)],
+            )}
+    scope.update(requested_mode=mode, generation=generation)
     if base.startswith("draft:"):
         draft_followup_bases.freeze(conn, run_id, user["id"], base, scope)
     turn_id = uuid.uuid4()
     conn.execute(
         text(
-            "INSERT INTO vision_followup_turns(id,owner_id,run_id,body_key,operation_id,question,fingerprint,status,retry_of,focus,quotes) VALUES(:id,:owner,:run,:key,:op,:question,:fingerprint,'pending',:retry,:focus,CAST(:quotes AS jsonb))"
+            "INSERT INTO vision_followup_turns(id,owner_id,run_id,body_key,operation_id,question,fingerprint,status,retry_of,focus,quotes,requested_mode,generation) VALUES(:id,:owner,:run,:key,:op,:question,:fingerprint,'pending',:retry,:focus,CAST(:quotes AS jsonb),:mode,CAST(:generation AS jsonb))"
         ),
         {
             "id": turn_id,
@@ -520,6 +544,7 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
             "retry": retry_id,
             "focus": reference,
             "quotes": json.dumps(frozen_quotes, ensure_ascii=False),
+            "mode": mode, "generation": json.dumps(generation, ensure_ascii=False) if generation else None,
         },
     )
     if retry_id is not None:
@@ -531,14 +556,21 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
 
 
 def execute(
-    request, background, user, run_id, base, question, operation_id, retry_id=None, expected_key=None, reference=None, quotes=()
+    request, background, user, run_id, base, question, operation_id, retry_id=None, expected_key=None, reference=None, quotes=(), mode="local"
 ):
+    services = request.app.state.generation_services
     try:
         with request.app.state.engine.begin() as conn:
             scope, turn_id, created, previous, question = submit(
-                conn, user, run_id, base, question, operation_id, retry_id, expected_key, reference, quotes
+                conn, user, run_id, base, question, operation_id, retry_id, expected_key, reference, quotes, mode, services
             )
-        if created:
+        if created and scope["requested_mode"] != "local":
+            background.add_task(
+                generated_followup, request.app.state.engine, run_id, user["id"], turn_id, base,
+                scope["key"], session_digest(request.cookies[COOKIE]), scope["requested_mode"],
+                scope["generation"], services, context,
+            )
+        elif created:
             background.add_task(
                 generate,
                 request.app.state.engine,
@@ -570,7 +602,7 @@ def create_turn(
     user = current(request)
     return execute(
         request, background, user, run_id, body.base, body.question, operation_id,
-        expected_key=body.body_key, reference=body.reference, quotes=body.quotes,
+        expected_key=body.body_key, reference=body.reference, quotes=body.quotes, mode=body.mode,
     )
 
 
@@ -636,20 +668,20 @@ def record_turns(run_id: uuid.UUID, request: Request, cursor: str | None = None)
                 SELECT a.id,a.run_id,a.body_key,a.operation_id,a.question,
                   CASE WHEN a.status='pending' AND a.created_at < now()-interval '30 seconds'
                        THEN 'failed' ELSE a.status END AS status,
-                  a.answer,a.error_code,a.created_at,a.quotes,a.retry_of,'local' AS source
+                  a.answer,a.error_code,a.created_at,a.quotes,a.retry_of,a.requested_mode,a.generation,'local' AS source
                 FROM vision_followup_turns a JOIN runs r ON r.id=a.run_id
                 WHERE a.owner_id=:owner AND NOT a.deleted AND a.superseded_by IS NULL
                 UNION ALL
                 SELECT a.id,a.run_id,a.body_key,a.operation_id,a.question,a.status,
-                  CASE WHEN a.status='approved' THEN a.response END,a.error_code,a.created_at,'[]'::jsonb,NULL::uuid,'legacy'
+                  CASE WHEN a.status='approved' THEN a.response END,a.error_code,a.created_at,'[]'::jsonb,NULL::uuid,NULL::text,NULL::jsonb,'legacy'
                 FROM vision_grounded_followups a JOIN runs r ON r.id=a.run_id WHERE a.owner_id=:owner
                 UNION ALL
                 SELECT a.id,a.run_id,a.body_key,a.operation_id,a.question,a.status,
-                  CASE WHEN a.status='approved' THEN a.response END,a.error_code,a.created_at,'[]'::jsonb,NULL::uuid,'legacy'
+                  CASE WHEN a.status='approved' THEN a.response END,a.error_code,a.created_at,'[]'::jsonb,NULL::uuid,NULL::text,NULL::jsonb,'legacy'
                 FROM vision_grounded_recovery_deliveries a JOIN runs r ON r.id=a.run_id WHERE a.owner_id=:owner
                 UNION ALL
                 SELECT a.id,a.run_id,a.body_key,a.operation_id,a.question,a.status,
-                  CASE WHEN a.status='approved' THEN a.response END,a.error_code,a.created_at,'[]'::jsonb,NULL::uuid,'legacy'
+                  CASE WHEN a.status='approved' THEN a.response END,a.error_code,a.created_at,'[]'::jsonb,NULL::uuid,NULL::text,NULL::jsonb,'legacy'
                 FROM vision_grounded_diagnostic_deliveries a JOIN runs r ON r.id=a.run_id WHERE a.owner_id=:owner
               )
               SELECT a.*,r.run_number,v.number AS revision_number
@@ -693,3 +725,23 @@ def read_quote(run_id: uuid.UUID, turn_id: uuid.UUID, index: int, request: Reque
             return {"quote": quotes[index]}
     except SQLAlchemyError as exc:
         raise HTTPException(503, "引用服务暂不可用") from exc
+
+
+@router.get("/research-runs/{run_id}/followup-modes")
+def followup_modes(run_id: uuid.UUID, request: Request):
+    owner = current(request)["id"]
+    services = request.app.state.generation_services
+    try:
+        with request.app.state.engine.begin() as conn:
+            owned_record(conn, run_id, owner)
+    except SQLAlchemyError as exc:
+        raise HTTPException(503, "追问模式暂不可用") from exc
+    modes = {}
+    for mode in ("qwen", "knowledge"):
+        if not services or not services.configured(mode):
+            modes[mode] = "not_configured"
+        elif not services.grants.permits(str(owner), str(run_id), mode, "followup"):
+            modes[mode] = "approval_required"
+        else:
+            modes[mode] = "isolated" if services.origin(mode) == "isolated" else "ready"
+    return {"run_id": str(run_id), "modes": modes}

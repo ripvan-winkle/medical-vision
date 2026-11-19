@@ -11,6 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from .identity import current, require_origin
+from .research_generation import saved_generation
 from .result_overview import result_overview
 from .review_drafts import (
     REFERENCES,
@@ -326,6 +327,8 @@ def save(
                     **snapshot, "items": snapshot["evidence"],
                 })
                 if overview:
+                    if generated := saved_generation(conn, run_id):
+                        overview["generation"] = generated
                     snapshot["result_overview"] = overview
                 originals = {
                     item["reference"]: item for item in snapshot["explanation"]["items"]

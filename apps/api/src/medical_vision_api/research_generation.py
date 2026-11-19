@@ -1,0 +1,491 @@
+"""Bound research generation. Ordinary assembly installs no adapters or grants."""
+
+import hashlib
+import json
+import re
+import unicodedata
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from decimal import Decimal
+from threading import Lock
+from time import monotonic
+from typing import Literal
+from urllib.parse import urlsplit
+
+import httpx
+from fastapi import HTTPException
+from sqlalchemy import text
+
+from .explainer import ExplainerConfig, ExplainerError, validate_url
+from .run_contract import evidence_items, prose_sentences
+from .v27_answer_guidance import NUMBER, score_display
+
+Mode = Literal["local", "qwen", "knowledge"]
+
+QWEN_PROSE_RULES = (
+    "text 用 1–3 句中文，每句写支持它的 E 编号，或另写一句纯研究限制，"
+    "例如「该读数未经校准，仅供研究。」。"
+    "同一句只写一个分数，首选四位小数。同一十进制值可省略或补齐尾随零，禁止百分数。"
+    "只写本次 Evidence 可核的分数和限制。禁止排名或用排序解释结果，"
+    "只使用给定的未校准研究限制，不要推断其它校准状态、真实世界验证、参考区间、性能或泛化能力。"
+    "禁止诊断、部位、严重度、患病概率和治疗建议。"
+)
+OVERVIEW_EXAMPLE = json.dumps({
+    "evidence": evidence_items([0.125, None, 0.625, 0.25, None]),
+    "highlights": ["E3"],
+    "text": "E3 的本次模型分数为 0.6250。该读数未经校准，仅供研究。",
+}, ensure_ascii=False, separators=(",", ":"))
+FOLLOWUP_EXAMPLE = json.dumps({
+    "kind": "scores", "references": ["E3"], "literature": [],
+    "text": "E3 对应积液，本次模型分数为 0.6250。该读数未经校准，仅供研究。",
+}, ensure_ascii=False, separators=(",", ":"))
+OVERVIEW_PROMPT = (
+    "仅按五项 Evidence 组织研究说明，返回 JSON：evidence 原样复写全部五项，"
+    "highlights 从有值的引用中选择最多两项供阅读；text 是中文短说明，最多 480 字。"
+    "highlights 的每个 E 编号都必须在正文中出现。"
+    + QWEN_PROSE_RULES + "以下 JSON 仅示例，应用本次输入重新填写：" + OVERVIEW_EXAMPLE
+)
+FOLLOWUP_PROMPT = (
+    "返回 JSON，字段 kind、references、literature、text。kind 只能为 scores、limitations 或 no_basis。"
+    "references 只使用当前 Evidence 中的编号，literature 固定为空数组，text 最多 480 字。"
+    "limitations 必须在 references 和正文写明支持它的 E 编号。"
+    "确无可核资料或无法回答时使用 no_basis，references 和 literature 均为空。"
+    + QWEN_PROSE_RULES + "以下 JSON 仅示例，应用本次输入重新填写：" + FOLLOWUP_EXAMPLE
+)
+QWEN_UNSUPPORTED = re.compile(
+    r"排序|排名|位列|最高|最低|最强|最弱|居首|名次|位居|高于|低于|"
+    r"第[一二三四五六七八九十\d]+(?:位|名|高|低|强|弱)|"
+    r"真实世界|参考区间|参考范围|验证|临床校准|已校准|"
+    r"模型状态|模型性能|准确率|灵敏度|特异度|泛化|可靠性|稳定性|[%‰‱]"
+)
+QWEN_LIMIT_CLAUSE = (
+    r"(?:(?:本次|这次|该值|该读数|该分数|该数值|此数值|这次读数|数值|分数)?(?:未经校准|未校准)"
+    r"|仅供研究(?:参考)?|不能(?:用于|作为)诊断|不能用于确诊|不是患病概率|(?:材料|证据)不足)"
+)
+QWEN_LIMIT_ONLY = re.compile(rf"{QWEN_LIMIT_CLAUSE}(?:\s*[,、]\s*{QWEN_LIMIT_CLAUSE})*")
+DECIMAL_SCORE = re.compile(r"[01](?:\.[0-9]+)?")
+CLINICAL_ASSERTION = re.compile(
+    r"(?:发现|检出|提示|考虑|证实|可见|存在|伴有|排除了|诊断为|确诊为|未见|没有|疑似|可能有)"
+    r"[\s：:、]*(?:明显)?(?:肺不张|心影增大|积液|气胸|肿块)"
+    r"|(?:左侧|右侧|双侧|左肺|右肺)(?:见|有|存在|可见)"
+    r"|(?:百分之|千分之|万分之)[零〇一二三四五六七八九十百千万两0-9]"
+)
+
+
+class GenerationError(Exception):
+    """Only application-owned codes may reach the client."""
+
+
+def payload_digest(payload):
+    encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(encoded.encode()).hexdigest()
+
+
+@dataclass(frozen=True)
+class Grant:
+    owner: str
+    run: str
+    mode: str
+    purpose: str
+    digest: str
+    expires_at: datetime
+
+
+class GrantBook:
+    def __init__(self, grants=()):
+        self._grants = list(grants)
+        self._lock = Lock()
+
+    def permits(self, owner, run, mode, purpose, digest=None, *, consume=False):
+        now = datetime.now(UTC)
+        with self._lock:
+            for index, grant in enumerate(self._grants):
+                if (
+                    (grant.owner, grant.run, grant.mode, grant.purpose) == (owner, run, mode, purpose)
+                    and grant.expires_at > now
+                    and (digest is None or grant.digest == digest)
+                ):
+                    if consume:
+                        self._grants.pop(index)
+                    return True
+        return False
+
+
+@dataclass(frozen=True)
+class Citation:
+    id: str
+    title: str
+    excerpt: str
+    url: str
+    version: str
+
+    def __post_init__(self):
+        url = urlsplit(self.url)
+        if (
+            not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}", self.id)
+            or not self.title.strip() or len(self.title) > 200
+            or not self.excerpt.strip() or len(self.excerpt) > 500
+            or not self.version.strip() or len(self.version) > 80
+            or len(self.url) > 1000 or url.scheme != "https" or not url.hostname
+            or url.username or url.password or url.query or url.fragment
+        ):
+            raise ValueError("invalid registered citation")
+
+    def snapshot(self):
+        return {"id": self.id, "title": self.title, "excerpt": self.excerpt, "url": self.url, "version": self.version}
+
+
+class QwenAdapter:
+    def __init__(self, config: ExplainerConfig, *, transport: httpx.MockTransport | None = None):
+        self.endpoint = validate_url(config.base_url)
+        if not re.fullmatch(r"qwen[a-zA-Z0-9.-]{1,63}", config.model) or not config.api_key.strip():
+            raise ValueError("invalid Qwen configuration")
+        if transport is not None and not isinstance(transport, httpx.MockTransport):
+            raise ValueError("isolation requires a mock transport")
+        self.config = config
+        self.transport = transport
+
+    def __call__(self, purpose, payload):
+        deadline = monotonic() + 12
+        with httpx.Client(
+            transport=self.transport, timeout=httpx.Timeout(8.0, connect=3.0),
+            follow_redirects=False, trust_env=False,
+        ) as client, client.stream(
+            "POST", self.endpoint, headers={"Authorization": "Bearer " + self.config.api_key},
+            json={
+                "model": self.config.model, "stream": False, "max_tokens": 480,
+                "response_format": {"type": "json_object"}, "enable_thinking": False,
+                "messages": [
+                    {"role": "system", "content": OVERVIEW_PROMPT if purpose == "overview" else FOLLOWUP_PROMPT},
+                    {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
+                ],
+            },
+        ) as response:
+            if response.status_code != 200:
+                raise GenerationError("provider_error")
+            body = bytearray()
+            for part in response.iter_bytes():
+                if monotonic() > deadline:
+                    raise TimeoutError
+                body.extend(part)
+                if len(body) > 32768:
+                    raise GenerationError("invalid_output")
+            try:
+                choice = json.loads(body)["choices"][0]
+                if choice["finish_reason"] != "stop":
+                    raise ValueError
+                return json.loads(choice["message"]["content"])
+            except (KeyError, IndexError, TypeError, ValueError):
+                raise GenerationError("invalid_output") from None
+
+
+@dataclass(frozen=True)
+class ApprovedKnowledge:
+    """An operator-installed dedicated connector and audited source allowlist."""
+
+    identity: str
+    scope: str
+    citations: tuple[Citation, ...]
+    connect: Callable
+
+    def __post_init__(self):
+        if not self.identity.strip() or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,80}", self.scope):
+            raise ValueError("dedicated identity and scope required")
+        if not self.citations or len({entry.id for entry in self.citations}) != len(self.citations):
+            raise ValueError("an explicit source allowlist is required")
+
+
+@dataclass(frozen=True)
+class GenerationServices:
+    grants: GrantBook
+    qwen: QwenAdapter | None = None
+    knowledge: ApprovedKnowledge | None = None
+    # An isolated executor is installed only by a controlled application factory.
+    isolated: Mapping[str, Callable] | None = None
+    isolated_catalog: tuple[Citation, ...] = ()
+    isolated_scope: str = "isolated-research"
+
+    def __post_init__(self):
+        if self.isolated is not None and (self.qwen is not None or self.knowledge is not None):
+            raise ValueError("isolation cannot coexist with a real service")
+        if self.isolated and "knowledge" in self.isolated and not self.isolated_catalog:
+            raise ValueError("isolated knowledge requires a source allowlist")
+
+    def configured(self, mode):
+        if self.isolated is not None:
+            return mode in self.isolated
+        return self.qwen is not None if mode == "qwen" else self.knowledge is not None
+
+    def origin(self, mode):
+        if self.isolated is not None or (mode == "qwen" and self.qwen.transport is not None):
+            return "isolated"
+        return "external"
+
+    def catalog(self):
+        return self.isolated_catalog if self.isolated is not None else self.knowledge.citations
+
+    def scope(self):
+        return self.isolated_scope if self.isolated is not None else self.knowledge.scope
+
+    def invoke(self, owner, run, mode, purpose, payload, on_dispatch=None):
+        if not self.configured(mode):
+            raise GenerationError("not_configured")
+        if not self.grants.permits(str(owner), str(run), mode, purpose, payload_digest(payload), consume=True):
+            raise GenerationError("not_authorized")
+        if on_dispatch is not None:
+            on_dispatch(self.origin(mode))
+        if self.isolated is not None:
+            return self.isolated[mode](purpose, payload)
+        if mode == "qwen":
+            return self.qwen(purpose, payload)
+        return self.knowledge.connect(self.knowledge.identity, payload)
+
+
+def generation_reason(exc):
+    if isinstance(exc, (TimeoutError, httpx.TimeoutException)):
+        return "timeout"
+    code = str(exc) if isinstance(exc, (GenerationError, ExplainerError)) else ""
+    if code in {"not_authorized", "not_configured", "provider_error", "invalid_output", "no_evidence"}:
+        return code
+    return "provider_error"
+
+
+def wire_evidence(items):
+    try:
+        clean = evidence_items([item["score"] for item in items])
+        if clean != items:
+            raise ValueError
+        return clean
+    except (ValueError, TypeError, KeyError):
+        raise GenerationError("no_evidence") from None
+
+
+def clean_prose(prose):
+    if not isinstance(prose, str) or not prose.strip() or len(prose) > 480 or not re.search(r"[\u3400-\u9fff]", prose):
+        raise GenerationError("invalid_output")
+    if any(unicodedata.category(char).startswith("C") and char not in "\n\t" for char in prose):
+        raise GenerationError("invalid_output")
+    return prose.strip()
+
+
+def grounded_text(prose, evidence, literature=(), *, qwen=False):
+    from .v19_grounded_contract import ContractError, check_research_prose
+
+    prose = clean_prose(prose)
+    normalized = unicodedata.normalize("NFKC", prose)
+    sentences = list(prose_sentences(normalized))
+    if qwen and (not 1 <= len(sentences) <= 3 or QWEN_UNSUPPORTED.search(normalized)):
+        raise GenerationError("invalid_output")
+    references = {item["reference"]: item for item in evidence}
+    allowed = [*references, *(entry.id for entry in literature)]
+    if CLINICAL_ASSERTION.search(normalized):
+        raise GenerationError("invalid_output")
+    try:
+        check_research_prose(prose, allowed)
+    except ContractError:
+        raise GenerationError("invalid_output") from None
+    if any(f"[{entry.id}]" not in normalized for entry in literature):
+        raise GenerationError("invalid_output")
+    markers = {f"[{entry.id}]" for entry in literature}
+    for sentence in sentences:
+        mentioned = {ref for ref in references if re.search(rf"(?<![A-Za-z0-9]){ref}(?![0-9])", sentence, re.IGNORECASE)}
+        matched_markers = {marker for marker in markers if marker in sentence}
+        limit = QWEN_LIMIT_ONLY.fullmatch(sentence.rstrip("。.!?；; \t")) if qwen else re.search(
+            r"未经校准|未校准|仅供研究|研究使用|不能用于诊断|不能作为诊断|不能用于确诊|不是患病概率|材料不足|证据不足",
+            sentence,
+        )
+        if not (mentioned or matched_markers or limit):
+            raise GenerationError("invalid_output")
+        for marker in matched_markers:
+            sentence = sentence.replace(marker, "")
+        if qwen:
+            for ref in mentioned:
+                sentence = re.sub(rf"(?<![A-Za-z0-9]){ref}(?![0-9])", "", sentence, flags=re.IGNORECASE)
+            if re.search(r"[0-9]", NUMBER.sub("", sentence)):
+                raise GenerationError("invalid_output")
+        numbers = [match.group().strip() for match in NUMBER.finditer(sentence)]
+        if not numbers:
+            continue
+        if len(mentioned) != 1:
+            raise GenerationError("invalid_output")
+        expected = score_display(references[next(iter(mentioned))])
+        if qwen:
+            if (
+                expected is None or len(numbers) != 1 or not DECIMAL_SCORE.fullmatch(numbers[0])
+                or Decimal(numbers[0]) != Decimal(expected)
+            ):
+                raise GenerationError("invalid_output")
+        elif set(numbers) != {expected}:
+            raise GenerationError("invalid_output")
+    return prose
+
+
+def overview_generation(services, owner, run, items):
+    attempted = {}
+    try:
+        evidence = wire_evidence(items)
+        available = {item["reference"]: item for item in evidence if item["score"] is not None}
+        if not available:
+            raise GenerationError("no_evidence")
+        if services is None:
+            raise GenerationError("not_configured")
+        payload = {"evidence": evidence}
+        result = services.invoke(
+            owner, run, "qwen", "overview", payload,
+            on_dispatch=lambda origin: attempted.update(mode="qwen", origin=origin),
+        )
+        if not isinstance(result, dict) or set(result) != {"evidence", "highlights", "text"}:
+            raise GenerationError("invalid_output")
+        if result["evidence"] != evidence or any(
+            isinstance(item["score"], bool) for item in result["evidence"]
+        ):
+            raise GenerationError("invalid_output")
+        highlights = result["highlights"]
+        if (
+            not isinstance(highlights, list) or not 1 <= len(highlights) <= 2
+            or any(not isinstance(ref, str) or ref not in available for ref in highlights)
+            or len(set(highlights)) != len(highlights)
+        ):
+            raise GenerationError("invalid_output")
+        prose = grounded_text(result["text"], evidence, qwen=True)
+        if any(not re.search(rf"(?<![A-Za-z0-9]){ref}(?![0-9])", prose, re.IGNORECASE) for ref in highlights):
+            raise GenerationError("invalid_output")
+        return {
+            "status": "generated", "mode": "qwen", "origin": services.origin("qwen"),
+            "text": prose, "evidence": evidence, "highlights": [available[ref] for ref in highlights],
+        }
+    except Exception as exc:  # noqa: BLE001 - service failure leaves the local reading available
+        return {"status": "fallback", "reason": generation_reason(exc), **attempted}
+
+
+def followup_payload(services, mode, question, items, history):
+    payload = {"question": question, "evidence": wire_evidence(items), "history": history}
+    if mode == "knowledge" and services and services.configured(mode):
+        payload["knowledge_scope"] = services.scope()
+    return payload
+
+
+def followup_answer(services, mode, output, evidence):
+    matched = []
+    if mode == "knowledge":
+        if not isinstance(output, dict) or set(output) != {"answer", "matched_sources"}:
+            raise GenerationError("invalid_output")
+        matched = output["matched_sources"]
+        output = output["answer"]
+        if not isinstance(matched, list) or len(matched) > 30 or any(not isinstance(cid, str) for cid in matched):
+            raise GenerationError("invalid_output")
+    if not isinstance(output, dict) or set(output) != {"kind", "references", "literature", "text"}:
+        raise GenerationError("invalid_output")
+    kind = output["kind"]
+    refs, ids = output["references"], output["literature"]
+    source = {item["reference"]: item for item in evidence}
+    allowed = {entry.id: entry for entry in services.catalog()} if mode == "knowledge" else {}
+    if (
+        kind not in ("scores", "limitations", "no_basis", "knowledge")
+        or not isinstance(refs, list) or len(refs) > 5
+        or any(not isinstance(ref, str) or ref not in source for ref in refs) or len(set(refs)) != len(refs)
+        or not isinstance(ids, list) or len(ids) > 3
+        or any(not isinstance(cid, str) or cid not in allowed for cid in ids) or len(set(ids)) != len(ids)
+        or not set(matched) <= allowed.keys() or not set(ids) <= set(matched)
+        or (bool(matched) != bool(ids))
+        or (kind == "scores" and (not refs or any(source[ref]["score"] is None for ref in refs)))
+        or (kind == "limitations" and not refs)
+        or (kind == "no_basis" and refs) or bool(ids) != (kind == "knowledge")
+        or (mode == "qwen" and kind == "knowledge")
+    ):
+        raise GenerationError("invalid_output")
+    facts = [source[ref] for ref in refs]
+    citations = [allowed[cid] for cid in ids]
+    if kind == "no_basis":
+        prose = clean_prose(output["text"])
+        if mode == "qwen" and not 1 <= len(list(prose_sentences(prose))) <= 3:
+            raise GenerationError("invalid_output")
+        answer = "本轮没有足够的依据回答。可查看现有 Evidence 或缩小问题范围。"
+    else:
+        answer = grounded_text(output["text"], facts, citations, qwen=mode == "qwen")
+        if kind == "limitations" and not any(
+            re.search(rf"(?<![A-Za-z0-9]){ref}(?![0-9])", answer, re.IGNORECASE) for ref in refs
+        ):
+            raise GenerationError("invalid_output")
+    if mode == "knowledge" and not ids:
+        answer += "本轮未检索到可引用的获准文献。"
+    return {
+        "text": answer, "references": refs, "focus": refs[0] if refs else None,
+        "evidence": facts, "literature": [entry.snapshot() for entry in citations],
+        "zero_hits": mode == "knowledge" and not ids,
+    }
+
+
+def saved_generation(conn, run_id):
+    return conn.execute(
+        text("SELECT result->'overview_generation' FROM vision_research_stages WHERE run_id=:run AND name='check'"),
+        {"run": run_id},
+    ).scalar_one_or_none()
+
+
+def active_generation_session(conn, owner, session_hash):
+    if not session_hash:
+        return False
+    return conn.execute(text("""
+        SELECT EXISTS(
+            SELECT 1 FROM vision_sessions s JOIN vision_users u ON u.id=s.user_id
+            WHERE s.token_hash=:token AND s.user_id=:owner AND s.expires_at>now()
+              AND to_jsonb(u)->>'disabled_at' IS NULL
+        )
+    """), {"token": session_hash, "owner": owner}).scalar_one()
+
+
+def generated_followup(engine, run, owner, turn, base, body_key, session_hash, mode, generation, services, context):
+    def active(conn):
+        if not active_generation_session(conn, owner, session_hash):
+            return False
+        try:
+            return context(conn, run, owner, base)["key"] == body_key
+        except HTTPException:
+            return False
+
+    params = {"turn": turn, "run": run, "owner": owner, "mode": mode, "body_key": body_key}
+    generation = dict(generation)
+    answer = None
+    error = None
+
+    def dispatched(origin):
+        generation["origin"] = origin
+        generation["executed_mode"] = mode
+
+    try:
+        with engine.begin() as conn:
+            pending = conn.execute(text("""
+                SELECT 1 FROM vision_followup_turns
+                WHERE id=:turn AND run_id=:run AND owner_id=:owner AND requested_mode=:mode
+                  AND body_key=:body_key AND status='pending'
+            """), params).first()
+            if not pending:
+                return
+            if not active(conn):
+                raise GenerationError("source_changed")
+        if services is None:
+            raise GenerationError("not_configured")
+        payload = generation["payload"]
+        if mode == "knowledge" and services.configured(mode) and payload.get("knowledge_scope") != services.scope():
+            raise GenerationError("not_authorized")
+        data = services.invoke(owner, run, mode, "followup", payload, on_dispatch=dispatched)
+        answer = followup_answer(services, mode, data, payload["evidence"])
+    except Exception as exc:  # noqa: BLE001 - retain the question and sanitized status
+        error = "source_changed" if isinstance(exc, GenerationError) and str(exc) == "source_changed" else generation_reason(exc)
+    with engine.begin() as conn:
+        if answer and not active(conn):
+            answer, error = None, "source_changed"
+        conn.execute(text("""
+            UPDATE vision_followup_turns
+            SET status=:status, answer=CAST(:answer AS jsonb), error_code=:error,
+                focus=:focus, generation=CAST(:generation AS jsonb), finished_at=now()
+            WHERE id=:turn AND run_id=:run AND owner_id=:owner AND requested_mode=:mode
+              AND body_key=:body_key AND status='pending'
+        """), {
+            **params, "status": "succeeded" if answer else "failed", "error": error,
+            "answer": json.dumps(answer, ensure_ascii=False) if answer else None,
+            "focus": answer["focus"] if answer else None,
+            "generation": json.dumps(generation, ensure_ascii=False),
+        })
