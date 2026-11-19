@@ -4,7 +4,7 @@
 
 - v0.25「打开样例就能理解本次结果」通过 V25-01–04 独立技术复验。五例、25 项 Evidence、两张图各两轮本地续问、两个视口、新 v2 完整报告及实际下载通过，五份旧快照保持。隔离复跑第二次 Run、缺项、解释失败与 Check 失败保存通过。[独立复验与可回访步骤](acceptance/v0.25/LEAD-REPORT.md) · [缺口基线](acceptance/v0.24/OWNER-GLOBAL-REVIEW.md)
 - 2026-11-19，Lead 和 Dev 已从主目录 `dev` 的 `12663c3acd5b0f9f178741a71877d5440de91113` 领取 V25-01–04。Lead 从统一入口核对了样例 1 的 E4 与原始标注，并只读留存五例的 Run、25 项分数和旧报告基准。候选与复验见本节验收记录。[统一执行单](versions/v0.25/development-handoff.md)
-- 当前包 v0.27「连续追问的来源与质量」。普通站真实两轮通过。按固定题跨三批线上累计 9/10，实际 18 次，每批各题一次。第三批 N06 通过，N08 的列表编号误拦已回修，真实原答逐字离线回放通过，原线上失败留存。真实入口关闭，整版待 Owner 确认 N08 签收方式，v0.28 尚未开工。[真实十题与回修验收](acceptance/v0.27/LIVE-ACCEPTANCE.md) · [本地复验](acceptance/v0.27/LEAD-REPORT.md) · [v0.27 执行单](versions/v0.27/development-handoff.md) · [逐版计划](versions/v0.25-v0.33-gap-closure.md)
+- v0.27「连续追问的来源与质量」已由 Owner 签收。普通站真实两轮通过，固定题跨三批线上累计 9/10，共 18 次。N08 以修复后逐字回放真实原答作为第十题的签收依据，原线上失败留存。签收新增调用 0 次，真实入口关闭。[真实十题验收与签收](acceptance/v0.27/LIVE-ACCEPTANCE.md) · [本地复验](acceptance/v0.27/LEAD-REPORT.md) · [逐版计划](versions/v0.25-v0.33-gap-closure.md)
 
 - v0.26 应用候选 `16c01e5` 已进入 `origin/dev`。普通入口的 PNG／JPEG 从文件选择器到本机 CV、五项、人工 v1、Check 及固定报告均通过。隔离失败、恢复和合成资料验证已复跑。[Lead 验收](acceptance/v0.26/LEAD-REPORT.md) · [v0.27 执行单](versions/v0.27/development-handoff.md)
 
