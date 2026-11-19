@@ -123,7 +123,7 @@ def test_ordinary_batch_review_timeout_and_legacy_isolation(
         if case == "V19-N08":
             result["choices"][0]["message"]["content"] = json.dumps(
                 {
-                    "answer": "E1 的模型分数是 0.1000，K1 可核对肺不张定义原文。",
+                    "answer": "K1 说明肺不张是肺未能完全扩张。E1 为 0.1000，只是未校准模型响应，不能作为诊断。",
                     "references": ["E1", "K1"],
                     "next_step": {"action": "open_knowledge", "reference": "K1"},
                 },

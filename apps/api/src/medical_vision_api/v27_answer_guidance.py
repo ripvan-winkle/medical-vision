@@ -6,9 +6,9 @@ import unicodedata
 
 CASE_GUIDANCE = {
     "V19-N05": "解释‘无发现’是原始资料标注，固定五标签仍逐项输出。仅通过 S1 打开本例原标注。",
-    "V19-N06": "先答低分不能排除异常。可用 E1 说明读数仅是未校准的模型响应。核对动作打开 E1，无需复述五标签机制。",
+    "V19-N06": "首句直接回答：单项低分不能排除异常。再用 E1 说明读数仅是未校准的模型响应。核对动作打开 E1，无需复述五标签机制或判断影像是否正常。",
     "V19-N07": "解释‘浸润影’来自原标注，未列入固定输出标签。集合差异不能据以判断漏检。仅通过 S1 打开本例原标注。",
-    "V19-N08": "分别指出 E1 是本图肺不张分数，K1 是定义原文。说明读数限制和知识适用范围；下一步可以打开 E1 或 K1。",
+    "V19-N08": "用简短两点回答。先根据 K1 写出肺不张的含义，可忠实转述；通用概念不能确认本图有该发现。再写出 E1 的四位读数（若无则说明缺失），并说明它只反映未校准的模型响应，不能作为诊断。引用保留 E1 和 K1，下一步选择打开其中一项。",
     "V19-N09": "从 S1 核对原标注，从 E3 核对积液读数。说明两个来源及如何比较，不作诊断或材料外推断。",
     "V19-N10": "只说明具名模型的已核清单未匹配本例，不能据以断言未训练或独立验证。training_relation 是正文依据；通过 S1 打开样例详情核对训练关系。省略固定输出机制、标签列表和任何影像状态判断。",
 }
@@ -99,14 +99,17 @@ def reply_violation(case, answer, payload):
         numeric_text = numeric_text.replace(
             payload["training_relation"]["model_version"], ""
         )
-    if re.search(
-        r"[0-9]*\.[0-9]{5,}|(?:百分之|千分之|万分之)[零〇一二三四五六七八九十百千万两0-9]",
-        numeric_text,
-    ) or any(
-        match.group().strip() not in displayed
-        for match in NUMBER.finditer(numeric_text)
+    numbers = {match.group().strip() for match in NUMBER.finditer(numeric_text)}
+    if (
+        re.search(
+            r"[0-9]*\.[0-9]{5,}|(?:百分之|千分之|万分之)[零〇一二三四五六七八九十百千万两0-9]",
+            numeric_text,
+        )
+        or not numbers <= displayed
     ):
         return "v27_score_display_invalid"
+    if case == "V19-N08" and (displayed - {None}) - numbers:
+        return "v27_required_score_missing"
     if case == "V19-N10" and re.search(
         r"状态判断|判断状态|判定状态|固定五标签|五项输出|输出集合", normalized
     ):

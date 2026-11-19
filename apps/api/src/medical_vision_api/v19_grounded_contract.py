@@ -203,7 +203,29 @@ def _narrowly_negated_normality(text: str, match: re.Match) -> bool:
     )
 
 
-def _check_answer(text: Any, references: Any, allowed: set[str]) -> None:
+N06_FIRST_SENTENCE = "不能因为某项分数较低就断言这张片没有问题。"
+N06_LAST_SENTENCE = "此外,当前证据缺乏区域及侧别信息,且低分本身不足以排除异常存在的可能性。"
+
+
+def _v27_n06_exact_negation(text: str, match: re.Match) -> bool:
+    # The two exceptions cover only their original match spans after NFKC normalization.
+    if text[:match.end() + 1].lstrip() == N06_FIRST_SENTENCE:
+        return True
+    body = text.rstrip()
+    if not body.endswith(N06_LAST_SENTENCE):
+        return False
+    tail_start = len(body) - len(N06_LAST_SENTENCE)
+    if match.start() != tail_start + N06_LAST_SENTENCE.index("足以排除"):
+        return False
+    prefix = body[:tail_start].strip()
+    return not prefix or (
+        prefix.startswith(N06_FIRST_SENTENCE)
+        and prefix.endswith("。")
+        and not any(quote in prefix for quote in "\"'“”‘’「」『』")
+    )
+
+
+def _check_answer(text: Any, references: Any, allowed: set[str], *, v27_n06=False) -> None:
     if not isinstance(text, str) or not text.strip() or len(text) > 4000:
         raise ContractError("answer_shape_invalid")
     if (
@@ -230,7 +252,10 @@ def _check_answer(text: Any, references: Any, allowed: set[str]) -> None:
         r"|(?:这张片|本图|该图|此图)(?:没有问题|正常|无异常)"
     )
     if any(
-        not _narrowly_negated_normality(normalized, match)
+        not (
+            (v27_n06 and _v27_n06_exact_negation(normalized, match))
+            or _narrowly_negated_normality(normalized, match)
+        )
         for match in positive.finditer(normalized)
     ):
         raise ContractError("unsupported_clinical_claim")
@@ -459,7 +484,7 @@ def verify_body(raw: bytes, payload: dict, *, v27: bool = False) -> None:
         raise ContractError("serialized_payload_not_authorized") from exc
 
 
-def validate_output(envelope: Any, payload: dict) -> dict:
+def validate_output(envelope: Any, payload: dict, *, v27=False) -> dict:
     _validate_payload(payload)
     try:
         choice = envelope["choices"][0]
@@ -477,7 +502,10 @@ def validate_output(envelope: Any, payload: dict) -> dict:
             raise ValueError
     except (ValueError, KeyError, TypeError, IndexError) as exc:
         raise ContractError("response_shape_invalid") from exc
-    _check_answer(result["answer"], result["references"], allowed_references(payload))
+    _check_answer(
+        result["answer"], result["references"], allowed_references(payload),
+        v27_n06=v27 and payload["question"] == CASES["V19-N06"]["question"],
+    )
     step = result["next_step"]
     actions = {
         "open_evidence": {item["reference"] for item in payload["evidence"]},

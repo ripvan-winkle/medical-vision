@@ -194,7 +194,7 @@ def retain_grounded_response(raw, payload, *, api_key, v27=False):
         return {**record, "reason": "private_parse_or_encoding_invalid"}
     code = None
     try:
-        answer = validate_output(envelope, payload)
+        answer = validate_output(envelope, payload, v27=True) if v27 else validate_output(envelope, payload)
         if v27:
             from .v19_grounded_contract import case_for_question
             from .v27_answer_guidance import reply_violation

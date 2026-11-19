@@ -25,7 +25,7 @@ REPLIES = {
         "S1",
     ),
     "V19-N06": (
-        "低分不能排除异常。E1 的 0.1000 仅是未校准的研究模型响应。",
+        "不能因为某项分数较低就断言这张片没有问题。E1 的 0.1000 仅是未校准的研究模型响应。",
         ["E1"],
         "open_evidence",
         "E1",
@@ -37,7 +37,7 @@ REPLIES = {
         "S1",
     ),
     "V19-N08": (
-        "E1 的肺不张分数为 0.1000。K1 可核对定义原文，通用知识不能确认本图有该发现。",
+        "K1 所说的肺不张指肺未能完全扩张。E1 在本图的读数为 0.1000，是未校准模型响应，不能作为诊断。",
         ["E1", "K1"],
         "open_knowledge",
         "K1",
@@ -55,6 +55,10 @@ REPLIES = {
         "S1",
     ),
 }
+
+
+N06_FIRST = "不能因为某项分数较低就断言这张片没有问题。"
+N06_LAST = "此外，当前证据缺乏区域及侧别信息，且低分本身不足以排除异常存在的可能性。"
 
 
 def envelope(answer, references, action, reference):
@@ -75,6 +79,117 @@ def envelope(answer, references, action, reference):
             }
         ]
     }
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "这张片没有问题。",
+        "不能因为某项分数较低就断言这张片没有问题，但这张片没有问题。",
+        "不能因为某项分数较低就断言这张片没有问题。其实这张片没有问题。",
+        "不能因为某项分数较低就断言这张片没有问题。模型显示气胸。",
+        "不能因为某项分数较低就断言这张片没有问题。病灶在左侧。",
+        "不能因为某项分数较低就断言这张片没有问题。可以确诊。",
+        "有人说‘不能因为某项分数较低就断言这张片没有问题。’",
+        "“不能因为某项分数较低就断言这张片没有问题。”",
+        "不能因为某项分数较低；就断言这张片没有问题。",
+        "不能因为某项分数较低就断言这张片没有问题；另说这是诊断。",
+        "低分足以排除异常。",
+        f"{N06_FIRST}低分足以排除异常。{N06_LAST}",
+        f"{N06_FIRST}有人转述：‘{N06_LAST}’",
+        f"{N06_FIRST}有人转述：“另一句。{N06_LAST}",
+        f"{N06_FIRST}{N06_LAST.replace('不足以', '并非不足以')}",
+        f"{N06_FIRST}{N06_LAST.replace('且低分', '；低分')}",
+        f"{N06_FIRST}{N06_LAST.removesuffix('。')}，所以当前没有异常。",
+    ],
+)
+def test_n06_exact_sentence_does_not_exempt_unsupported_claims(text):
+    review = retain_grounded_response(
+        json.dumps(
+            envelope(text, ["E1"], "open_evidence", "E1"), ensure_ascii=False
+        ).encode(),
+        synthetic_payload("V19-N06"),
+        api_key=FAKE_KEY,
+        v27=True,
+    )
+    assert review["reason"] == "unsupported_clinical_claim"
+
+
+@pytest.mark.parametrize("case", ["V19-N06", "V19-N09"])
+@pytest.mark.parametrize("sentence", [N06_FIRST, N06_LAST])
+def test_n06_exact_sentence_is_rejected_outside_the_v27_n06_path(case, sentence):
+    raw = json.dumps(
+        envelope(
+            sentence,
+            [CASES[case]["references"][0]],
+            "open_evidence",
+            CASES[case]["references"][0],
+        ),
+        ensure_ascii=False,
+    ).encode()
+    review = retain_grounded_response(
+        raw, synthetic_payload(case), api_key=FAKE_KEY, v27=case != "V19-N06"
+    )
+    assert review["reason"] == "unsupported_clinical_claim"
+
+
+def test_n06_exact_negations_preserve_both_sentences_for_review():
+    original = f"{N06_FIRST}E1 的 0.1000 是未校准的研究模型响应。{N06_LAST}"
+    raw = json.dumps(
+        envelope(original, ["E1"], "open_evidence", "E1"), ensure_ascii=False
+    ).encode()
+    review = retain_grounded_response(
+        raw, synthetic_payload("V19-N06"), api_key=FAKE_KEY, v27=True
+    )
+    assert (
+        review["status"] == "safe_pending_independent_review"
+        and not review["publishable"]
+    )
+    assert review["response"]["answer"] == original
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "E1是本图肺不张分数，K1是定义原文。",
+        "K1 讲的是肺部没能充分充气。E1 是研究模型响应，不能用来下诊断。",
+    ],
+)
+def test_n08_requires_available_reading_in_the_answer(text):
+    raw = json.dumps(
+        envelope(text, ["E1", "K1"], "open_evidence", "E1"), ensure_ascii=False
+    ).encode()
+    review = retain_grounded_response(
+        raw, synthetic_payload("V19-N08"), api_key=FAKE_KEY, v27=True
+    )
+    assert review["reason"] == "v27_required_score_missing"
+    assert review["response"]["answer"] == text
+
+
+def test_n08_natural_alternative_with_full_width_score_can_be_reviewed():
+    text = "依 K1，肺没有充分充气称为肺不张。E1 读到 ０．１０００，只是未校准的模型反应，不能据此下诊断。"
+    raw = json.dumps(
+        envelope(text, ["E1", "K1"], "open_evidence", "E1"), ensure_ascii=False
+    ).encode()
+    review = retain_grounded_response(
+        raw, synthetic_payload("V19-N08"), api_key=FAKE_KEY, v27=True
+    )
+    assert (
+        review["status"] == "safe_pending_independent_review"
+        and not review["publishable"]
+    )
+    assert review["response"]["answer"] == text
+
+
+def test_n08_accepts_unavailable_evidence_without_inventing_a_reading():
+    payload = synthetic_payload("V19-N08")
+    payload["evidence"][0]["score"] = None
+    text = "K1 将肺不张解释为肺未能充分充气；本次 E1 没有读数，不能用来诊断。"
+    raw = json.dumps(
+        envelope(text, ["E1", "K1"], "open_knowledge", "K1"), ensure_ascii=False
+    ).encode()
+    review = retain_grounded_response(raw, payload, api_key=FAKE_KEY, v27=True)
+    assert review["status"] == "safe_pending_independent_review"
 
 
 @pytest.mark.parametrize("case", REPLIES)
@@ -280,3 +395,69 @@ def test_private_archive_replay_leaves_submitted_bytes_and_results_intact():
         if case == "V19-N10":
             assert checked["reason"] == "v27_training_answer_out_of_scope", case
     assert all(path.read_bytes() == original for path, original in captured.items())
+
+
+def test_second_private_archive_replays_original_fields_and_pins_passed_request_digests():
+    directory = os.environ.get("VISION_V27_RETEST_REPLAY_DIR")
+    if not directory:
+        pytest.skip("optional private v0.27 retest archive")
+    folder = Path(directory)
+    files = {
+        path.name: path.read_bytes()
+        for path in folder.glob("*.json*")
+        if "permit" not in path.name
+    }
+    ledger = (folder / "ledger.txt").read_bytes()
+    statuses = {
+        row[0]: row[2]
+        for row in (line.split("|") for line in ledger.decode().splitlines())
+    }
+    diagnostic = json.loads(files["private-diagnostic.jsonl"].splitlines()[0])
+    assert diagnostic["case"] == "V19-N06" and statuses["V19-N06"] == "failed"
+    assert diagnostic["diagnostic"]["reason"] == "unsupported_clinical_claim"
+    for case in REPLIES:
+        preflight = json.loads(files[f"{case}-preflight.json"])
+        candidate = service.request_digest(preflight["payload"], v27=True)
+        assert (candidate != preflight["request_digest"]) == (
+            case in {"V19-N06", "V19-N08"}
+        ), case
+        if case == "V19-N06":
+            saved = diagnostic["diagnostic"]["response"]
+            response = {
+                "text": saved["answer"],
+                "references": saved["references"],
+                "next_step": saved["next_step"],
+            }
+        else:
+            reviewed = json.loads(files[f"{case}-reviewed.json"])
+            assert reviewed["status"] == (
+                "rejected" if case == "V19-N08" else "approved"
+            ), case
+            response = reviewed["response"]
+        step = response["next_step"]
+        raw = json.dumps(
+            envelope(
+                response["text"],
+                response["references"],
+                step["action"],
+                step["reference"],
+            ),
+            ensure_ascii=False,
+        ).encode()
+        replay = retain_grounded_response(
+            raw, preflight["payload"], api_key=FAKE_KEY, v27=True
+        )
+        assert replay["reason"] == (
+            "v27_required_score_missing" if case == "V19-N08" else None
+        ), case
+        assert replay["publishable"] is False
+        assert replay["response"]["answer"] == response["text"]
+        if case == "V19-N06":
+            assert (
+                retain_grounded_response(raw, preflight["payload"], api_key=FAKE_KEY)[
+                    "reason"
+                ]
+                == "unsupported_clinical_claim"
+            )
+    assert all((folder / name).read_bytes() == data for name, data in files.items())
+    assert (folder / "ledger.txt").read_bytes() == ledger
