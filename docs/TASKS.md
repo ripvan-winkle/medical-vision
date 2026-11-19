@@ -4,6 +4,8 @@
 
 2026-11-20，Owner 确认先看 E3 一项。Vision lead 接 v0.41，拆给 Dev 启动专家判读清单核对与 RAG 接口准备，分别提交人数缺口和隔离验证证据；medical-llm lead 负责规划固定课题、低权限角色、E3 资料与跨服务联调条件。v0.42 以真实双轮回证收口，v0.43 依独立数据决定 E3 能否展示；后续各版分别独立验收。[本轮执行与验收](versions/v0.41-v0.43-e3-pilot.md) · [已有弱标签结果](acceptance/rag-calibration-feasibility/README.md)
 
+Vision Dev 已领取 v0.41 的患者级数据核对与 E3 隔离双轮验收。medical-llm Lead 已交付配套 V6.4 草案：S1 由其原 Dev 预分工设计固定课题、受限查询身份和独立导入身份；S2 规划两份 E3 资料入库和双轮回证。拟用课题键 `vision-chest-x-ray`，以创建回执为准。第二份原创资料 r1 已可读。V6.4 尚未激活，可写基址、凭据交付和真实检索结果待实测。[配套规划](../../medical-llm/docs/versions/V6.4.md) · [同步接口合同](../../medical-llm/docs/tasks/TASK-V6.4.md) · [第二份 E3 资料](../../medical-llm/docs/_reference/rag/REFERENCE-V6.4-VISION-E3-PLEURAL-SPACE.md)
+
 ### v0.34–v0.40 逐版技术交付
 
 2026-11-19，依 [版本规划及逐版验收条件](versions/v0.34-v0.40-result-and-calibration.md)推进至 v0.40。Owner 本机验收并行。本轮真实服务验证和校准数据条件分别保留结论。
