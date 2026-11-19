@@ -1,6 +1,7 @@
 """Resolve authorized successful sources into durable immutable summary snapshots."""
 
 import uuid
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict
@@ -11,6 +12,7 @@ from .followups import context
 from .identity import current, require_origin
 from .knowledge import KnowledgeError, load_entry
 from .knowledge_library import resolve_entry
+from .knowledge_questions import summary_answer
 from .knowledge_retrieval import SOURCES, retrieve_by_label
 from .review_drafts import canonical, digest, is_current_run, owned_record
 from .run_contract import LABELS
@@ -28,6 +30,7 @@ class SourceRequest(BaseModel):
     catalog_sha256: str | None = None
     display_sha256: str | None = None
     knowledge_mode: str | None = None
+    knowledge_origin: Literal["study", "library"] | None = None
 
 
 def validate_summary(conn, owner, run_id, values):
@@ -59,14 +62,23 @@ def validate_summary(conn, owner, run_id, values):
 def resolve_source(run_id: uuid.UUID, body: SourceRequest, request: Request):
     require_origin(request)
     user = current(request)
-    if body.kind not in {"answer", "knowledge"}:
+    if body.kind not in {"answer", "knowledge", "knowledge_answer"}:
         raise HTTPException(422, "摘要来源类型无效")
     try:
         with request.app.state.engine.begin() as conn:
             scope = context(conn, run_id, user["id"], body.base)
             if body.body_key is not None and body.body_key != scope["key"]:
                 raise HTTPException(409, "正文已变化，请重新选择来源")
-            if body.kind == "answer":
+            if body.kind == "knowledge_answer":
+                if (
+                    body.base != "machine" or not body.body_key or not body.turn_id or not body.knowledge_origin
+                    or body.reference or body.catalog_sha256 or body.display_sha256 or body.knowledge_mode
+                ):
+                    raise HTTPException(422, "知识回答或目标正文无效")
+                snapshot = summary_answer(conn, user["id"], run_id, scope, body.turn_id, body.knowledge_origin)
+            elif body.knowledge_origin is not None:
+                raise HTTPException(422, "摘要来源无效")
+            elif body.kind == "answer":
                 if not body.turn_id or body.reference or body.catalog_sha256 or body.display_sha256 or body.knowledge_mode:
                     raise HTTPException(422, "摘要来源无效")
                 row = (

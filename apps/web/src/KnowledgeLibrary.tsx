@@ -4,45 +4,26 @@ import { BackIconButton } from "./BackIconButton";
 import { useDraftMemory } from "./DraftMemory";
 import { request } from "./identity";
 import { canonicalLabels } from "./Review";
+import { LibrarySource, type LibraryEntry } from "./KnowledgeSource";
+import { KnowledgeConversation } from "./KnowledgeConversation";
 import { Alert, Button, Input, PageFrame, PageHeader, Select, SurfaceCard } from "./ui-contract/components";
 import "./knowledge-library.css";
 
-export type LibraryEntry = {
-  knowledge_id: string;
-  version: string;
-  label: string;
-  corpus_version: string;
-  concept: { text: string };
-  excerpt: { text: string };
-  limitation: string;
-  source: { title: string; organization: string; version: string; location: string; url: string };
-  license: { name: string; url: string };
-};
+export type { LibraryEntry } from "./KnowledgeSource";
 export type LibraryReturn = {
-  owner: string; runId: string; reference?: string; entry?: LibraryEntry;
+  owner: string; runId: string; reference?: string; entry?: LibraryEntry; answerTurnId?: string; conversationId?: string;
 };
 type Result = { status: "empty" | "matched" | "no_match"; items: LibraryEntry[] };
 type Target = { run_id: string; display_name: string };
 type History = { items: LibraryEntry[]; next_offset: number | null };
+type QuestionHistory = {
+  items: {id:string;run_id:string | null;label:string;knowledge_id:string;source_version:string;latest_question:string}[];
+  next_offset:number | null;
+};
 type IdentityFailure = (reason: "401" | "503") => void;
 
 function identityFailure(error: unknown, handle: IdentityFailure) {
   if (error instanceof Error && error.message === "401") handle("401");
-}
-
-export function LibrarySource({ entry }: { entry: LibraryEntry }) {
-  return <div className="library-source">
-    <p>{entry.concept.text}</p>
-    <blockquote>{entry.excerpt.text}</blockquote>
-    <p>{entry.limitation}</p>
-    <p>{entry.source.organization} · {entry.source.version} · {entry.source.location}</p>
-    <p>语料版本 {entry.corpus_version}</p>
-    <p className="library-digest">条目摘要 {entry.version}</p>
-    <p>
-      <a href={entry.source.url} target="_blank" rel="noreferrer">{entry.source.title}</a>
-      {" · "}<a href={entry.license.url} target="_blank" rel="noreferrer">{entry.license.name}</a>
-    </p>
-  </div>;
 }
 
 export function KnowledgeLibrary({ onIdentityFailure }: { onIdentityFailure: IdentityFailure }) {
@@ -75,6 +56,13 @@ function LibraryView({ owner, study, onIdentityFailure }: {
   const [targetRetry, setTargetRetry] = useState(0);
   const [targetQuery, setTargetQuery] = useState("");
   const [submittedTargetQuery, setSubmittedTargetQuery] = useState("");
+  const [concepts,setConcepts] = useState<LibraryEntry[] | null>();
+  const [conceptRetry,setConceptRetry] = useState(0);
+  const [questions,setQuestions] = useState<QuestionHistory | null>();
+  const [questionPage,setQuestionPage] = useState(0);
+  const [questionRetry,setQuestionRetry] = useState(0);
+  const [selectedSession,setSelectedSession] = useState<string>();
+  const [answerTransfer,setAnswerTransfer] = useState<{entry:LibraryEntry;turnId:string}>();
   useEffect(() => {
     if (!query.value) return;
     const controller = new AbortController();
@@ -129,24 +117,63 @@ function LibraryView({ owner, study, onIdentityFailure }: {
       });
     return () => controller.abort();
   }, [chooseStudy, targetRetry, submittedTargetQuery, onIdentityFailure]);
+  useEffect(() => {
+    const controller = new AbortController();
+    void request<{items:LibraryEntry[]}>("/api/knowledge-questions/concepts", {signal:controller.signal})
+      .then(data => { if (!controller.signal.aborted) setConcepts(Array.isArray(data.items) ? data.items : null); })
+      .catch(error => { if (!controller.signal.aborted) { identityFailure(error,onIdentityFailure); setConcepts(null); } });
+    return () => controller.abort();
+  }, [conceptRetry,onIdentityFailure]);
+  useEffect(() => {
+    const controller = new AbortController();
+    void request<QuestionHistory>(`/api/knowledge-questions/conversations?offset=${questionPage}`, {signal:controller.signal})
+      .then(data => { if (!controller.signal.aborted) setQuestions(Array.isArray(data.items) ? data : null); })
+      .catch(error => { if (!controller.signal.aborted) { identityFailure(error,onIdentityFailure); setQuestions(null); } });
+    return () => controller.abort();
+  }, [questionPage,questionRetry,onIdentityFailure]);
 
   const visible = result?.serial === query.serial ? result.data : undefined;
   const opened = selection && detail?.serial === selection.serial ? detail.entry : undefined;
   const backState = study ? { libraryReturn: {...study, entry: undefined} } : undefined;
   const select = (entry: LibraryEntry) => {
+    setSelectedSession(undefined);
+    setAnswerTransfer(undefined);
     setChooseStudy(false);
     setTarget(undefined);
     setTargets(undefined);
     setSelection(old => ({entry,serial:(old?.serial ?? 0) + 1}));
   };
-  function takeToStudy(runId: string) {
-    if (!opened) return;
+  function takeToStudy(runId: string, selected: LibraryEntry | null | undefined, turnId?: string) {
+    if (!selected) return;
     navigate(`/runs/${runId}`, {state: {openReview: true, libraryReturn: {
-      owner, runId, reference: study?.reference, entry: opened,
+      owner, runId, reference: study?.reference, entry: selected, answerTurnId: turnId,
     } satisfies LibraryReturn}});
+  }
+  function chooseAnswer(entry:LibraryEntry, turnId:string) {
+    setTargets(undefined);
+    setTarget(undefined);
+    setAnswerTransfer({entry,turnId});
+    setChooseStudy(true);
+    setTargetRetry(n=>n+1);
+  }
+  function openHistory(item:QuestionHistory["items"][number]) {
+    if (item.run_id) {
+      navigate(`/runs/${item.run_id}`, {state:{libraryReturn:{owner,runId:item.run_id,
+        reference:`E${item.knowledge_id.slice(1)}`,conversationId:item.id} satisfies LibraryReturn}});
+      return;
+    }
+    setSelection(undefined);
+    setChooseStudy(false);
+    setAnswerTransfer(undefined);
+    setSelectedSession(item.id);
   }
   return <PageFrame kind="workspace">
     <PageHeader title="知识库" leading={study ? <BackIconButton to={`/runs/${study.runId}`} state={backState} label="返回原研究" /> : undefined} />
+    <SurfaceCard title="常用概念">
+      {concepts === undefined && <p role="status">正在读取常用概念…</p>}
+      {concepts === null && <><Alert type="warning" title="常用概念读取失败。" /><Button onClick={()=>setConceptRetry(n=>n+1)}>重试读取概念</Button></>}
+      <div className="library-controls">{concepts?.map(entry => <Button key={entry.knowledge_id} onClick={()=>select(entry)}>{entry.label}</Button>)}</div>
+    </SurfaceCard>
     <SurfaceCard title="按概念检索">
       <form className="library-controls" onSubmit={event => {
         event.preventDefault();
@@ -167,9 +194,17 @@ function LibraryView({ owner, study, onIdentityFailure }: {
       {opened && <>
         <LibrarySource entry={opened} />
         {study
-          ? <Button onClick={()=>takeToStudy(study.runId)}>将此版本带回原研究</Button>
-          : <Button onClick={()=>setChooseStudy(true)}>选择研究以添加摘要</Button>}
-        {chooseStudy && <div className="library-controls">
+          ? <Button onClick={()=>takeToStudy(study.runId,opened)}>将此版本带回原研究</Button>
+          : <Button onClick={()=>{setAnswerTransfer(undefined);setChooseStudy(true);}}>选择研究以添加摘要</Button>}
+      </>}
+    </SurfaceCard>}
+    {(opened || selectedSession) && <SurfaceCard title="知识追问">
+      <KnowledgeConversation key={selectedSession ?? `${opened?.version}:${selection?.serial}`} initialId={selectedSession}
+        start={opened ? {knowledge_id:opened.knowledge_id,version:opened.version} : undefined} onIdentityFailure={onIdentityFailure}
+        onActivity={()=>setQuestionRetry(n=>n+1)} onTransfer={chooseAnswer} />
+    </SurfaceCard>}
+    {chooseStudy && <SurfaceCard title={answerTransfer ? "确认知识回答的目标研究" : "确认知识摘要的目标研究"}>
+        <div className="library-controls">
           <form className="library-controls" onSubmit={event=>{
             event.preventDefault();
             setTarget(undefined);
@@ -185,11 +220,24 @@ function LibraryView({ owner, study, onIdentityFailure }: {
           {targets?.length === 0 && <p>没有匹配的已完成研究。</p>}
           {!!targets?.length && <>
             <Select aria-label="摘要目标研究" placeholder="请选择已完成的研究" value={target} onChange={setTarget} options={targets.map(item=>({value:item.run_id,label:item.display_name}))} />
-            <Button disabled={!target} onClick={()=>target && takeToStudy(target)}>带到所选研究</Button>
+            <Button disabled={!target} onClick={()=>target && takeToStudy(target,answerTransfer?.entry ?? opened,answerTransfer?.turnId)}>带到所选研究</Button>
           </>}
-        </div>}
-      </>}
+        </div>
     </SurfaceCard>}
+    <SurfaceCard title="我的知识问答">
+      {questions === undefined && <p role="status">正在读取知识问答历史…</p>}
+      {questions === null && <><Alert type="warning" title="知识问答历史读取失败。" /><Button onClick={()=>setQuestionRetry(n=>n+1)}>重试问答历史</Button></>}
+      {questions?.items.length === 0 && <p>还没有知识问答。</p>}
+      {questions?.items.map(item => <div className="library-row library-question-row" key={item.id}>
+        <div>
+          <p>{item.label} · {item.run_id ? "研究抽屉" : "独立知识库"} · 来源版本 {item.source_version}</p>
+          <p>最近问题 {item.latest_question}</p>
+        </div>
+        <Button aria-label={`重开${item.label}问答 · ${item.source_version}`} onClick={()=>openHistory(item)}>重开{item.label}问答</Button>
+      </div>)}
+      {questionPage > 0 && <Button onClick={()=>setQuestionPage(n=>n-20)}>上一页问答</Button>}
+      {questions?.next_offset != null && <Button onClick={()=>setQuestionPage(questions.next_offset!)}>下一页问答</Button>}
+    </SurfaceCard>
     <SurfaceCard title="我的阅读历史">
       {history === undefined && <p role="status">正在读取阅读历史…</p>}
       {history === null && <><Alert type="warning" title="阅读历史暂不可用。" /><Button onClick={()=>setHistoryReload(x=>x+1)}>重试阅读历史</Button></>}

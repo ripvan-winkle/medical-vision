@@ -34,6 +34,7 @@ afterEach(() => { cleanup();vi.unstubAllGlobals(); });
 it("keeps search and source retry available when reading history fails", async () => {
   let detailAttempts=0;
   vi.stubGlobal("fetch",vi.fn(async (path:string)=>{
+    if(path.includes("/knowledge-questions/")) return answer({items:[],next_offset:null});
     if(path.includes("/history")) return answer({},503);
     if(path.includes("/search")) return answer({status:"matched",items:[entry]});
     detailAttempts++;
@@ -61,4 +62,31 @@ it("ignores a delayed reading response after switching accounts", async () => {
   expect(await screen.findByText("还没有阅读记录。")).toBeTruthy();
   await act(async ()=>{resolveOld(answer({items:[entry],next_offset:null}));});
   expect(screen.queryByText(/合成概念 · v1/)).toBeNull();
+});
+
+it("distinguishes same-concept history versions and ignores the prior session response", async () => {
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  const histories = [
+    {id:"new",run_id:null,label:entry.label,knowledge_id:entry.knowledge_id,source_version:"v2",latest_question:"新版未找到依据的问题"},
+    {id:"old",run_id:null,label:entry.label,knowledge_id:entry.knowledge_id,source_version:"v1",latest_question:"旧版定义问题"},
+  ];
+  let resolveOld: (value:Response)=>void=()=>{};
+  const delayed = new Promise<Response>(resolve=>{resolveOld=resolve;});
+  vi.stubGlobal("fetch",vi.fn(async (path:string)=>{
+    if (path.includes("/conversations?")) return answer({items:histories,next_offset:null});
+    if (path.endsWith("/conversations/old")) return delayed;
+    if (path.endsWith("/conversations/new")) return answer({id:"new",run_id:null,body_key:null,
+      entry:{...entry,source:{...entry.source,version:"v2"}},turns:[{id:"miss",question:"新版未找到依据的问题",status:"no_match",answer:null}]});
+    return answer({items:[],next_offset:null});
+  }));
+  render(<View owner="a" />);
+  expect(await screen.findByText(/最近问题 新版未找到依据的问题/)).toBeTruthy();
+  expect(screen.getByText(/来源版本 v1/)).toBeTruthy();
+  expect(screen.getByText(/来源版本 v2/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button",{name:`重开${entry.label}问答 · v1`}));
+  fireEvent.click(screen.getByRole("button",{name:`重开${entry.label}问答 · v2`}));
+  expect(await screen.findByText(/当前概念没有匹配到这个问题/)).toBeTruthy();
+  await act(async ()=>{resolveOld(answer({id:"old",run_id:null,body_key:null,entry,
+    turns:[{id:"late",question:"旧版定义问题",status:"succeeded",answer:"迟到的旧正文"}]}));});
+  expect(screen.queryByText("迟到的旧正文")).toBeNull();
 });

@@ -19,6 +19,7 @@ from .image_routes import cleanup_expired
 from .image_routes import router as image_router
 from .knowledge import router as knowledge_router
 from .knowledge_library import router as knowledge_library_router
+from .knowledge_questions import router as knowledge_questions_router
 from .reports import router as reports_router
 from .research import ExplanationService, recover_orphans
 from .research import router as research_router
@@ -200,6 +201,7 @@ def create_app(
     app.include_router(grounded_followups_router)
     app.include_router(knowledge_router)
     app.include_router(knowledge_library_router)
+    app.include_router(knowledge_questions_router)
     app.include_router(v10_local_router)
     app.include_router(v10_trial_read_router)
     app.include_router(image_router)

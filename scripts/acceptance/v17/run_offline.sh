@@ -28,6 +28,13 @@ cd "$ROOT"
 case "${1:-}" in
   v15|v16) export VISION_V17_LEGACY_FIXTURE=1 ;;
   ""|v21|v23|v24|v25|v26|v27) ;;
+  v28)
+    mkdir "$task/migrations-021"
+    for migration in "$ROOT"/apps/api/migrations/0{0,1}* "$ROOT"/apps/api/migrations/02[01]_*; do
+      ln -s "$migration" "$task/migrations-021/"
+    done
+    export VISION_V17_FIXTURE_MIGRATIONS="$task/migrations-021"
+    ;;
   v22)
     mkdir "$task/migrations-020"
     for migration in "$ROOT"/apps/api/migrations/0{0,1}* "$ROOT"/apps/api/migrations/020_*.sql; do
@@ -51,5 +58,6 @@ case "${1:-}" in
   v25) "$PYTHON" -m pytest apps/api/tests/test_records_v25.py -q --tb=short ;;
   v26) "$PYTHON" -m pytest apps/api/tests/test_records_v26.py -q --tb=short ;;
   v27) "$PYTHON" -m pytest apps/api/tests/test_records_v27.py apps/api/tests/test_v27_local_batch.py apps/api/tests/test_records_v25.py -q --tb=short ;;
+  v28) "$PYTHON" -m pytest apps/api/tests/test_records_v21.py apps/api/tests/test_records_v28.py apps/api/tests/test_records_v27.py apps/api/tests/test_v27_local_batch.py -q --tb=short ;;
   *) "$PYTHON" -m pytest apps/api/tests/test_records_v17.py -q ;;
 esac

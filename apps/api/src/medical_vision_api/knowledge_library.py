@@ -62,6 +62,16 @@ def normalized(value):
     return unicodedata.normalize("NFKC", value).casefold().strip()
 
 
+def current_entries(conn):
+    registered = conn.execute(text("""
+        SELECT DISTINCT ON (knowledge_id) knowledge_id,entry
+        FROM vision_library_versions ORDER BY knowledge_id,registered_at DESC,version DESC
+    """)).all()
+    entries = {item["knowledge_id"]: item for item in packaged_entries()}
+    entries.update(dict(registered))
+    return entries
+
+
 @router.get("/search")
 def search(request: Request, q: str = Query(default="", max_length=100)):
     current(request)
@@ -70,12 +80,7 @@ def search(request: Request, q: str = Query(default="", max_length=100)):
         return {"status": "empty", "items": []}
     try:
         with request.app.state.engine.connect() as conn:
-            registered = conn.execute(text("""
-                SELECT DISTINCT ON (knowledge_id) knowledge_id,entry
-                FROM vision_library_versions ORDER BY knowledge_id,registered_at DESC,version DESC
-            """)).all()
-        entries = {item["knowledge_id"]: item for item in packaged_entries()}
-        entries.update(dict(registered))
+            entries = current_entries(conn)
         matches = []
         for knowledge_id, entry in entries.items():
             term = normalized(f"{entry['label']} {ALIASES.get(knowledge_id, '')}")

@@ -3,6 +3,7 @@ import { Drawer } from "antd";
 import { Alert, Button, Disclosure, StatusTag } from "./ui-contract/components";
 import { useDraftMemory } from "./DraftMemory";
 import { SummaryButton } from "./SummaryButton";
+import { KnowledgeConversation } from "./KnowledgeConversation";
 
 type Entry = {
   reference: string;
@@ -18,6 +19,7 @@ type Entry = {
   url: string;
 };
 type State = {
+  runId: string;
   reference: string;
   scope: string;
   catalogSha: string | null;
@@ -39,6 +41,7 @@ export function KnowledgeDrawer({
   onEvidence,
   onLibrary,
   onIdentityFailure,
+  initialConversationId,
 }: {
   runId: string;
   reference: string | null;
@@ -47,6 +50,7 @@ export function KnowledgeDrawer({
   onEvidence?: (reference: string) => void;
   onLibrary?: (reference: string) => void;
   onIdentityFailure: (reason: "401" | "503") => void;
+  initialConversationId?: string;
 }) {
   const [state, setState] = useState<State | null>(null);
   const [retry, setRetry] = useState(0);
@@ -57,6 +61,7 @@ export function KnowledgeDrawer({
     if (!reference || !active) return;
     const controller = new AbortController();
     setState({
+      runId,
       reference,
       scope,
       catalogSha: catalogSha || null,
@@ -83,6 +88,7 @@ export function KnowledgeDrawer({
         if (!response.ok) {
           const code = data?.detail?.code;
           setState({
+            runId,
             reference,
             scope,
             catalogSha: catalogSha || null,
@@ -95,6 +101,7 @@ export function KnowledgeDrawer({
           });
         } else if (data.reference === reference)
           setState({
+            runId,
             reference,
             scope,
             catalogSha: catalogSha || null,
@@ -103,6 +110,7 @@ export function KnowledgeDrawer({
           });
         else
           setState({
+            runId,
             reference,
             scope,
             catalogSha: catalogSha || null,
@@ -111,6 +119,7 @@ export function KnowledgeDrawer({
       } catch {
         if (!controller.signal.aborted)
           setState({
+            runId,
             reference,
             scope,
             catalogSha: catalogSha || null,
@@ -121,7 +130,7 @@ export function KnowledgeDrawer({
     return () => controller.abort();
   }, [runId, reference, catalogSha, retry, onIdentityFailure, active, scope]);
   const current =
-    state?.reference === reference &&
+    state?.runId === runId && state.reference === reference &&
     state.scope === scope &&
     state.catalogSha === (catalogSha || null) &&
     active
@@ -171,6 +180,14 @@ export function KnowledgeDrawer({
               重试读取
             </Button>
           </>
+        )}
+        {reference && active && (entry?.display_sha256 || initialConversationId) && (
+          <KnowledgeConversation
+            key={JSON.stringify([scope,runId,reference,initialConversationId || entry?.display_sha256])}
+            runId={runId} initialId={initialConversationId} onIdentityFailure={onIdentityFailure}
+            start={entry?.display_sha256 ? {knowledge_id:reference,version:entry.display_sha256,
+              ...(catalogSha ? {catalog_sha: catalogSha} : {})} : undefined}
+          />
         )}
         {entry && (
           <>

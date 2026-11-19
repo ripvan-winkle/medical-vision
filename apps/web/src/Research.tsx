@@ -266,13 +266,14 @@ function RunResultForId({
       location.state?.openReview===true ? "review" : "explanation",
     ),
     [selectedEvidence, setSelectedEvidence] = useState<string | null>(() =>
-      libraryReturn?.reference && !libraryReturn.entry && canonicalLabels[libraryReturn.reference] ? libraryReturn.reference : null,
+      libraryReturn?.reference && !libraryReturn.entry && !libraryReturn.conversationId && canonicalLabels[libraryReturn.reference] ? libraryReturn.reference : null,
     ),
     [originalOpen, setOriginalOpen] = useState(false),
     [sampleComparison, setSampleComparison] = useState<string | null>(null),
     [questionTarget, setQuestionTarget] = useState<string | null>(null),
     [overviewQuestion, setOverviewQuestion] = useState<OverviewQuestion | null>(null),
-    [selectedKnowledge, setSelectedKnowledge] = useState<string | null>(null),
+    [selectedKnowledge, setSelectedKnowledge] = useState<string | null>(() =>
+      libraryReturn?.conversationId && libraryReturn.reference && canonicalLabels[libraryReturn.reference] ? libraryReturn.reference : null),
     [selectedKnowledgeCatalog, setSelectedKnowledgeCatalog] = useState<
       string | null
     >(null),
@@ -493,7 +494,7 @@ function RunResultForId({
           <Alert type="info" showIcon title="本次展示 v0.18 已核对的 CV 快照。真实问答请求另行记录。" />
         )}
         {libraryReturn?.entry && run && reviewOriginals && (
-          <LibraryTransfer key={`${memory?.epoch}:${run.id}:${libraryReturn.entry.version}`}
+          <LibraryTransfer key={`${memory?.epoch}:${run.id}:${libraryReturn.entry.version}:${libraryReturn.answerTurnId ?? "article"}`}
             target={libraryReturn} onIdentityFailure={onIdentityFailure} onEvidence={setSelectedEvidence} />
         )}
         {error && <Alert type="error" showIcon title={error} />}
@@ -986,6 +987,7 @@ function RunResultForId({
             <KnowledgeDrawer
               runId={run.id}
               reference={selectedKnowledge}
+              initialConversationId={selectedKnowledge === libraryReturn?.reference ? libraryReturn?.conversationId : undefined}
               catalogSha={selectedKnowledgeCatalog}
               onLibrary={memory?.active ? reference => {
                 if (!memory.owner) return;
@@ -1086,15 +1088,18 @@ function LibraryTransfer({target,onIdentityFailure,onEvidence}: {
     return () => controller.abort();
   }, [target.runId,onIdentityFailure,reload]);
   const entry = target.entry!;
-  return <SurfaceCard title="待加入研究摘要的知识">
+  return <SurfaceCard title={target.answerTurnId ? "待加入研究摘要的知识回答" : "待加入研究摘要的知识"}>
     <p>{entry.label} · {entry.source.version}</p>
-    <p>目标为本次运行，条目以所选知识版本和机器原稿身份保存。</p>
+    <p>{target.answerTurnId ? "目标为本次运行。请确认后将回答和原知识引用加入当前草稿。" : "目标为本次运行，条目以所选知识版本和机器原稿身份保存。"}</p>
     {target.reference && canonicalLabels[target.reference] && (
       <Button onClick={()=>onEvidence(target.reference!)}>查看原证据 {target.reference}</Button>
     )}
     {body === undefined && <p role="status">正在核对目标正文…</p>}
     {body === null && <Button onClick={() => {setBody(undefined);setReload(n=>n+1);}}>重试核对目标正文</Button>}
-    {body && <SummaryButton runId={target.runId} base="machine" bodyKey={body} kind="knowledge"
-      reference={entry.knowledge_id} displaySha={entry.version} knowledgeMode="library" onIdentityFailure={onIdentityFailure} />}
+    {body && (target.answerTurnId
+      ? <SummaryButton runId={target.runId} base="machine" bodyKey={body} kind="knowledge_answer" turnId={target.answerTurnId}
+        knowledgeOrigin="library" onIdentityFailure={onIdentityFailure} />
+      : <SummaryButton runId={target.runId} base="machine" bodyKey={body} kind="knowledge"
+        reference={entry.knowledge_id} displaySha={entry.version} knowledgeMode="library" onIdentityFailure={onIdentityFailure} />)}
   </SurfaceCard>;
 }
