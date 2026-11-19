@@ -514,12 +514,31 @@ function ConfirmForId({
   const [details, setDetails] = useState<Details | null>(null),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
+    [discarding, setDiscarding] = useState(false),
     [accepted, setAccepted] = useState(false),
     [previewReady, setPreviewReady] = useState(false);
   const life = useRef<AbortController | null>(null);
   const submitting = useRef(false);
   const nav = useNavigate();
-  const chooseAnotherImage = () => nav("/");
+  async function discard() {
+    const signal = life.current?.signal;
+    if (!signal || signal.aborted || submitting.current) return false;
+    submitting.current = true;
+    setDiscarding(true);
+    setError("");
+    try {
+      await request(`/api/image-inputs/${id}`, { method: "DELETE", signal });
+      return !signal.aborted;
+    } catch (e) {
+      if (signal.aborted) return false;
+      if (e instanceof Error && ["404", "409"].includes(e.message)) return true;
+      failure(e, onIdentityFailure, () => setError("无法释放暂存图片，请重试更换图片。"));
+      return false;
+    } finally {
+      submitting.current = false;
+      if (!signal.aborted) setDiscarding(false);
+    }
+  }
   useEffect(() => {
     const c = new AbortController();
     life.current = c;
@@ -573,7 +592,7 @@ function ConfirmForId({
     <PageFrame kind="workspace">
       <PageHeader
         title="确认研究影像"
-        leading={<BackIconButton to="/" label="重新选择" disabled={busy} />}
+        leading={<BackIconButton to="/" label="重新选择" disabled={busy || discarding} beforeNavigate={discard} />}
       />
       {details ? (
         <div className="confirm-layout">
@@ -617,13 +636,13 @@ function ConfirmForId({
                       : "配置信息不足，无法确认计划版本。"}
                 </span>
               </div>
-              <div>图片保存在本机，不会发送给解释服务。外部解释请求须经单独授权。</div>
+              <div>请仅使用获准在本机研究的影像。应用解码后移除原文件元数据，另存 PNG，并在本机进行图像分析。</div>
               <Disclosure label="查看数据去向">
                 <p>
                   选择图片只在本机暂存。点击“开始分析”将创建本人记录并启动研究运行。
                 </p>
                 <p>
-                  后续解释请求的结构化证据字段为
+                  默认使用本机规则解释。若有单独授权，外部解释请求的结构化证据字段为
                   reference、label、score，并附固定系统提示；不发送影像像素或记录编号。外发须另行授权。
                 </p>
                 <p>
@@ -649,10 +668,11 @@ function ConfirmForId({
                 我确认这是用于研究的正位胸片
               </Checkbox>
               <div className="confirm-actions">
-                <Button type="primary" htmlType="submit" loading={busy} disabled={!accepted || !previewReady || busy}>
+                <Button type="primary" htmlType="submit" loading={busy} disabled={!accepted || !previewReady || busy || discarding}>
                   {busy ? "正在启动…" : "开始分析"}
                 </Button>
-                <Button htmlType="button" disabled={busy} onClick={chooseAnotherImage}>更换图片</Button>
+                <Button htmlType="button" disabled={busy || discarding} loading={discarding}
+                  onClick={async () => { if (await discard()) nav("/"); }}>更换图片</Button>
               </div>
             </form>
           </SurfaceCard>

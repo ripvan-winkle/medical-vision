@@ -1,4 +1,4 @@
-"""Ordinary local assembly: approved sample CV and deterministic explanations."""
+"""Ordinary local assembly for confirmed uploads and approved samples."""
 
 import os
 
@@ -20,15 +20,17 @@ def create_ordinary_app():
     ):
         raise ValueError("Ordinary mode rejects acceptance and test configuration")
     approved = {pair[1] for pair in REGISTERED_SAMPLE_HASHES.values()}
+    allow_local_uploads = os.environ.get("VISION_LOCAL_HTTP") == "1"
     original = research.run_cv
 
     def approved_cv(row):
-        if (
-            row.get("source_kind") != "sample"
-            or row.get("input_sha256") not in approved
-        ):
-            raise CVUnavailable("not_authorized_sample")
-        return original(row)
+        # execute_run only supplies an owner's confirmed input. The worker
+        # verifies the server-side saved image and model digests for either path.
+        source = row.get("source_kind")
+        if (source == "sample" and row.get("input_sha256") in approved
+                or source == "upload" and allow_local_uploads):
+            return original(row)
+        raise CVUnavailable("input_not_approved")
 
     research.run_cv = approved_cv
     return create_app()

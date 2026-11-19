@@ -451,9 +451,9 @@ function RunResultForId({
     if (trigger) requestAnimationFrame(() => trigger.focus());
   }
   const displayProgress =
-    showProgress &&
-    (import.meta.env.DEV ||
-      (run?.status !== "failed" && run?.status !== "interrupted"));
+    showProgress && run?.status !== "failed" && run?.status !== "interrupted";
+  const activeRun = run?.status === "queued" || run?.status === "running";
+  const partialEvidence = Boolean(activeRun && run?.evidence);
   function locateExplanation(reference: string) {
     if (
       !explanation?.some(
@@ -578,7 +578,7 @@ function RunResultForId({
                 className="research-five"
                 aria-label={displayProgress ? "本次新分析" : "固定五项证据"}
               >
-                {displayProgress ? (
+                {displayProgress && (
                   <>
                     <div className="progress-heading">
                       <h2>本次新分析</h2>
@@ -622,9 +622,15 @@ function RunResultForId({
                       </Button>
                     )}
                   </>
-                ) : (
+                )}
+                {(!displayProgress || partialEvidence) && (
                   <>
                     <h2>固定五项结果</h2>
+                    {partialEvidence && (
+                      <p role="status">{explanation
+                        ? "五项结果和解释已可查看，工程核对仍在进行。"
+                        : "五项证据已可查看，逐项解释尚未完成。"}</p>
+                    )}
                     <p>分数默认保留四位。同一模型的同一标签，分数越高表示模型响应越强。</p>
                     <Disclosure label="如何读分数"><ScoreExplanation /></Disclosure>
                     {learning && <p><strong>本例学习问题</strong> {learning.question}</p>}
@@ -732,13 +738,16 @@ function RunResultForId({
                     )}
                     {(run.status === "failed" ||
                       run.status === "interrupted") && (
-                      <Button
-                        onClick={() => void retry()}
-                        disabled={busy}
-                        loading={busy}
-                      >
-                        重试未完成阶段
-                      </Button>
+                        <div className="evidence-actions">
+                          <Button
+                            onClick={() => void retry()}
+                            disabled={busy}
+                            loading={busy}
+                          >
+                            重试未完成阶段
+                          </Button>
+                          <RouteButton to="/">返回工作台换图</RouteButton>
+                        </div>
                     )}
                   </>
                 )}

@@ -67,6 +67,25 @@ it.each([true, false])("reveals a newly started result manually when DEV is %s",
   else expect(screen.queryByRole("button", { name: "查看分析结果" })).toBeNull();
   expect(await screen.findByText("固定五项结果", {}, { timeout: 4000 })).toBeTruthy();
 });
+it("opens any of the five evidence items during a new run's explanation stage", async () => {
+  vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(Response.json({
+    id: "r", record_id: "a", status: "running",
+    stages: [{ name: "explanation", status: "running", error_code: null, result: null }],
+    evidence: { is_synthetic: false, model_version: "local", preprocessing_version: "v1",
+      items: ["肺不张", "心影增大", "积液", "气胸", "肿块"].map((label, index) =>
+        ({ label, reference: `E${index + 1}`, score: index / 10 })) },
+  }))));
+  render(<MemoryRouter initialEntries={[{ pathname: "/runs/r", state: { showProgress: true } }]}>
+    <Routes><Route path="/runs/:id" element={<RunResult onIdentityFailure={() => {}} />} /></Routes>
+  </MemoryRouter>);
+  expect(await screen.findByText("五项证据已可查看，逐项解释尚未完成。")).toBeTruthy();
+  expect(screen.getByText("逐项解释 · 处理中")).toBeTruthy();
+  const last = screen.getByLabelText("肿块的证据 E5");
+  expect(within(last).getByText("0.4000")).toBeTruthy();
+  fireEvent.click(within(last).getByRole("button", { name: "查看依据" }));
+  expect(await screen.findByText("证据项：E5")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "查看分析结果" })).toBeNull();
+});
 it("shows fixed evidence including missing values and warns about synthetic output", async () => {
   const evidence = {
     is_synthetic: true,

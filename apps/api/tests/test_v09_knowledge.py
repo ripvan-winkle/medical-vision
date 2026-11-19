@@ -94,7 +94,8 @@ def test_knowledge_checks_auth_and_run_ownership_before_loading(monkeypatch):
         )
 
 
-def test_ordinary_mode_allows_only_approved_sample(monkeypatch):
+@pytest.mark.parametrize("local", ["0", "1"])
+def test_ordinary_mode_preserves_sample_approval_and_limits_upload_to_local(monkeypatch, local):
     calls = []
     monkeypatch.setattr(
         ordinary.research, "run_cv", lambda row: calls.append(row) or {"test": True}
@@ -107,18 +108,21 @@ def test_ordinary_mode_allows_only_approved_sample(monkeypatch):
         "VISION_REVIEW_REAL",
     ):
         monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("VISION_LOCAL_HTTP", local)
     ordinary.create_ordinary_app()
     allowed = next(iter(REGISTERED_SAMPLE_HASHES.values()))[1]
     assert ordinary.research.run_cv(
         {"source_kind": "sample", "input_sha256": allowed}
     ) == {"test": True}
-    for row in (
-        {"source_kind": "upload", "input_sha256": allowed},
-        {"source_kind": "sample", "input_sha256": "0" * 64},
-    ):
+    upload = {"source_kind": "upload", "input_sha256": "0" * 64}
+    if local == "1":
+        assert ordinary.research.run_cv(upload) == {"test": True}
+    else:
         with pytest.raises(CVUnavailable):
-            ordinary.research.run_cv(row)
-    assert len(calls) == 1
+            ordinary.research.run_cv(upload)
+    with pytest.raises(CVUnavailable):
+        ordinary.research.run_cv({"source_kind": "sample", "input_sha256": "0" * 64})
+    assert len(calls) == (2 if local == "1" else 1)
 
 
 @pytest.mark.parametrize(

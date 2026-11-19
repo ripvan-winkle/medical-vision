@@ -107,7 +107,7 @@ def private_file(key: str) -> Path:
     return image_root() / (key + ".png")
 
 
-def cleanup_expired(engine) -> int:
+def cleanup_expired(engine, *, input_id: uuid.UUID | None = None) -> int:
     root = image_root()
     removed = 0
     with engine.begin() as conn:
@@ -115,11 +115,15 @@ def cleanup_expired(engine) -> int:
             text("SELECT to_regclass('public.vision_image_inputs')")
         ).scalar_one():
             return 0
+        selected = "AND i.id=:id" if input_id is not None else ""
         rows = (
             conn.execute(
-                text(
-                    "SELECT i.id,i.storage_key FROM vision_image_inputs i WHERE i.expires_at<=now() AND NOT EXISTS (SELECT 1 FROM vision_image_records r WHERE r.input_id=i.id) FOR UPDATE SKIP LOCKED"
-                )
+                text(f"""SELECT i.id,i.storage_key FROM vision_image_inputs i
+                    WHERE i.expires_at<=now() {selected}
+                      AND NOT EXISTS (SELECT 1 FROM vision_image_records r WHERE r.input_id=i.id)
+                    FOR UPDATE SKIP LOCKED
+                """),
+                {"id": input_id} if input_id is not None else {},
             )
             .mappings()
             .all()
@@ -414,6 +418,35 @@ def input_image(input_id: uuid.UUID, request: Request) -> FileResponse:
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+
+@router.delete("/image-inputs/{input_id}")
+def discard_input(input_id: uuid.UUID, request: Request) -> dict:
+    require_origin(request)
+    user = current(request)
+    engine = request.app.state.engine
+    try:
+        with engine.begin() as conn:
+            owned = conn.execute(text("""
+                SELECT id FROM vision_image_inputs WHERE id=:id AND owner_id=:owner FOR UPDATE
+            """), {"id": input_id, "owner": user["id"]}).scalar_one_or_none()
+            if owned is None:
+                raise HTTPException(404, "输入不存在")
+            if conn.execute(text("""
+                SELECT EXISTS(SELECT 1 FROM vision_image_records WHERE input_id=:id)
+            """), {"id": input_id}).scalar_one():
+                raise HTTPException(409, "影像记录已创建")
+            conn.execute(text("""
+                UPDATE vision_image_inputs SET expires_at=LEAST(expires_at,now()) WHERE id=:id
+            """), {"id": input_id})
+    except SQLAlchemyError as exc:
+        raise HTTPException(503, "暂存图片处理失败") from exc
+    try:
+        cleanup_expired(engine, input_id=input_id)
+    except (SQLAlchemyError, HTTPException):
+        # The expired source is inaccessible and can be reclaimed later.
+        pass
+    return {"status": "discarded"}
 
 
 @router.post("/image-inputs/{input_id}/confirm")

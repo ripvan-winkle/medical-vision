@@ -3,9 +3,9 @@ import { useNavigate } from "react-router";
 import { useDraftMemory } from "./DraftMemory";
 import { Button } from "./ui-contract/components";
 
-type Props = { to: string; label?: string; disabled?: boolean; state?: object };
+type Props = { to: string; label?: string; disabled?: boolean; state?: object; beforeNavigate?: () => Promise<boolean> };
 
-export function BackIconButton({ to, label = "返回", disabled, state }: Props) {
+export function BackIconButton({ to, label = "返回", disabled, state, beforeNavigate }: Props) {
   const navigate = useNavigate();
   const memory = useDraftMemory();
   return (
@@ -15,8 +15,10 @@ export function BackIconButton({ to, label = "返回", disabled, state }: Props)
       aria-label={label}
       icon={<ArrowLeft size={18} />}
       disabled={disabled}
-      onClick={() => {
-        if (!memory?.guardNavigation({ to, options: { state } })) navigate(to, { state });
+      onClick={async () => {
+        if (memory?.guardNavigation({ to, options: { state } })) return;
+        if (beforeNavigate && !(await beforeNavigate())) return;
+        navigate(to, { state });
       }}
     />
   );
