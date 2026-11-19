@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Route, Routes } from "react-router";
+import { Navigate, Route, Routes, useLocation, useMatch } from "react-router";
 import { request, type User } from "./identity";
 import { Login, Setup, Shell } from "./pages";
 import { Alert, Button, UIProvider } from "./ui-contract/components";
@@ -19,15 +19,20 @@ export function App({ historyBlocking = false }: { historyBlocking?: boolean }) 
 
 function SessionGate() {
   const { suspend, authorize, clear } = useDraftMemory()!;
+  const location = useLocation();
+  const atHome = location.pathname === "/" && !location.search && !location.hash && location.state == null;
+  const loginRoute = useMatch("/login");
   const [user, setUser] = useState<User | null>(null);
   const [status, setStatus] = useState<"checking" | "ready" | "unavailable">(
     "checking",
   );
   const [masked, setMasked] = useState(false);
+  const [newAccountHome, setNewAccountHome] = useState(false);
   const generation = useRef(0);
   const controller = useRef<AbortController | null>(null);
   const confirmed = useRef(false);
   const currentUser = useRef<User | null>(null);
+  const lastVerifiedOwner = useRef<string | null>(null);
   const hardPending = useRef(false);
   const revalidate = useCallback(
     async (mode: "hard" | "background" = "hard") => {
@@ -59,6 +64,9 @@ function SessionGate() {
           Date.parse(result.expires_at) <= Date.now()
         )
           throw new Error("401");
+        if (lastVerifiedOwner.current && lastVerifiedOwner.current !== result.id)
+          setNewAccountHome(true);
+        lastVerifiedOwner.current = result.id;
         currentUser.current = result;
         authorize(result.id);
         confirmed.current = true;
@@ -95,7 +103,11 @@ function SessionGate() {
   );
   const changed = useCallback(
     (value?: User | null) => {
-      if (value === null) clear();
+      if (value === null) {
+        clear();
+        lastVerifiedOwner.current = null;
+        setNewAccountHome(false);
+      }
       try {
         localStorage.setItem(
           "vision-session-invalidated",
@@ -140,6 +152,9 @@ function SessionGate() {
     );
     return () => window.clearTimeout(timer);
   }, [user, revalidate]);
+  useEffect(() => {
+    if (atHome) setNewAccountHome(false);
+  }, [atHome, newAccountHome]);
   if (status === "checking")
     return <main className="loading">正在验证会话…</main>;
   if (status === "unavailable")
@@ -153,6 +168,8 @@ function SessionGate() {
         />
       </main>
     );
+  if (user && (loginRoute || (newAccountHome && !atHome)))
+    return <Navigate to="/" replace />;
   return (
     <>
       {masked && (
@@ -181,7 +198,7 @@ function SessionGate() {
                   onIdentityFailure={identityFailed}
                 />
               ) : (
-                <Login onLogin={changed} />
+                <Login onLogin={changed} resumingSession={lastVerifiedOwner.current !== null} />
               )
             }
           />

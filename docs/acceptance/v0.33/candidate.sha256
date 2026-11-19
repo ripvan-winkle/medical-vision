@@ -1,0 +1,7 @@
+debfce553b16db66ba2c9138b88a04fecfd97da1a44f74bd30e12d467f712d27  apps/web/src/App.tsx
+e41cdeb09921474d429681c98dd19a4c095f0dfecfd0c934f1790f74a3568669  apps/web/src/App.test.tsx
+e2ca4af664e9eb79c808884b7cafe5b9c61bc904fae995cdb71e8ecd559e9186  apps/web/src/pages.tsx
+38e40ae80fb2e68ee0b67e964bdebecce778ca86a327342d2da9d4a7ea6fd8d4  apps/web/src/Report.tsx
+9b4ee151bac02d4d9cafdb0a74c5623f8ba7e480c761c7d4d73adee8a9d3e04b  apps/web/src/report/print.css
+46d7ca9b85fc91b45794f1ea94aa85abb727725b6e82b7bc6bc0cddae33f34c0  docs/acceptance/v0.33/DEV-REPORT.md
+b3f1de5bfae2d3404f0d530bfadd1a95e1ce93f5621a614eb4d6c228e3ce990c  docs/acceptance/v0.33/DEV-COVERAGE.md

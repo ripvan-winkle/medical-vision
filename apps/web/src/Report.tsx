@@ -104,6 +104,7 @@ function ReportView({
   const [attempts, setAttempts] = useState<Attempt[] | null>(null);
   const [attemptScope, setAttemptScope] = useState("");
   const [selected, setSelected] = useState("");
+  const [attemptPickerOpen, setAttemptPickerOpen] = useState(false);
   const [report, setReport] = useState<{
     owner: string;
     data: ReportSnapshot;
@@ -258,6 +259,7 @@ function ReportView({
       return;
     const n = ++generation.current;
     inFlight.current = n;
+    setAttemptPickerOpen(false);
     setBusy(true);
     setMessage("");
     try {
@@ -394,7 +396,10 @@ function ReportView({
 
   const footer = visible && !blocked && (
     <div className="report-output-actions">
-      <Button disabled={busy} aria-pressed={paperPreview} onClick={() => setPaperPreview(value => !value)}>
+      <Button disabled={busy} aria-pressed={paperPreview} onClick={() => {
+        setAttemptPickerOpen(false);
+        setPaperPreview(value => !value);
+      }}>
         {paperPreview ? "返回栏目设置" : "查看纸张预览"}
       </Button>
       <Button
@@ -480,10 +485,16 @@ function ReportView({
                     <Select
                       id="report-attempt"
                       className="report-attempt-select"
+                      classNames={{ popup: { root: "report-attempt-popup" } }}
                       aria-label="检查尝试"
                       placeholder="请选择检查尝试"
                       value={selected || undefined}
-                      onChange={setSelected}
+                      open={attemptPickerOpen && !paperPreview && !busy}
+                      onOpenChange={setAttemptPickerOpen}
+                      onChange={value => {
+                        setSelected(value);
+                        setAttemptPickerOpen(false);
+                      }}
                       disabled={busy}
                       virtual={false}
                       options={scopedAttempts.map((attempt) => ({

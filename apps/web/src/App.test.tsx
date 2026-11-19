@@ -7,7 +7,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
 import { App } from "./App";
 
 beforeEach(() => {
@@ -29,6 +29,69 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+});
+it("resumes the exact protected route and router state after the original account signs back in", async () => {
+  const original = { id: "owner", username: "reviewer", role: "user", expires_at: "2099-01-01T00:00:00Z" };
+  let identity: "valid" | "expired" | "unavailable" = "valid";
+  const fetchMock = vi.fn(async (path: string) => {
+    if (path === "/api/auth/me") {
+      if (identity === "expired") return new Response("{}", { status: 401 });
+      if (identity === "unavailable") return new Response("{}", { status: 503 });
+      return Response.json(original);
+    }
+    if (path === "/api/auth/login") {
+      identity = "unavailable";
+      return Response.json(original);
+    }
+    if (path === "/api/research-runs/run-a") return Response.json({
+      id: "run-a", record_id: "record-a", run_number: 2, status: "succeeded", evidence: null, stages: [],
+    });
+    return new Response("{}", { status: 404 });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  const entry = {
+    pathname: "/runs/run-a", search: "?records=q%3Dexample", hash: "#result",
+    state: { openReview: true, marker: "original-history-entry" },
+  };
+  function LocationProbe() {
+    const location = useLocation();
+    return <output data-testid="entry">{location.pathname + location.search + location.hash} {location.state?.marker}</output>;
+  }
+  render(<MemoryRouter initialEntries={[entry]}><LocationProbe /><App /></MemoryRouter>);
+  await screen.findByRole("heading", { name: "研究运行结果 · 第 2 次" });
+  identity = "expired";
+  fireEvent.focus(window);
+  await screen.findByText("会话已失效。使用原账号重新登录可回到原页面。");
+  fireEvent.change(screen.getByLabelText("用户名"), { target: { value: "reviewer" } });
+  fireEvent.change(screen.getByLabelText("密码"), { target: { value: "test-password" } });
+  fireEvent.click(screen.getByRole("button", { name: "进入影像工作台" }));
+  await screen.findByText("身份服务暂不可用。");
+  expect(screen.queryByRole("heading", { name: "研究运行结果 · 第 2 次" })).toBeNull();
+  identity = "valid";
+  fireEvent.click(screen.getByRole("button", { name: /重\s*试/ }));
+  expect(await screen.findByRole("heading", { name: "研究运行结果 · 第 2 次" })).toBeTruthy();
+  expect(screen.getByTestId("entry").textContent).toBe("/runs/run-a?records=q%3Dexample#result original-history-entry");
+  expect(fetchMock.mock.calls.filter(([path]) => path === "/api/auth/login")).toHaveLength(1);
+});
+
+it("opens the workbench after ordinary login from the login route", async () => {
+  const user = { id: "owner", username: "reviewer", role: "user", expires_at: "2099-01-01T00:00:00Z" };
+  let signedIn = false;
+  vi.stubGlobal("fetch", vi.fn(async (path: string) => {
+    if (path === "/api/auth/login") {
+      signedIn = true;
+      return Response.json(user);
+    }
+    if (path === "/api/auth/me") return signedIn ? Response.json(user) : new Response("{}", { status: 401 });
+    if (path === "/api/samples") return Response.json([]);
+    return new Response("{}", { status: 404 });
+  }));
+  render(<MemoryRouter initialEntries={["/login"]}><App /></MemoryRouter>);
+  await screen.findByText("登录系统");
+  fireEvent.change(screen.getByLabelText("用户名"), { target: { value: "reviewer" } });
+  fireEvent.change(screen.getByLabelText("密码"), { target: { value: "test-password" } });
+  fireEvent.click(screen.getByRole("button", { name: "进入影像工作台" }));
+  expect(await screen.findByRole("heading", { name: "影像工作台" })).toBeTruthy();
 });
 it("hides old identity on focus and recovers to login after revocation", async () => {
   let calls = 0;
@@ -533,7 +596,7 @@ it("clears management state when background revalidation changes identity", asyn
   );
   expect(await screen.findByText("private-row")).toBeTruthy();
   fireEvent.focus(window);
-  expect(await screen.findByText("无权访问")).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "影像工作台" })).toBeTruthy();
   expect(screen.queryByText("private-row")).toBeNull();
 });
 it("background 503 removes protected data and stays unavailable", async () => {

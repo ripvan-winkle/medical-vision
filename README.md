@@ -82,7 +82,11 @@ cd apps/web
 npm ci
 ```
 
-全新机器需要另备专用数据库、受邀账号、获准样例清单和本地 CV 权重。普通应用可运行获准的内置样例和已确认的本机研究 PNG／JPEG。知识解释和追问默认在本机执行。[普通应用环境说明](docs/acceptance/v0.9/LOCAL-ACCEPTANCE.md) · [本人上传与报告步骤](docs/acceptance/v0.26/LEAD-REPORT.md#本机复现) · [知识追问及历史验收步骤](docs/acceptance/v0.28/LEAD-REPORT.md#本机验收步骤) · [句级核对与个人版本](docs/acceptance/v0.29/LEAD-REPORT.md#本机验收步骤) · [记录搜索与最近正式版](docs/acceptance/v0.30/LEAD-REPORT.md#本机验收步骤)
+全新机器需要另备专用数据库、受邀账号、获准样例清单和本地 CV 权重。普通应用可运行获准的内置样例和已确认的本机研究 PNG／JPEG。知识解释和追问默认在本机执行。
+
+- [v0.33 从样例选择到固定报告及导出](docs/acceptance/v0.33/USER-REVIEW.md)
+- [模型来源、评价和指南返回](docs/acceptance/v0.32/LEAD-REPORT.md#本机验收)
+- [本人上传与报告步骤](docs/acceptance/v0.26/LEAD-REPORT.md#本机复现) · [知识追问及历史](docs/acceptance/v0.28/LEAD-REPORT.md#本机验收步骤) · [句级核对与个人版本](docs/acceptance/v0.29/LEAD-REPORT.md#本机验收步骤) · [记录搜索与最近正式版](docs/acceptance/v0.30/LEAD-REPORT.md#本机验收步骤) · [普通应用环境说明](docs/acceptance/v0.9/LOCAL-ACCEPTANCE.md)
 
 原 v0.8.1 数据库保存在 15490。默认入口使用 15643 的样例库，保留已有的样例 Run，并提供知识库和历史草稿会话。若要升级原库，先停写、备份并在隔离副本验证。[迁移和回退边界](docs/acceptance/v0.21/LEAD-REPORT.md)
 

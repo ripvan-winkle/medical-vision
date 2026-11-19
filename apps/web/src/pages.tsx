@@ -52,12 +52,14 @@ type ListedUser = {
   active: boolean;
   state?: "active" | "pending" | "disabled";
 };
-export function Login({ onLogin }: { onLogin: (u: User) => void }) {
+export function Login({ onLogin, resumingSession }: {
+  onLogin: (u: User) => void;
+  resumingSession?: boolean;
+}) {
   const [name, setName] = useState(""),
     [password, setPassword] = useState(""),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
-  const nav = useNavigate();
   const submitting = useRef(false);
   const loginEdited = useRef(false);
   useEffect(() => {
@@ -112,7 +114,6 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
       });
       setPassword("");
       onLogin(u);
-      nav("/");
     } catch (e) {
       setError(
         e instanceof Error && e.message === "503"
@@ -160,7 +161,9 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
           onKeyDownCapture={onLoginKeyDown}
         >
           <h2>登录系统</h2>
-          <p>使用本项目受邀账号，开始影像复核。</p>
+          <p>{resumingSession
+            ? "会话已失效。使用原账号重新登录可回到原页面。"
+            : "使用本项目受邀账号，开始影像复核。"}</p>
           <div className="vision-login-fields">
             <div className="vision-login-field">
               <label htmlFor="vision-login-username">用户名</label>
