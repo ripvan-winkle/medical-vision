@@ -91,6 +91,7 @@ it("starts the confirmed record directly and can recover a lost start response",
       </Routes>
     </MemoryRouter>,
   );
+  expect(screen.getByRole("heading", { name: "确认研究影像" })).toBeTruthy();
   fireEvent.load(await screen.findByAltText("已选择的影像预览"));
   fireEvent.click(screen.getByRole("checkbox"));
   const start = screen.getByRole("button", { name: "开始分析" });

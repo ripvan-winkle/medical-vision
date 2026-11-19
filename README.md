@@ -2,7 +2,7 @@
 
 面向医学学习与非临床研究的单张胸部 X 光研究工作台。支持影像确认、五项 Evidence、知识解释、追问与摘要、人工复核、版本历史及固定报告。仅用于研究与学习。
 
-[需求 PRD](docs/PRD.md) · [研究样例 1 点击手册](docs/acceptance/v0.9-v0.17/SAMPLE-WALKTHROUGH.md) · [整体验收](docs/acceptance/v0.9-v0.17/USER-REVIEW.md) · [81 张原型](docs/acceptance/v0.9-v0.17/PROTOTYPE-MATRIX.md)
+[需求 PRD](docs/PRD.md) · [v0.24 本机验收](docs/acceptance/v0.24/USER-REVIEW.md) · [研究样例 1 点击手册](docs/acceptance/v0.9-v0.17/SAMPLE-WALKTHROUGH.md) · [整体验收](docs/acceptance/v0.9-v0.17/USER-REVIEW.md) · [81 张原型](docs/acceptance/v0.9-v0.17/PROTOTYPE-MATRIX.md)
 
 `dev` 与 `origin/dev` 用于日常开发和本地验收。`main` 与 `origin/main` 用于生产发布。验收通过的开发变更归档到 `dev`，快进推送到 `origin/dev`。生产合并和上线按单独授权执行。
 

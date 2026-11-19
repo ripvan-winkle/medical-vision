@@ -862,10 +862,14 @@ it("constrains report and history content while retaining full selected time and
   expect(screen.getByRole("link", { name: "返回历史版本" })).toBeTruthy();
 });
 
-it("prints only the open snapshot after a read-only authorization check, even when another attempt is selected", async () => {
-  const printer = vi.spyOn(window, "print").mockImplementation(() => {});
+it("keeps the open snapshot and its selection after the print callback returns without saving", async () => {
+  const printer = vi.spyOn(window, "print").mockImplementation(() => {
+    window.dispatchEvent(new Event("beforeprint"));
+    window.dispatchEvent(new Event("afterprint"));
+  });
   const mock = vi.fn((path: string, options?: RequestInit) => {
     if (path === "/api/auth/me") return ok(user("owner-a"));
+    if (path.endsWith("/revisions/revision-1")) return ok(history());
     if (path.endsWith("/report/attempts")) return ok(attempts);
     if (path.endsWith("/check-1-2/snapshot")) return ok(fixture());
     if (path.endsWith("/check-1-2/access"))
@@ -880,9 +884,13 @@ it("prints only the open snapshot after a read-only authorization check, even wh
     </MemoryRouter>,
   );
   const select = await screen.findByLabelText("检查尝试");
+  const dialog = within(screen.getByRole("dialog", { name: "报告预览" }));
   fireEvent.change(select, { target: { value: "check-1-2" } });
   fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
-  await screen.findByText(/状态：已完成/);
+  await dialog.findByText(/状态：已完成/);
+  const note = dialog.getByRole<HTMLInputElement>("checkbox", { name: "总体备注" });
+  fireEvent.click(note);
+  expect(note.checked).toBe(false);
   fireEvent.change(select, { target: { value: "check-1-1" } });
   fireEvent.click(screen.getByRole("button", { name: "打印 / 另存 PDF" }));
   await waitFor(() => expect(printer).toHaveBeenCalledTimes(1));
@@ -892,13 +900,16 @@ it("prints only the open snapshot after a read-only authorization check, even wh
   expect(
     mock.mock.calls.filter(([path]) => path.endsWith("/snapshot")),
   ).toHaveLength(1);
-  expect(screen.getByText(/状态：已完成/)).toBeTruthy();
+  expect(dialog.getByText(/状态：已完成/)).toBeTruthy();
+  expect(note.checked).toBe(false);
   expect(screen.queryByText(/已保存.*PDF/)).toBeNull();
   expect(
     mock.mock.calls.every(
       ([, options]) => !options?.method || options.method === "GET",
     ),
   ).toBe(true);
+  fireEvent.click(screen.getByRole("link", { name: "返回历史版本" }));
+  expect(await screen.findByRole("heading", { name: "历史版本 · 人工 v1" })).toBeTruthy();
 });
 
 it("does not print if report access is revoked and clears the preview", async () => {

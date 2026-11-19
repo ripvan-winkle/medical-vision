@@ -572,7 +572,7 @@ function ConfirmForId({
   return (
     <PageFrame kind="workspace">
       <PageHeader
-        title="确认研究影响"
+        title="确认研究影像"
         leading={<BackIconButton to="/" label="重新选择" disabled={busy} />}
       />
       {details ? (

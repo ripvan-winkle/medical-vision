@@ -145,20 +145,21 @@ def test_two_groups_report_evidence_and_cross_run_boundaries(fixture):
                  "items":{f"E{i}":{"text":None,"opinion":"未复核","reason":""} for i in range(1,6)},
                  "note":f"独立草稿 {run}","summary":[]}
         response=a.put(route+"/draft",json=payload,headers={"Idempotency-Key":str(uuid.uuid4())})
-        assert response.status_code==200,response.text
         snapshots[run]=a.get(route+"/draft").json()
-    assert snapshots[first]["draft"]["content"]!=snapshots[second]["draft"]["content"]
-    first_draft=snapshots[first]["draft"]
-    assert a.post(f"{RUNS}/{first}/draft/discard",json={
-        "base": first_draft["base_token"],"base_revision_id":first_draft["base_revision_id"],
-        "expected_revision":first_draft["revision"],
-    }).status_code==200
-    assert a.get(f"{RUNS}/{second}/draft").json()==snapshots[second]
+        if run == first:
+            assert base["is_current_run"] is False
+            assert response.status_code == 409 and response.json()["outcome"] == "conflict"
+            assert snapshots[run] == base
+        else:
+            assert base["is_current_run"] is True
+            assert response.status_code == 200, response.text
+            assert snapshots[run]["draft"]["content"]["note"] == payload["note"]
     second_draft=snapshots[second]["draft"]
     assert a.post(f"{RUNS}/{second}/draft/discard",json={
         "base":second_draft["base_token"],"base_revision_id":second_draft["base_revision_id"],
         "expected_revision":second_draft["revision"],
     }).status_code==200
+    assert a.get(f"{RUNS}/{first}/draft").json() == snapshots[first]
     for who in ("b","admin"):
         login(a,accounts[who])
         assert a.get(f"{RECORDS}/{account['multi_record']}/runs").status_code==404

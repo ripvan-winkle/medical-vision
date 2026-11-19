@@ -9,7 +9,7 @@
 - v0.21 知识库、阅读历史、多正文会话与历史摘要通过 A01–A08。备份后将本机样例库升级至 020，既有影像、Run 和正式版指纹一致。[Lead 验收](acceptance/v0.21/LEAD-REPORT.md)
 - v0.22 报告裁剪、样例指南和本地账号设置通过技术验收。实际 PDF 和 JSON、390px、打印回调、两个会话的撤销与回滚均有证据。系统原生打印面板保留为未测。本机样例库备份后升至 021。[Lead 验收](acceptance/v0.22/LEAD-REPORT.md)
 - v0.23 原图查看器通过普通样例桌面及 390px 复验，合成区域的来源、坐标、拖动、复位与读取失败重试已验证。五例真实区域仍待取得核实依据，零迁移。[Lead 验收](acceptance/v0.23/LEAD-REPORT.md)
-- v0.24 收口五例累计流程，保留 v0.19 真实服务与 v0.23 真实坐标的缺口。81 图统一视觉整改排在 v0.24 后。[v0.24 执行与验收](versions/v0.24/development-handoff.md)
+- v0.24 本机五例完成研究、版本保存和导出，25/25 项分数、五对 PDF／JSON 及 390px 回访已核对。保留 v0.19 普通入口真实两轮、v0.23 真实坐标和 0/3 首次使用者待验。81 图行为已映射，视觉整改后置。[Lead 验收](acceptance/v0.24/LEAD-REPORT.md) · [本机手册](acceptance/v0.24/USER-REVIEW.md) · [执行单](versions/v0.24/development-handoff.md)
 
 ### v0.17 技术验收与 A/B/C 整体验收准备（2026-11-18）
 
