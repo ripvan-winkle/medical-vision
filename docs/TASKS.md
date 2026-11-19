@@ -9,7 +9,7 @@
 | Lead 收口 | v0.40 按零项通过路径交付研究评价。统一入口实跑样例 4，确认评价、追问、固定报告和旧快照保持原分。 | [研究分数验收及本机回访](acceptance/v0.40/LEAD-REPORT.md)。PDF 3 页都有正文，五项原值及固定报告身份与 JSON 一致。 |
 | Lead 完成逐项评估 | v0.39 复核 E1、E2、E4、E5 的参考口径、来源与患者独立性。含 E3 在内实际可展示校准频率 0/5。 | [五项细分结论](acceptance/v0.39/LABEL-REVIEW.md)。 |
 | Lead 完成准入判定 | v0.38 复算数据快照，E3 的开发、最终测试各 0 名合格患者，按协议暂缓拟合。 | [E3 放行条件和缺口](acceptance/v0.38/DATA-GATE.md)。 |
-| Lead 技术复验通过，真实续问留待验证 | v0.36 百炼第二批实发 3 次，整图与首问通过，续问正文被拦截。续问提示已回修并离线通过。普通库保持 024。 | [本机验收和配置](acceptance/v0.36/LEAD-REPORT.md) · [两批百炼实测](acceptance/v0.36/LIVE-ACCEPTANCE.md)。当前先收口 Vision 直连问答，medical-llm RAG 联动后置。 |
+| Lead 完成非 RAG 收口 | v0.36 整图和首问沿用第二批通过记录。第三批基于 `c87b5fd` 实发一次第二轮，正文和 E3 引用通过。普通库保持 024。 | [本机验收和配置](acceptance/v0.36/LEAD-REPORT.md) · [单次真实续问复验](acceptance/v0.36/LIVE-ACCEPTANCE.md#第三批单次续问复验)。medical-llm RAG 联动后置。 |
 | Lead 独立复验通过，Owner 并行验收 | v0.35 按胸片聚合聊天、三处划词引用、错误身份和正文拦截、同步草稿、重试、分页和旧报告均通过。普通库备份后升至 023。 | [执行单和 V35-01–04](versions/v0.35/development-handoff.md) · [Dev 交付](acceptance/v0.35/DEV-REPORT.md) · [Lead 复验及本机步骤](acceptance/v0.35/LEAD-REPORT.md)。 |
 | Lead 独立复验通过，Owner 并行验收 | v0.34 三页界面、五例选择规则、句旁回证、草稿与部分复核、旧版与对应 Check 的绑定均通过技术复验。 | [Dev 交付和受控回修证据](acceptance/v0.34/DEV-REPORT.md) · [Lead 验收及本机步骤](acceptance/v0.34/LEAD-REPORT.md)。
 | Lead 主责 | v0.37 五项盘点与 E3 协议已形成，待 Owner 审阅。E3 单片校准当前 NO-GO，两套合格独立患者各 0。 | NIH 已核 4,937 张每人一张的 PA 候选片，227 张带 E3 弱标签。正式开发最低缺 200 阳与 200 阴，三段测试最低缺 1,155 人且满足两类下界，正式量按独立判读、阳性率与分段覆盖复算。[E3 盘点和复算](acceptance/v0.37/E3-INVENTORY.md) · [五项表](acceptance/v0.37/FIVE-LABELS.md) · [试验协议](acceptance/v0.37/PROTOCOL.md) |
