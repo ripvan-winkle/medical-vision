@@ -18,6 +18,7 @@ import {
 } from "./ui-contract/components";
 
 import { SentenceDifferences } from "./SentenceReview";
+import { ResultOverviewCard, type ResultOverview } from "./ResultOverview";
 
 type Item = { id: string; number: number; saved_at: string };
 export type RevisionList = { items: Item[]; next_cursor: string | null; record_id?:string; run_number?:number };
@@ -35,6 +36,7 @@ type Snapshot = {
     summary?: SummaryItem[];
   };
   source: {
+    result_overview?: ResultOverview;
     input_id?: string | null;
     source_label?: string | null;
     source_kind?: string | null;
@@ -302,6 +304,8 @@ function HistoryView({
         )}
         {detail && (
           <>
+            <ResultOverviewCard overview={detail.source.result_overview?.run_id === runId
+              ? detail.source.result_overview : undefined} />
             <SurfaceCard title="版本来源">
               <p>
                 只读快照；保存于{" "}

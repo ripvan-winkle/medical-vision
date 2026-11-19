@@ -13,6 +13,7 @@ import { TrialExplanations } from "./TrialExplanations";
 import { request } from "./identity";
 import { Viewer } from "./Images";
 import { RunImageViewer } from "./RunImageViewer";
+import { ResultOverviewCard, type OverviewQuestion, type ResultOverview } from "./ResultOverview";
 import { RouteButton } from "./RouteButton";
 import { canonicalLabels, ScoreExplanation, type ReviewOriginal } from "./Review";
 import { RunGroups } from "./RunGroups";
@@ -48,6 +49,7 @@ type Run = {
   status: string;
   created_at?: string;
   sample_learning?: SampleLearning;
+  result_overview?: ResultOverview;
   stages: Stage[];
   evidence: {
     is_synthetic: boolean;
@@ -269,6 +271,7 @@ function RunResultForId({
     [originalOpen, setOriginalOpen] = useState(false),
     [sampleComparison, setSampleComparison] = useState<string | null>(null),
     [questionTarget, setQuestionTarget] = useState<string | null>(null),
+    [overviewQuestion, setOverviewQuestion] = useState<OverviewQuestion | null>(null),
     [selectedKnowledge, setSelectedKnowledge] = useState<string | null>(null),
     [selectedKnowledgeCatalog, setSelectedKnowledgeCatalog] = useState<
       string | null
@@ -283,6 +286,7 @@ function RunResultForId({
   const evidenceNodes = useRef(new Map<string, HTMLDivElement>());
   const explanationNodes = useRef(new Map<string, HTMLDivElement>());
   const reviewNode = useRef<HTMLDivElement>(null);
+  const citationReturn = useRef<{ sample?: HTMLElement; evidence?: HTMLElement }>({});
   useEffect(() => {
     if (reviewOpen) reviewNode.current?.focus({ preventScroll: true });
   }, [reviewOpen]);
@@ -440,6 +444,12 @@ function RunResultForId({
     run?.status === "succeeded" ||
     run?.status === "failed" ||
     run?.status === "interrupted";
+  function returnToCitation(kind: "sample" | "evidence", open: boolean) {
+    if (open) return;
+    const trigger = citationReturn.current[kind];
+    delete citationReturn.current[kind];
+    if (trigger) requestAnimationFrame(() => trigger.focus());
+  }
   const displayProgress =
     showProgress &&
     (import.meta.env.DEV ||
@@ -491,6 +501,28 @@ function RunResultForId({
           <Button disabled={busy} onClick={() => setRevision((x) => x + 1)}>
             重新查询运行状态
           </Button>
+        )}
+        {run && (
+          <ResultOverviewCard
+            overview={run.result_overview?.run_id === run.id ? run.result_overview : undefined}
+            waiting={run.status === "queued" || run.status === "running"}
+            onSample={(reference, trigger) => {
+              trigger.focus({ preventScroll: true });
+              citationReturn.current.sample = trigger;
+              setSampleComparison(reference ?? "source");
+            }}
+            onEvidence={(reference, trigger) => {
+              trigger.focus({ preventScroll: true });
+              citationReturn.current.evidence = trigger;
+              setSelectedEvidence(reference);
+            }}
+            onQuestion={reviewOriginals && !displayProgress ? (context) => {
+              setOverviewQuestion(context);
+              setQuestionTarget(context.reference);
+              setTab("followups");
+              requestAnimationFrame(() => document.getElementById("followup-question")?.focus());
+            } : undefined}
+          />
         )}
         {!run && !error && (
           <Typography.Text role="status">加载中…</Typography.Text>
@@ -655,6 +687,7 @@ function RunResultForId({
                                 {reviewOriginals && item && (
                                   <Button type="link" aria-label={`追问${label}`}
                                     onClick={() => {
+                                      setOverviewQuestion(null);
                                       setQuestionTarget(reference);
                                       setTab("followups");
                                       requestAnimationFrame(() => document.getElementById("followup-question")?.focus());
@@ -913,6 +946,8 @@ function RunResultForId({
                     onIdentityFailure={onIdentityFailure}
                     conversationOpen={tab === "followups"}
                     questionTarget={questionTarget}
+                    overviewQuestion={overviewQuestion}
+                    clearOverviewQuestion={() => setOverviewQuestion(null)}
                     draftStatus={draftStatus}
                     onSent={() => setTab("followups")}
                   />
@@ -926,6 +961,7 @@ function RunResultForId({
                 className="research-detail-drawer"
                 open={sampleComparison !== null}
                 onClose={() => setSampleComparison(null)}
+                afterOpenChange={open => returnToCitation("sample", open)}
                 size="min(480px, 100vw)"
               >
                 {comparedEvidence && (
@@ -961,6 +997,7 @@ function RunResultForId({
               open={selectedEvidence !== null}
               keyboard={!originalOpen}
               onClose={() => setSelectedEvidence(null)}
+              afterOpenChange={open => returnToCitation("evidence", open)}
               size="min(480px, 100vw)"
             >
               {selected && (

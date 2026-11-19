@@ -1,0 +1,41 @@
+.result-overview-meta,
+.result-overview-sentence p,
+.result-overview-limit {
+  margin-block: 0 var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.result-overview-sentence {
+  margin-block: var(--space-2);
+}
+
+.result-overview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+}
+
+.result-overview-actions:empty {
+  display: none;
+}
+
+.result-overview-actions .ant-btn {
+  padding-inline: 0;
+}
+
+.result-overview-citation {
+  width: fit-content;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-primary);
+  text-align: start;
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
+  cursor: pointer;
+}
+
+.result-overview-limit {
+  color: var(--color-gray-6);
+}

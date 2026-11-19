@@ -27,9 +27,9 @@ from .identity import current, require_origin
 from .image_regions import regions_for_image
 from .image_routes import private_file
 from .production_capacity import admit, execution_slot
+from .result_overview import result_overview
 from .review_drafts import reanalysis_draft_stamp
 from .run_contract import check_explanations, evidence_items, explanation_request
-from .sample_learning import for_sample_input
 
 router = APIRouter(prefix="/api")
 STAGES = ("prepare", "cv", "evidence", "explanation", "check")
@@ -476,8 +476,8 @@ def serialize(conn, row):
         .mappings()
         .first()
     )
-    learning = None
-    if evidence and not evidence["is_synthetic"]:
+    overview = None
+    if evidence:
         source_kind = conn.execute(
             text("""
                 SELECT i.source_kind FROM vision_image_records r
@@ -486,7 +486,8 @@ def serialize(conn, row):
             """),
             {"record": row["record_id"]},
         ).scalar_one()
-        learning = for_sample_input(source_kind, evidence["input_sha256"])
+        overview = result_overview(run_id, source_kind, evidence)
+    learning = overview["sample"] if overview else None
     return {
         "id": str(run_id),
         "record_id": str(row["record_id"]),
@@ -496,6 +497,7 @@ def serialize(conn, row):
         "updated_at": row["updated_at"],
         "stages": [dict(s) for s in stages],
         "evidence": dict(evidence) if evidence else None,
+        **({"result_overview": overview} if overview else {}),
         **({"sample_learning": learning} if learning else {}),
     }
 

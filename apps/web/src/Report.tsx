@@ -10,6 +10,7 @@ import { Modal } from "antd";
 import { useDraftMemory, readMarker, readSaveMarker } from "./DraftMemory";
 import { request } from "./identity";
 import { RouteButton } from "./RouteButton";
+import { ResultOverviewCard } from "./ResultOverview";
 import {
   createReportSnapshot,
   type ReportInput,
@@ -610,6 +611,7 @@ function ReportView({
                     <pre>{JSON.stringify(shown, null, 2)}</pre>
                   </Disclosure>
                 </SurfaceCard>
+                {showSection("evidence") && <ResultOverviewCard overview={visible.result_overview} />}
                 {showSection("evidence") && visible.items.map((item) => (
                   <SurfaceCard
                     key={item.reference}

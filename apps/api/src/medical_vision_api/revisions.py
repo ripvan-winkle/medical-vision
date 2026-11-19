@@ -11,6 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from .identity import current, require_origin
+from .result_overview import result_overview
 from .review_drafts import (
     REFERENCES,
     DraftItem,
@@ -321,6 +322,11 @@ def save(
                 }
             else:
                 snapshot = serialize_snapshot(source_snapshot(conn, run_id))
+                overview = result_overview(run_id, snapshot["source_kind"], {
+                    **snapshot, "items": snapshot["evidence"],
+                })
+                if overview:
+                    snapshot["result_overview"] = overview
                 originals = {
                     item["reference"]: item for item in snapshot["explanation"]["items"]
                 }

@@ -4,7 +4,7 @@ import hashlib
 import json
 import re
 import uuid
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -16,6 +16,7 @@ from .followup_knowledge import answer_question
 from .identity import COOKIE, current, require_origin
 from .identity import digest as session_digest
 from .knowledge_retrieval import retrieve_by_label
+from .result_overview import result_overview
 from .review_drafts import owned_base, owned_record
 from .revisions import source_snapshot
 from .run_contract import evidence_items
@@ -29,6 +30,7 @@ class Submission(BaseModel):
     base: str
     body_key: str | None = None
     question: str = Field(max_length=500)
+    reference: Literal["E1", "E2", "E3", "E4", "E5"] | None = None
 
     @field_validator("question", mode="before")
     @classmethod
@@ -216,6 +218,18 @@ def generate(
             or value["focus"] not in (None, *evidence_refs)
         ):
             raise ValueError("invalid local references")
+        if value["focus"] in evidence_refs and any(word in question for word in ("原标注", "依据", "来源")):
+            source = snapshot["source_snapshot"]
+            overview = source.get("result_overview") or result_overview(
+                run_id, source.get("source_kind"), {**source, "items": snapshot["evidence"]},
+            )
+            if overview and overview["sample"]:
+                annotation = next(sentence["text"] for sentence in overview["sentences"] if sentence["id"] == "annotation")
+                value["sample_source"] = overview["sample"]
+                value["text"] += (
+                    f" {annotation} 原标注来自数据集；本次模型分数来自该影像的固定五项输出，"
+                    "本次推理不读入原标注，两者也不能相互证实。"
+                )
         with engine.begin() as conn:
             lock(conn, owner, run_id, body_key)
             active = conn.execute(
@@ -349,7 +363,7 @@ def list_turns(run_id: uuid.UUID, request: Request, base: str = "machine", histo
         raise HTTPException(503, "追问服务暂不可用") from exc
 
 
-def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expected_key=None):
+def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expected_key=None, reference=None):
     scope = context(conn, run_id, user["id"], base)
     if expected_key is not None and expected_key != scope["key"]:
         raise HTTPException(409, "正文已变化，请重新选择")
@@ -361,7 +375,7 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
         original = (
             conn.execute(
                 text(
-                    "SELECT id,question,status,deleted,superseded_by FROM vision_followup_turns WHERE id=:id AND owner_id=:owner AND run_id=:run AND body_key=:key FOR UPDATE"
+                    "SELECT id,question,status,deleted,superseded_by,focus FROM vision_followup_turns WHERE id=:id AND owner_id=:owner AND run_id=:run AND body_key=:key FOR UPDATE"
                 ),
                 {
                     "id": retry_id,
@@ -376,12 +390,14 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
         if original is None:
             raise HTTPException(404, "问题不存在或无权访问")
         question = original["question"]
+        reference = original["focus"]
     fingerprint = hashlib.sha256(
         json.dumps(
             {
                 "key": scope["key"],
                 "question": question,
                 "retry": str(retry_id) if retry_id else None,
+                **({"reference": reference} if reference else {}),
             },
             ensure_ascii=False,
             sort_keys=True,
@@ -417,7 +433,7 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
     ).scalar_one()
     if pending:
         raise HTTPException(409, "请等待当前问题完成")
-    previous = conn.execute(
+    previous = reference or conn.execute(
         text(
             "SELECT focus FROM vision_followup_turns WHERE owner_id=:owner AND run_id=:run AND body_key=:key AND status='succeeded' ORDER BY created_at DESC,id DESC LIMIT 1"
         ),
@@ -428,7 +444,7 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
     turn_id = uuid.uuid4()
     conn.execute(
         text(
-            "INSERT INTO vision_followup_turns(id,owner_id,run_id,body_key,operation_id,question,fingerprint,status,retry_of) VALUES(:id,:owner,:run,:key,:op,:question,:fingerprint,'pending',:retry)"
+            "INSERT INTO vision_followup_turns(id,owner_id,run_id,body_key,operation_id,question,fingerprint,status,retry_of,focus) VALUES(:id,:owner,:run,:key,:op,:question,:fingerprint,'pending',:retry,:focus)"
         ),
         {
             "id": turn_id,
@@ -439,6 +455,7 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
             "question": question,
             "fingerprint": fingerprint,
             "retry": retry_id,
+            "focus": reference,
         },
     )
     if retry_id is not None:
@@ -450,12 +467,12 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
 
 
 def execute(
-    request, background, user, run_id, base, question, operation_id, retry_id=None, expected_key=None
+    request, background, user, run_id, base, question, operation_id, retry_id=None, expected_key=None, reference=None
 ):
     try:
         with request.app.state.engine.begin() as conn:
             scope, turn_id, created, previous, question = submit(
-                conn, user, run_id, base, question, operation_id, retry_id, expected_key
+                conn, user, run_id, base, question, operation_id, retry_id, expected_key, reference
             )
         if created:
             background.add_task(
@@ -488,7 +505,8 @@ def create_turn(
     require_origin(request)
     user = current(request)
     return execute(
-        request, background, user, run_id, body.base, body.question, operation_id, expected_key=body.body_key
+        request, background, user, run_id, body.base, body.question, operation_id,
+        expected_key=body.body_key, reference=body.reference,
     )
 
 

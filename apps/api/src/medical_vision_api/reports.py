@@ -37,6 +37,7 @@ def report_source(value):
             "height",
             "evidence",
             "explanation",
+            "result_overview",
         ),
     )
     if isinstance(result.get("evidence"), list):

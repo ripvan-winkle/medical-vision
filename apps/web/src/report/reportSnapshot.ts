@@ -1,4 +1,5 @@
 import type { SummaryItem } from "../DraftMemory";
+import type { ResultOverview } from "../ResultOverview";
 
 /** Offline report data adapter. Binding and authorization must be supplied by the caller. */
 const REFERENCES = ["E1", "E2", "E3", "E4", "E5"] as const;
@@ -9,6 +10,7 @@ type Score =
 type Text = string | null;
 type Status = "queued" | "running" | "completed" | "failed" | "interrupted";
 type Source = {
+  result_overview?: ResultOverview;
   source_label?: Text;
   source_kind?: Text;
   view_evidence?: Text;
@@ -270,6 +272,8 @@ export function createReportSnapshot(input: ReportInput) {
       height: dimension(r.source.height),
     },
     items,
+    ...(r.source.result_overview?.run_id === r.runId
+      ? { result_overview: structuredClone(r.source.result_overview) } : {}),
     note: text(r.content.note),
     ...(r.content.summary !== undefined ? { summary: structuredClone(r.content.summary) } : {}),
     check: c

@@ -2,8 +2,9 @@
 
 ### 第一版范围冻结 · v0.25 起逐版收口
 
-- 当前开发包为 v0.25「打开样例就能理解本次结果」。Lead 负责独立复验，Dev 执行 V25-01–04。验收以主目录普通站五例、逐句依据和带上下文的续问为准。[范围与逐版图号、验收](versions/v0.25-v0.33-gap-closure.md) · [缺口基线](acceptance/v0.24/OWNER-GLOBAL-REVIEW.md)
-- v0.26–v0.33 已排顺序，逐包由 Lead 验收后签发。每版交付时在此更新负责人、候选、实测与开放项。
+- v0.25「打开样例就能理解本次结果」通过 V25-01–04 独立技术复验。五例、25 项 Evidence、两张图各两轮本地续问、两个视口、新 v2 完整报告及实际下载通过，五份旧快照保持。隔离复跑第二次 Run、缺项、解释失败与 Check 失败保存通过。[独立复验与可回访步骤](acceptance/v0.25/LEAD-REPORT.md) · [缺口基线](acceptance/v0.24/OWNER-GLOBAL-REVIEW.md)
+- 2026-11-19，Lead 和 Dev 已从主目录 `dev` 的 `12663c3acd5b0f9f178741a71877d5440de91113` 领取 V25-01–04。Lead 从统一入口核对了样例 1 的 E4 与原始标注，并只读留存五例的 Run、25 项分数和旧报告基准。候选与复验见本节验收记录。[统一执行单](versions/v0.25/development-handoff.md)
+- 下一包 v0.26 为普通上传全链，按 v0.25 归档后签发。v0.27–v0.33 按总计划逐包推进。[v0.26 执行与验收](versions/v0.26/development-handoff.md) · [逐版计划](versions/v0.25-v0.33-gap-closure.md)
 
 ### v0.24 全局产品验收（2026-11-19）
 

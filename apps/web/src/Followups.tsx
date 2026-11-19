@@ -8,15 +8,17 @@ import { Alert, Button, Input, Select, SurfaceCard } from "./ui-contract/compone
 import "./followups.css";
 import { FollowupSources } from "./FollowupSources";
 import { GroundedFollowups } from "./GroundedFollowups";
+import type { OverviewQuestion } from "./ResultOverview";
+import { SampleLearningDetails, type SampleLearning } from "./SampleLearning";
 type Turn = {
   id: string;
   operation_id: string;
   question: string;
   status: "pending" | "failed" | "succeeded";
-  answer: { text: string; references: string[] } | null;
+  answer: { text: string; references: string[]; sample_source?: SampleLearning } | null;
 };
 type Response = { run_id: string; base: string; label: string; body_key: string; read_only?: boolean; items: Turn[] };
-type Marker = { key: string; question: string };
+type Marker = { key: string; question: string; reference?: string };
 function readMarker(k: string): Marker | null {
   try {
     const m = JSON.parse(sessionStorage.getItem(k) || "null");
@@ -43,6 +45,8 @@ export function Followups({
   onIdentityFailure,
   conversationOpen = true,
   questionTarget,
+  overviewQuestion,
+  clearOverviewQuestion,
   draftStatus,
   onSent,
 }: {
@@ -52,6 +56,8 @@ export function Followups({
   onIdentityFailure: (r: "401" | "503") => void;
   conversationOpen?: boolean;
   questionTarget?: string | null;
+  overviewQuestion?: OverviewQuestion | null;
+  clearOverviewQuestion?: () => void;
   draftStatus?: string;
   onSent?: () => void;
 }) {
@@ -71,6 +77,7 @@ export function Followups({
     [reload, setReload] = useState(0),
     [busy, setBusy] = useState<string | null>(null),
     [notice, setNotice] = useState("");
+  const [sampleSource, setSampleSource] = useState<{ scope: string; sample: SampleLearning } | null>(null);
   const [source, setSource] = useState<{
     scope: string;
     turn: string;
@@ -94,6 +101,7 @@ export function Followups({
     };
   } | null>(null);
   const sourceRequest = useRef<AbortController | null>(null);
+  const focusedOverview = useRef<OverviewQuestion | null>(null);
   const [state, setState] = useState<{
       scope: string;
       status: "loading" | "failed" | "ready";
@@ -228,6 +236,20 @@ export function Followups({
   const dirty = Boolean(memory?.drafts.get(runId)?.dirty);
   const readOnly = historyMode || current?.value?.read_only || (draftBase && (choices?.current?.key !== base || dirty));
   useEffect(() => {
+    if (!overviewQuestion) return;
+    setBase("machine");
+    setHistoryMode(false);
+    try { sessionStorage.setItem(basisKey, "machine"); } catch { /* Current session retains the choice. */ }
+  }, [basisKey, overviewQuestion]);
+  useEffect(() => {
+    if (!overviewQuestion || !conversationOpen || base !== "machine" || readOnly ||
+        current?.status !== "ready" || focusedOverview.current === overviewQuestion) return;
+    const composer = document.getElementById("followup-question");
+    if (!composer) return;
+    composer.focus();
+    focusedOverview.current = overviewQuestion;
+  }, [base, conversationOpen, current?.status, overviewQuestion, readOnly]);
+  useEffect(() => {
     if (!pending || !active) return;
     const t = setTimeout(() => setReload((x) => x + 1), 1000);
     return () => clearTimeout(t);
@@ -268,13 +290,18 @@ export function Followups({
       setNotice("上一操作回执未确认，请先用原问题确认。");
       return;
     }
-    const marker = saved ?? { key: crypto.randomUUID(), question: q };
+    const reference = base === "machine" ? overviewQuestion?.reference : undefined;
+    const marker = saved ?? { key: crypto.randomUUID(), question: q, reference };
     if (!writeMarker(markerKey, marker)) {
       setNotice("浏览器无法保存操作标识，暂不能安全提交，请检查浏览器存储。");
       return;
     }
     onSent?.();
-    void perform(root, { base, question: q, ...(draftBase ? {body_key:current?.value?.body_key} : {}) }, marker.key);
+    void perform(root, {
+      base, question: q,
+      ...(marker.reference ? { reference: marker.reference } : {}),
+      ...(draftBase || marker.reference ? { body_key: current?.value?.body_key } : {}),
+    }, marker.key);
   }
   async function openSource(turn: string, reference: string) {
     sourceRequest.current?.abort();
@@ -365,6 +392,7 @@ export function Followups({
               : []),
           ]}
           onChange={value => {
+            clearOverviewQuestion?.();
             setBase(value);
             setHistoryMode(false);
             try {
@@ -381,6 +409,9 @@ export function Followups({
           {historyMode ? "返回追问" : "只读查看会话"}
         </Button>}
       </div>
+      {conversationOpen && base === "machine" && overviewQuestion && (
+        <p>来自本次结果说明 · {overviewQuestion.reference} · {overviewQuestion.quote}</p>
+      )}
       {choices === null && <p role="alert">草稿正文列表暂不可用，可重新读取会话。</p>}
       {draftBase && dirty && <p>草稿有未同步改动。现有回答仍使用先前同步的正文。</p>}
       {draftBase && readOnly && !historyMode && <p>若要继续追问，请同步并明确选择新的草稿正文。</p>}
@@ -476,6 +507,9 @@ export function Followups({
                           查看 {x} 原文
                         </Button>
                       ))}
+                    {turn.answer.sample_source && <Button onClick={() => {
+                      if (turn.answer?.sample_source) setSampleSource({ scope, sample: turn.answer.sample_source });
+                    }}>查看本例原标注</Button>}
                   </>
                 )}
               </article>
@@ -526,6 +560,14 @@ export function Followups({
           )}
         </>
       )}
+      <Drawer
+        title="本次回答的样例原标注"
+        open={active && sampleSource?.scope === scope}
+        onClose={() => setSampleSource(null)}
+        size="min(480px, 100vw)"
+      >
+        {active && sampleSource?.scope === scope && <SampleLearningDetails sample={sampleSource.sample} />}
+      </Drawer>
       <Drawer
         title="本次回答的知识原文"
         rootClassName="followups-source-drawer"
