@@ -4,14 +4,17 @@ import hashlib
 import math
 import re
 import unicodedata
+from decimal import Decimal
 from typing import Any
 
 LABELS = ("肺不张", "心影增大", "积液", "气胸", "肿块")
+READING_SCORE_THRESHOLD = 0.5
 SENTENCE_END = re.compile(
     r"(?:[。！？!?；;]+|\.{3,}|…+|\.(?=$|[\s”’」』）)】》〉\]])|\r\n|[\r\n])"
     r"[”’」』）)】》〉\]]*[ \t]*(?:(?:\r\n|[\r\n])[ \t]*)*"
 )
 PROSE_NUMBER = re.compile(r"[0-9零〇一二三四五六七八九十百千万两壹贰叁肆伍陆柒捌玖拾佰仟]")
+SCORE_MENTION = re.compile(r"(?:分数|评分|\bscore)\s*(?:为|是|[:=])?\s*(\d+(?:\.\d+)?)(?!\d|\.\d|\s*%)", re.IGNORECASE)
 CONCEPTS = (
     "肺组织部分或全部含气减少。",
     "心脏轮廓在影像上显得增大。",
@@ -37,6 +40,24 @@ def evidence_items(values: list[float | None]) -> list[dict[str, Any]]:
     return result
 
 
+def explanation_focus(items: list[dict[str, Any]]) -> list[str] | None:
+    """Select the first maximum and every score above the reading threshold."""
+    try:
+        if items != evidence_items([item["score"] for item in items]):
+            return None
+    except (KeyError, TypeError, ValueError):
+        return None
+    available = [item for item in items if item["score"] is not None]
+    if not available:
+        return []
+    highest = max(available, key=lambda item: item["score"])
+    return [
+        item["reference"]
+        for item in available
+        if item is highest or item["score"] > READING_SCORE_THRESHOLD
+    ]
+
+
 def explanation_request(items: list[dict[str, Any]]) -> dict[str, Any]:
     return {
         "evidence": [
@@ -58,7 +79,7 @@ def prose_sentences(prose: str):
 
 
 def check_explanations(
-    items: list[dict[str, Any]], explanations: list[dict[str, Any]]
+    items: list[dict[str, Any]], explanations: list[dict[str, Any]], *, locate_conflicts: bool = False
 ) -> list[dict[str, Any]]:
     expected = {item["reference"]: item for item in items}
     seen = set()
@@ -71,23 +92,46 @@ def check_explanations(
         if ref in seen:
             issues.append({"code": "duplicate_reference", "reference": ref})
         seen.add(ref)
-        if entry.get("label") != expected[ref]["label"]:
-            issues.append({"code": "label_mismatch", "reference": ref})
+        label = entry.get("label")
+        label_mismatch = label != expected[ref]["label"]
         score = entry.get("score")
-        if isinstance(score, bool) or score != expected[ref]["score"]:
-            issues.append({"code": "score_mismatch", "reference": ref})
+        score_mismatch = isinstance(score, bool) or score != expected[ref]["score"]
+        evidence_score = expected[ref]["score"]
+        conflicts = [code for code, differs in (
+            ("label_mismatch", label_mismatch), ("score_mismatch", score_mismatch)
+        ) if differs]
         prose = entry.get("text")
+        located = set()
+        sentence_issues = []
         if isinstance(prose, str):
             body_sha256 = hashlib.sha256(prose.encode()).hexdigest()
             for number, sentence in enumerate(prose_sentences(prose), 1):
-                if PROSE_NUMBER.search(unicodedata.normalize("NFKC", sentence)):
-                    issues.append({
-                        "code": "numeric_text_review",
-                        "reference": ref,
-                        "sentence_target": {
-                            "number": number, "text": sentence, "body_sha256": body_sha256,
-                        },
-                    })
+                normalized = unicodedata.normalize("NFKC", sentence)
+                target = {"number": number, "text": sentence, "body_sha256": body_sha256}
+                codes = ["numeric_text_review"] if PROSE_NUMBER.search(normalized) else []
+                if locate_conflicts and label_mismatch and isinstance(label, str) and label.strip() and label in sentence:
+                    codes.append("label_mismatch")
+                    located.add("label_mismatch")
+                if locate_conflicts:
+                    for match in SCORE_MENTION.finditer(normalized):
+                        reported_text = match.group(1)
+                        reported = Decimal(reported_text)
+                        if score_mismatch and type(score) in (int, float) and reported == Decimal(str(score)):
+                            codes.append("score_mismatch")
+                            located.add("score_mismatch")
+                        elif evidence_score is not None:
+                            tolerance = Decimal(5).scaleb(reported.as_tuple().exponent - 1)
+                            if abs(reported - Decimal(str(evidence_score))) > tolerance:
+                                sentence_issues.append({
+                                    "code": "score_text_mismatch", "reference": ref,
+                                    "reported_score": reported_text, "sentence_target": target,
+                                })
+                sentence_issues.extend({
+                    "code": code, "reference": ref,
+                    "sentence_target": target,
+                } for code in dict.fromkeys(codes))
+        issues.extend({"code": code, "reference": ref} for code in conflicts if code not in located)
+        issues.extend(sentence_issues)
         if not isinstance(entry.get("text"), str) or not entry["text"].strip():
             issues.append({"code": "missing_text", "reference": ref})
     for ref in expected.keys() - seen:

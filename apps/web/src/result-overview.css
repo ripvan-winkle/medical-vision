@@ -9,33 +9,11 @@
   margin-block: var(--space-2);
 }
 
-.result-overview-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-2);
-}
-
-.result-overview-actions:empty {
-  display: none;
-}
-
-.result-overview-actions .ant-btn {
-  padding-inline: 0;
-}
-
-.result-overview-citation {
-  width: fit-content;
-  max-width: 100%;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--color-primary);
-  text-align: start;
-  text-decoration: underline;
-  text-underline-offset: 0.16em;
-  cursor: pointer;
-}
-
 .result-overview-limit {
   color: var(--color-gray-6);
 }
+
+.result-overview-reading { padding: var(--space-4) var(--space-5) var(--space-2); font: 14px/22px var(--font-sans); }
+.result-overview-reading h2 { margin: 0 0 var(--space-2); font: 600 16px/24px var(--font-sans); }
+.result-overview-reading .result-overview-line { margin: 0 0 var(--space-1); }
+.result-overview-reading .result-overview-line .ant-btn { padding-inline: 0; margin-inline-start: var(--space-2); vertical-align: baseline; }

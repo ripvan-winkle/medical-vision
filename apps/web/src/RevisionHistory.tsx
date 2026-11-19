@@ -385,9 +385,10 @@ function HistoryView({
                         ? "缺失"
                         : String(ev.score)}
                   </p>
-                  <p style={{ whiteSpace: "pre-wrap" }}>
-                    机器原稿：{original?.text || "未知"}
-                  </p>
+                  <details className="ui-native-disclosure">
+                    <summary>初始解释</summary>
+                    <p style={{ whiteSpace: "pre-wrap" }}>机器原稿：{original?.text || "未知"}</p>
+                  </details>
                   <p style={{ whiteSpace: "pre-wrap" }}>
                     人工解释：{item?.text ?? "未知"}
                   </p>

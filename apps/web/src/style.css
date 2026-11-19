@@ -418,9 +418,9 @@
 .confirm-study-card form .confirm-actions { margin-top: var(--space-3); width: 100%; }
 .confirm-study-card form .confirm-actions > button { width: 100%; }
 .confirm-study-facts { margin: 0; }
-.confirm-study-facts .ant-btn-link { display: block; padding-inline: 0; }
-.confirm-scope { display: flex; flex-wrap: wrap; gap: var(--space-1); }
-.confirm-service-data { margin: 0; padding-inline-start: 1.25em; }
+.confirm-study-facts .detail-fact > dt { min-width: 64px; flex-basis: 64px; }
+.confirm-study-links { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
+.confirm-study-links .ant-btn-link { padding-inline: 0; }
 .confirm-study-card .confirm-data-emphasis { color: var(--color-warning); }
 .confirm-study-details { overflow-wrap: anywhere; }
 .confirm-study .image-window { height: clamp(260px, 53vh, 520px); }

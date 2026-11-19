@@ -98,9 +98,12 @@ it.each([true, false])("reveals a newly started result manually when DEV is %s",
   </MemoryRouter>);
   expect(await screen.findByText("输入检查 · 完成")).toBeTruthy();
   expect(screen.queryByText("固定五项结果")).toBeNull();
-  if (dev) fireEvent.click(screen.getByRole("button", { name: "查看分析结果" }));
-  else expect(screen.queryByRole("button", { name: "查看分析结果" })).toBeNull();
+  expect(screen.queryByText("本次结果说明")).toBeNull();
+  expect(screen.queryByRole("button", { name: "模型来源" })).toBeNull();
+  expect(screen.queryByRole("tab", { name: "人工复核" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "查看分析结果" }));
   expect(await screen.findByText("固定五项结果", {}, { timeout: 4000 })).toBeTruthy();
+  expect(within(screen.getByRole("tabpanel", { name: "解释" })).getByText("本次结果说明")).toBeTruthy();
 });
 it("opens any of the five evidence items during a new run's explanation stage", async () => {
   vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(Response.json({
@@ -110,14 +113,18 @@ it("opens any of the five evidence items during a new run's explanation stage", 
       items: ["肺不张", "心影增大", "积液", "气胸", "肿块"].map((label, index) =>
         ({ label, reference: `E${index + 1}`, score: index / 10 })) },
   }))));
-  render(<MemoryRouter initialEntries={[{ pathname: "/runs/r", state: { showProgress: true } }]}>
+  render(<MemoryRouter initialEntries={["/runs/r"]}>
     <Routes><Route path="/runs/:id" element={<RunResult onIdentityFailure={() => {}} />} /></Routes>
   </MemoryRouter>);
-  expect(await screen.findByText("五项证据已可查看，逐项解释尚未完成。")).toBeTruthy();
-  expect(screen.getByText("逐项解释 · 处理中")).toBeTruthy();
-  const last = screen.getByLabelText("肿块的证据 E5");
+  expect(await screen.findByText("逐项解释 · 处理中")).toBeTruthy();
+  const disclosure = screen.getByRole("button", { name: "查看已有证据" });
+  expect(disclosure.getAttribute("aria-expanded")).toBe("false");
+  expect(screen.queryByRole("button", { name: "查看 E5 依据" })).toBeNull();
+  fireEvent.click(disclosure);
+  expect(screen.getByText("解释 处理中 · 工程核对 尚未就绪")).toBeTruthy();
+  const last = await screen.findByRole("group", { name: "肿块的证据 E5" });
   expect(within(last).getByText("0.4000")).toBeTruthy();
-  fireEvent.click(within(last).getByRole("button", { name: "查看依据" }));
+  fireEvent.click(within(last).getByRole("button", { name: "查看 E5 依据" }));
   expect(await screen.findByText("证据项：E5")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "查看分析结果" })).toBeNull();
 });
@@ -165,12 +172,15 @@ it("shows fixed evidence including missing values and warns about synthetic outp
       </Routes>
     </MemoryRouter>,
   );
+  const disclosure = await screen.findByRole("button", { name: "查看已有证据" });
+  expect(disclosure.getAttribute("aria-expanded")).toBe("false");
+  expect(screen.queryByRole("button", { name: "查看 E1 依据" })).toBeNull();
+  fireEvent.click(disclosure);
+  expect(screen.getByText("解释 失败 · 工程核对 尚未就绪")).toBeTruthy();
   expect(await screen.findByText("0.1235")).toBeTruthy();
   expect(within(screen.getByLabelText("心影增大的证据 E2")).getByText("缺失")).toBeTruthy();
   expect(screen.getByText(/合成测试替身结果/)).toBeTruthy();
-  fireEvent.click(
-    within(screen.getByLabelText("肺不张的证据 E1")).getByRole("button", { name: "查看依据" }),
-  );
+  fireEvent.click(await screen.findByRole("button", { name: "查看 E1 依据" }));
   expect(
     await screen.findByText(/证据快照时间：2026-11-16T12:34:56/),
   ).toBeTruthy();
@@ -244,7 +254,9 @@ it.each([
       </MemoryRouter>,
     );
     await screen.findAllByText(/0\.1000/);
-    fireEvent.click(screen.getByRole("tab", { name: "人工复核" }));
+    const entry = screen.queryByRole("button", { name: "打开人工复核" });
+    expect(Boolean(entry)).toBe(allowed);
+    if (entry) fireEvent.click(entry);
     await waitFor(() =>
       expect(
         Boolean(screen.queryByRole("group", { name: "肺不张的复核意见" })),

@@ -168,13 +168,13 @@ it("switching input immediately discards previous source and confirmation", asyn
       </Routes>
     </MemoryRouter>,
   );
-  expect(await screen.findByText("source A")).toBeTruthy();
+  expect(await screen.findByText("source A · 2 × 2")).toBeTruthy();
   fireEvent.click(screen.getByRole("checkbox"));
   fireEvent.click(screen.getByText("switch"));
-  expect(screen.queryByText("source A")).toBeNull();
+  expect(screen.queryByText("source A · 2 × 2")).toBeNull();
   expect(screen.queryByRole("checkbox")).toBeNull();
   resolveB(detail("source B"));
-  expect(await screen.findByText("source B")).toBeTruthy();
+  expect(await screen.findByText("source B · 2 × 2")).toBeTruthy();
   expect((screen.getByRole("checkbox") as HTMLInputElement).checked).toBe(
     false,
   );
@@ -226,7 +226,7 @@ it("confirmation requires a successfully loaded preview and can retry a failed p
       </Routes>
     </MemoryRouter>,
   );
-  expect(await screen.findByText("sample")).toBeTruthy();
+  expect(await screen.findByText("sample · 2 × 2")).toBeTruthy();
   const check = screen.getByRole("checkbox");
   fireEvent.click(check);
   expect(
@@ -272,10 +272,10 @@ it("ignores late details for the previous input after navigation", async () => {
     </MemoryRouter>,
   );
   fireEvent.click(screen.getByText("switch"));
-  expect(await screen.findByText("new B")).toBeTruthy();
+  expect(await screen.findByText("new B · 2 × 2")).toBeTruthy();
   resolveA(detail("late A"));
-  await waitFor(() => expect(screen.queryByText("late A")).toBeNull());
-  expect(screen.getByText("new B")).toBeTruthy();
+  await waitFor(() => expect(screen.queryByText("late A · 2 × 2")).toBeNull());
+  expect(screen.getByText("new B · 2 × 2")).toBeTruthy();
 });
 it("resets viewer zoom when its visible area changes size", async () => {
   let notify!: (w: number, h: number) => void;
@@ -305,7 +305,7 @@ it("resets viewer zoom when its visible area changes size", async () => {
       </Routes>
     </MemoryRouter>,
   );
-  await screen.findByText("sample");
+  await screen.findByText("sample · 2 × 2");
   const { act } = await import("@testing-library/react");
   act(() => notify(768, 520));
   fireEvent.click(screen.getByRole("button", { name: "放大" }));
@@ -599,24 +599,62 @@ it.each([
     );
     expect(await screen.findByRole("heading", { name: "基本信息" })).toBeTruthy();
     expect(screen.getByText("本机上传 · 2 × 2")).toBeTruthy();
-    expect(screen.getByText("肺不张")).toBeTruthy();
-    expect(screen.getByText(model)).toBeTruthy();
+    expect(screen.getByText("待人工确认")).toBeTruthy();
+    expect(screen.getByText("肺不张、心影增大、积液、气胸、肿块")).toBeTruthy();
+    expect(screen.getByText(/创建本人影像记录并启动研究分析/)).toBeTruthy();
+    expect(screen.queryByText("grayscale-bilinear-224-div255-v1")).toBeNull();
     const start = screen.getByRole<HTMLButtonElement>("button", { name: "开始分析" });
     const accepted = screen.getByRole("checkbox", { name: "我确认这是用于研究的正位胸片" });
-    const destination = screen.getByRole("button", { name: "解释服务会接收哪些内容" });
-    expect(destination.compareDocumentPosition(start) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const destination = screen.getByRole("button", { name: "模型与数据去向" });
+    expect(start.compareDocumentPosition(destination) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(start.disabled).toBe(true);
     fireEvent.load(screen.getByRole("img", { name: "已选择的影像预览" }));
     expect(start.disabled).toBe(true);
     fireEvent.click(accepted);
     expect(start.disabled).toBe(false);
     fireEvent.click(destination);
-    expect(await screen.findByText(status === "legacy" ? /解释配置未读取。外发须另行授权/ : /当前配置不向外部解释服务发送资料/)).toBeTruthy();
+    const panel = within(await screen.findByRole("dialog", { name: "模型与数据去向" }));
+    expect(panel.getByText(model)).toBeTruthy();
+    expect(panel.getByText(status === "candidate" ? "grayscale-bilinear-224-div255-v1" : "未能确认")).toBeTruthy();
+    expect(panel.getByText(status === "legacy" ? /解释配置未读取。外发须另行授权/ : /当前配置不向外部解释服务发送资料/)).toBeTruthy();
+    fireEvent.click(panel.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(document.activeElement).toBe(destination));
     expect(
       fetchMock.mock.calls.every(([path]) => !String(path).includes("/runs")),
     ).toBe(true);
   },
 );
+
+it("displays sample view and distinguishes external configuration from authorization", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({
+    source_kind: "sample", source_label: "NIH Clinical Center · 研究样例 1",
+    view_evidence: "PA（本地 NIH 清单记录）", width: 1024, height: 1024,
+    input_sha256: "original-digest", saved_sha256: "private-digest",
+    research_settings: {
+      cv_status: "candidate", cv_model_version: "planned-cv", cv_preprocessing_version: "planned-preprocessing",
+      explanation_source: "external", explanation_provider: "test-provider", explanation_model: "test-model",
+    },
+  })));
+  render(
+    <MemoryRouter initialEntries={["/confirm/a"]}>
+      <Routes><Route path="/confirm/:id" element={<Confirm onIdentityFailure={() => {}} />} /></Routes>
+    </MemoryRouter>,
+  );
+  expect(await screen.findByText("NIH Clinical Center · 研究样例 1 · 1024 × 1024")).toBeTruthy();
+  expect(screen.getByText("PA（本地 NIH 清单记录）")).toBeTruthy();
+  expect(screen.queryByText(/test-provider|planned-cv/)).toBeNull();
+  const sample = screen.getByRole("button", { name: "样例来源与原标注" });
+  fireEvent.click(sample);
+  const source = within(await screen.findByRole("dialog", { name: "样例来源与原标注" }));
+  expect(source.getByText("输入摘要 original-digest")).toBeTruthy();
+  fireEvent.click(source.getByRole("button", { name: "Close" }));
+  await waitFor(() => expect(document.activeElement).toBe(sample));
+  fireEvent.click(screen.getByRole("button", { name: "模型与数据去向" }));
+  const model = within(await screen.findByRole("dialog", { name: "模型与数据去向" }));
+  expect(model.getByText("test-provider / test-model")).toBeTruthy();
+  expect(model.getByText(/配置与本次确认均不会授予外发权限/)).toBeTruthy();
+  expect(model.getByText(/原始分数（缺失保留为空）/)).toBeTruthy();
+});
 
 it("keeps list rename input across the same account revalidation", async () => {
   vi.stubGlobal("matchMedia", (media:string)=>({media,matches:false,addListener(){},removeListener(){},addEventListener(){},removeEventListener(){}}));

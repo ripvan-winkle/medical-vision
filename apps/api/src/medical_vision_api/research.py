@@ -29,7 +29,12 @@ from .image_routes import private_file
 from .production_capacity import admit, execution_slot
 from .result_overview import result_overview
 from .review_drafts import reanalysis_draft_stamp
-from .run_contract import check_explanations, evidence_items, explanation_request
+from .run_contract import (
+    check_explanations,
+    evidence_items,
+    explanation_focus,
+    explanation_request,
+)
 
 router = APIRouter(prefix="/api")
 STAGES = ("prepare", "cv", "evidence", "explanation", "check")
@@ -294,7 +299,7 @@ def run_stage(
     if name == "check":
         return {
             "issues": check_explanations(
-                prior["evidence"]["items"], prior["explanation"]["items"]
+                prior["evidence"]["items"], prior["explanation"]["items"], locate_conflicts=True
             ),
             "version": "reference-score-check-v1",
         }
@@ -507,6 +512,7 @@ def serialize(conn, row):
         "updated_at": row["updated_at"],
         "stages": [dict(s) for s in stages],
         "evidence": dict(evidence) if evidence else None,
+        "explanation_focus": explanation_focus(evidence["items"]) if evidence else None,
         **({"evidence_source": evidence_source} if evidence_source else {}),
         **({"result_overview": overview} if overview else {}),
         **({"sample_learning": learning} if learning else {}),

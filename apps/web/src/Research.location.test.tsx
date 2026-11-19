@@ -61,7 +61,7 @@ function view() {
 }
 
 async function openOriginals() {
-  fireEvent.click(await screen.findByRole("tab", { name: "待核对" }));
+  fireEvent.click(await screen.findByRole("button", { name: "运行核对详情" }));
   fireEvent.click(await screen.findByRole("button", { name: "定位解释" }));
 }
 
@@ -74,7 +74,7 @@ it("uses a keyboard to focus the matching evidence, including a missing score", 
     ),
   );
   render(view());
-  await openOriginals();
+  fireEvent.click(await screen.findByRole("button", { name: "查看完整五项解释" }));
   const button = await screen.findByRole("button", {
     name: "定位心影增大的证据（E2）",
   });
@@ -212,7 +212,7 @@ it("locates a check issue in the matching explanation and exposes its evidence",
   Element.prototype.scrollIntoView = scroll;
   try {
     render(view());
-    fireEvent.click(await screen.findByRole("tab", { name: "待核对" }));
+    fireEvent.click(await screen.findByRole("button", { name: "运行核对详情" }));
     fireEvent.click(screen.getByRole("button", { name: "定位解释" }));
     expect(
       screen.getByRole("tab", { name: "解释" }).getAttribute("aria-selected"),
@@ -252,7 +252,7 @@ it("highlights only the exact second sentence and reads the snapshot score even 
   )));
   vi.stubGlobal("fetch", fetchMock);
   render(view());
-  fireEvent.click(await screen.findByRole("tab", { name: "待核对" }));
+  fireEvent.click(await screen.findByRole("button", { name: "运行核对详情" }));
   expect(screen.getByText("心影增大 · E2 · 缺少模型分数")).toBeTruthy();
   fireEvent.click(screen.getAllByRole("button", { name: "定位句子" })[0]);
   const mark = await screen.findByLabelText("待核对第 2 句");
@@ -265,7 +265,7 @@ it("highlights only the exact second sentence and reads the snapshot score even 
   await screen.findByText(/本项无可用区域依据/);
   expect(screen.getByRole("button", { name: "查看现有依据" })).toBeTruthy();
 
-  fireEvent.click(screen.getByRole("tab", { name: "待核对" }));
+  fireEvent.click(screen.getByRole("button", { name: "运行核对详情" }));
   fireEvent.click(screen.getAllByRole("button", { name: "定位句子" })[1]);
   await screen.findByText(/与当前原稿不匹配/);
   expect(document.querySelector("mark")).toBeNull();
@@ -308,6 +308,38 @@ it("keeps zero, missing output and an unlisted source label distinct when knowle
   expect(await screen.findByText("知识读取失败。")).toBeTruthy();
   expect(screen.getByRole("button", { name: "重试读取" })).toBeTruthy();
   expect(zero.getByText("0.0000")).toBeTruthy();
+});
+
+it("marks only verified inline receipts for a default selected item", async () => {
+  const item = { reference: "E1", label: "肺不张", score: 0.123456 };
+  const body = "保留原句。模型分数 0.54。";
+  const target = { number: 2, text: "模型分数 0.54。", body_sha256: "aa".repeat(32) };
+  vi.stubGlobal("crypto", { subtle: { digest: async () => new Uint8Array(32).fill(0xaa) } });
+  const run = { ...result("a", [{ ...item, score: 0.54, text: body }]), explanation_focus: ["E1"] };
+  Object.assign(run.stages[1].result, { issues: [
+    { code: "score_mismatch", reference: "E1", sentence_target: target },
+    { code: "label_mismatch", reference: "E1", sentence_target: { ...target, body_sha256: "bb".repeat(32) } },
+  ] });
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(run))));
+  render(view());
+  const mark = await screen.findByLabelText("待核对第 2 句");
+  expect(mark.textContent).toBe(target.text);
+  const row = within(screen.getByRole("region", { name: "机器原稿与来源" }));
+  expect(row.getByText(/解释记录 0.54，Evidence 原值 0.12/)).toBeTruthy();
+  expect(row.queryByText(/解释标签/)).toBeNull();
+  fireEvent.click(row.getByRole("button", { name: "核对本句依据" }));
+  expect(await screen.findByRole("dialog", { name: /^依据/ })).toBeTruthy();
+});
+
+it("shows the all-missing explanation and an entry to inspect the gaps", async () => {
+  const items = evidence.map(item => ({ ...item, score: null, text: "缺失" }));
+  const run = { ...result("a", items, items), explanation_focus: [] };
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(run))));
+  render(view());
+  expect(await screen.findByText(/五项分数均缺失/)).toBeTruthy();
+  expect(screen.queryByRole("region", { name: "机器原稿与来源" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "运行核对详情" }));
+  expect(await screen.findByText("肺不张 · E1 · 缺少模型分数")).toBeTruthy();
 });
 
 it("shows shared local wording once while preserving each original evidence link", async () => {

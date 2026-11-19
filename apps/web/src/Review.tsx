@@ -124,6 +124,10 @@ export function Review({
       !item.reason.trim()
     );
   });
+  const reviewed = originals.filter(({ reference }) => {
+    const { opinion, reason } = items[reference];
+    return opinion === "认可" || ((opinion === "存疑" || opinion === "不同意") && reason.trim());
+  }).length;
   return (
     <div className="review-panel" aria-label="人工复核">
       <SurfaceCard className="review-summary">
@@ -135,6 +139,7 @@ export function Review({
             title="仅保存在本页面内存，尚未同步；刷新、离开页面或切换账号会丢失。"
           />
         </>}
+        <p role="status">已复核 {reviewed}/{originals.length} 项</p>
         {missingReason && (
           <Button onClick={focusFirstMissingReason}>定位未填写的理由</Button>
         )}
@@ -218,6 +223,15 @@ export function Review({
               </p>
             )}
             </div>
+            {sentenceItem !== original.reference && (
+              <div className="review-compare research-sentence-text">
+                <p>{item.text}</p>
+                <details className="ui-native-disclosure">
+                  <summary><DownOutlined aria-hidden="true" />初始解释</summary>
+                  <p>{original.text}</p>
+                </details>
+              </div>
+            )}
             {sentenceItem === original.reference && !readOnly && (
               <div className="review-compare">
                 <SentenceEditor

@@ -20,7 +20,7 @@ import { canonicalLabels, ScoreExplanation, type ReviewOriginal } from "./Review
 import { RunGroups } from "./RunGroups";
 import { RevisionShortcuts } from "./RevisionShortcuts";
 import { ConnectedReview } from "./ConnectedReview";
-import { splitSentences } from "./SentenceReview";
+import { checkIssueText, matchCheckSentence, RunCheckedText, type CheckIssue } from "./RunCheckedText";
 import { useDraftMemory } from "./DraftMemory";
 import { SampleLearningDetails, sourceLabelComparison } from "./SampleLearning";
 import { evaluationAnchor, ModelSource, ResearchEvaluation, type ResearchEvaluationRun, type ResearchGuideReturn } from "./ResearchEvaluation";
@@ -40,12 +40,9 @@ import {
 type Props = { onIdentityFailure: (reason: "401" | "503") => void };
 type EvidenceItem = { reference: string; label: string; score: number | null };
 type Explanation = EvidenceItem & { text: string };
-type CheckIssue = {
-  code: string;
-  reference: string;
-  sentence_target?: { number: number; text: string; body_sha256: string };
-};
+const NO_CHECK_ISSUES: CheckIssue[] = [];
 type CheckLocation = {
+  reason: string;
   reference: string;
   body: string | undefined;
   sentence?: { raw: string; start: number; end: number };
@@ -59,6 +56,7 @@ type Run = ResearchEvaluationRun & {
   status: string;
   created_at?: string;
   result_overview?: ResultOverview;
+  explanation_focus?: string[] | null;
 };
 const concepts = [
   "肺组织部分或全部含气减少。",
@@ -324,18 +322,14 @@ function RunResultForId({
   const [showProgress, setShowProgress] = useState(
     () => location.state?.showProgress === true,
   );
-  useEffect(() => {
-    if (!showProgress || import.meta.env.DEV) return;
-    const timer = setTimeout(() => setShowProgress(false), 3000);
-    return () => clearTimeout(timer);
-  }, [showProgress]);
   const [run, setRun] = useState<Run | null>(null),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [revision, setRevision] = useState(0),
     [reviewOpen, setReviewOpen] = useState(()=>guideReturn?.reviewOpen ?? location.state?.openReview === true),
-    [tab, setTab] = useState<"explanation" | "checks" | "review" | "followups">(
-      guideReturn?.tab ?? (location.state?.openReview===true ? "review" : "explanation"),
+    [tab, setTab] = useState<"explanation" | "review" | "followups">(
+      guideReturn?.tab === "review" || guideReturn?.tab === "followups" ? guideReturn.tab
+        : location.state?.openReview === true ? "review" : "explanation",
     ),
     [selectedEvidence, setSelectedEvidence] = useState<string | null>(() =>
       libraryReturn?.reference && !libraryReturn.entry && !libraryReturn.conversationId && canonicalLabels[libraryReturn.reference] ? libraryReturn.reference : null,
@@ -351,7 +345,7 @@ function RunResultForId({
     >(null),
     [located, setLocated] = useState<CheckLocation | null>(null),
     [machineExpanded, setMachineExpanded] = useState(guideReturn?.machineExpanded ?? false),
-    [details, setDetails] = useState<"source" | "evaluation" | null>(guideReturn?.evaluationOpen ? "evaluation" : null),
+    [details, setDetails] = useState<"source" | "evaluation" | "checks" | null>(guideReturn?.evaluationOpen ? "evaluation" : null),
     [activeHelp, setActiveHelp] = useState<string | null>(null),
     [tentative, setTentative] = useState(false),
     [quickFollowup, setQuickFollowup] = useState(false),
@@ -359,7 +353,7 @@ function RunResultForId({
     [formalStatus, setFormalStatus] = useState("正式版本状态核对中");
   const life = useRef<AbortController | null>(null);
   const workspace = useRef<HTMLDivElement>(null);
-  const checkTab = useRef<HTMLButtonElement>(null);
+  const overviewTrigger = useRef<HTMLElement | null>(null);
   const restoredGuide = useRef(false);
   const retryKey = useRef<string | null>(id ? savedRetryKey(id) : null);
   const retrying = useRef(false);
@@ -367,6 +361,7 @@ function RunResultForId({
   const evidenceNodes = useRef(new Map<string, HTMLDivElement>());
   const explanationNodes = useRef(new Map<string, HTMLDivElement>());
   const activeLocation = useRef(0);
+  const pendingSentenceFocus = useRef<string | null>(null);
   const [regionStatus, setRegionStatus] = useState<{ location: CheckLocation; text: string } | null>(null);
   const regionRun = run?.id, regionRecord = run?.record_id;
   const inputSha = run?.evidence?.input_sha256, savedSha = run?.evidence?.saved_sha256;
@@ -418,8 +413,10 @@ function RunResultForId({
         if (c.signal.aborted || current !== generation.current) return;
         setRun(value);
         setError("");
-        if (value.status === "queued" || value.status === "running")
+        if (value.status === "queued" || value.status === "running") {
+          setShowProgress(true);
           timer = setTimeout(() => void load(), 1000);
+        }
       } catch (e) {
         if (!c.signal.aborted && current === generation.current)
           handle(e, onIdentityFailure, setError);
@@ -449,6 +446,7 @@ function RunResultForId({
     retrying.current = true;
     generation.current += 1;
     setBusy(true);
+    setShowProgress(true);
     try {
       retryKey.current ??= crypto.randomUUID();
       if (id) saveRetryKey(id, retryKey.current);
@@ -467,9 +465,10 @@ function RunResultForId({
       if (!signal.aborted) setBusy(false);
     }
   }
-  const explanationResult = run?.stages.find(
+  const explanationStage = run?.stages.find(
     (s) => s.name === "explanation",
-  )?.result;
+  );
+  const explanationResult = explanationStage?.result;
   const explanation = Array.isArray(explanationResult?.items)
     ? (explanationResult.items as Explanation[]).filter(
         (x) => x && typeof x === "object",
@@ -557,77 +556,91 @@ function RunResultForId({
           : explanationResult?.source === "synthetic_stub"
             ? "本地测试替身"
             : "来源未标记";
-  const issues = run?.stages.find((s) => s.name === "check")?.result?.issues as
-    CheckIssue[] | undefined;
+  const checkStage = run?.stages.find((s) => s.name === "check");
+  const storedIssues = checkStage?.result?.issues;
+  const issues = Array.isArray(storedIssues) ? storedIssues as CheckIssue[] : undefined;
   const gaps = evidenceItems.filter(item => item.score === null);
   const gapIssues = (issues ?? []).filter(issue => ["missing_reference", "missing_text"].includes(issue.code));
   const actions = (issues ?? []).filter(issue => !gapIssues.includes(issue));
-  const showQuickFollowup = Boolean(reviewOriginals && ["explanation", "checks", "review"].includes(tab));
+  const showQuickFollowup = Boolean(reviewOriginals && tab !== "followups");
   const selected = evidenceItems.find(
     (item) => item.reference === selectedEvidence,
   );
-  const checkStage = run?.stages.find((s) => s.name === "check");
+  const readingIssues = checkStage?.status === "succeeded" ? issues ?? NO_CHECK_ISSUES : NO_CHECK_ISSUES;
+  const focus = Array.isArray(run?.explanation_focus) ? run.explanation_focus : null;
+  const displayedSharedOriginal = machineExpanded && focus === null ? sharedOriginal : null;
+  const displayedOriginals = machineExpanded ? explanation ?? [] : (focus ?? []).flatMap(reference =>
+    explanation?.filter(item => item.reference === reference) ?? [],
+  );
+  const unexplained = focus?.filter(reference => !explanation?.some(item =>
+    item.reference === reference && typeof item.text === "string" && item.text.trim(),
+  )) ?? [];
   const draftNotice = tentative ? editingNotice : run && memory?.drafts.get(run.id)?.dirty
     ? "人工草稿未同步" : undefined;
   const failedStage = run?.stages.find(
     (s) => s.status === "failed" || s.status === "interrupted",
   );
-  const runFinished =
-    run?.status === "succeeded" ||
-    run?.status === "failed" ||
-    run?.status === "interrupted";
   function returnToCitation(kind: "sample" | "evidence", open: boolean) {
     if (open) return;
     const trigger = citationReturn.current[kind];
     delete citationReturn.current[kind];
     if (trigger) requestAnimationFrame(() => trigger.focus());
   }
-  const displayProgress =
-    showProgress && run?.status !== "failed" && run?.status !== "interrupted";
   const activeRun = run?.status === "queued" || run?.status === "running";
-  const partialEvidence = Boolean(activeRun && run?.evidence);
+  const failedRun = run?.status === "failed" || run?.status === "interrupted";
+  const runOverview = run?.result_overview?.run_id === run?.id ? run?.result_overview : undefined;
+  const displayProgress = showProgress || activeRun ||
+    (failedRun && location.state?.showProgress !== false && location.state?.openReview !== true);
+  useEffect(() => {
+    if (!showProgress || location.state?.showProgress === true) return;
+    navigate({ pathname: location.pathname, search: location.search, hash: location.hash }, {
+      replace: true,
+      state: { ...location.state, showProgress: true },
+    });
+  }, [showProgress, location, navigate]);
+  function viewResults(review = false) {
+    setShowProgress(false);
+    setReviewOpen(review);
+    setTab(review ? "review" : "explanation");
+    navigate({ pathname: location.pathname, search: location.search, hash: location.hash }, {
+      replace: true,
+      state: { ...location.state, showProgress: false, openReview: review },
+    });
+    workspace.current?.closest(".app-content")?.scrollTo?.({ top: 0 });
+  }
   async function locateExplanation(issue: CheckIssue) {
     const { reference, sentence_target: target } = issue;
     const candidates = explanation?.filter(candidate => candidate.reference === reference);
     const item = candidates?.length === 1 ? candidates[0] : undefined;
     const attempt = ++activeLocation.current;
     const body = typeof item?.text === "string" ? item.text : undefined;
-    const result: CheckLocation = { reference, body };
+    const result: CheckLocation = { reference, body, reason: checkIssueText[issue.code] ?? issue.code };
     if (!target) {
       result.message = "旧核对回执仅记录了证据项，只能定位到本项。";
     } else {
-      const sentence = body && Number.isSafeInteger(target.number)
-        ? splitSentences(body)[target.number - 1] : undefined;
-      let matches = false;
-      if (body && sentence?.raw.trim() === target.text && globalThis.crypto?.subtle) {
-        try {
-          const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body));
-          matches = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("") === target.body_sha256;
-        } catch {
-          result.message = "暂无法校验核对回执的正文，可继续查看本项依据。";
-        }
+      try {
+        result.sentence = body ? await matchCheckSentence(body, target) : undefined;
+      } catch {
+        result.message = "暂无法校验核对回执的正文，可继续查看本项依据。";
       }
-      if (matches && sentence) {
-        result.sentence = sentence;
+      if (result.sentence) {
         result.number = target.number;
       } else {
         result.message ??= "核对回执的正文或句序与当前原稿不匹配，无法定位原句。";
       }
     }
     if (attempt !== activeLocation.current) return;
+    pendingSentenceFocus.current = reference;
     setLocated(result);
+    setDetails(null);
     setMachineExpanded(true);
     setTab("explanation");
-    requestAnimationFrame(() => {
-      const node = explanationNodes.current.get(reference) ?? document.getElementById("research-location-fallback");
-      (node?.querySelector("mark") ?? node)?.scrollIntoView?.({ block: "center" });
-    });
   }
   return (
     <PageFrame kind="workspace" className="research-reading-page">
       <div className="research-workspace" ref={workspace}>
         <PageHeader
-          title={run?.run_number ? `研究运行结果 · 第 ${run.run_number} 次` : "研究运行结果"}
+          title={displayProgress ? "研究分析进度" : run?.run_number ? `研究运行结果 · 第 ${run.run_number} 次` : "研究运行结果"}
           leading={
             run && (
               <BackIconButton
@@ -638,7 +651,7 @@ function RunResultForId({
           }
           description="仅供研究与学习，不构成诊断。"
           actions={
-            run && (
+            run && !displayProgress && (
               <div className="evaluation-actions">
                 <Button onClick={() => setDetails("source")}>模型来源</Button>
                 <Button aria-label="评价" onClick={() => setDetails("evaluation")}>评价</Button>
@@ -650,7 +663,7 @@ function RunResultForId({
         {run?.stages.some(stage => stage.name === "prepare" && stage.result?.replay_provenance === "v18_verified_snapshot") && (
           <Alert type="info" showIcon title="本次展示 v0.18 已核对的 CV 快照。真实问答请求另行记录。" />
         )}
-        {libraryReturn?.entry && run && reviewOriginals && (
+        {!displayProgress && libraryReturn?.entry && run && reviewOriginals && (
           <LibraryTransfer key={`${memory?.epoch}:${run.id}:${libraryReturn.entry.version}:${libraryReturn.answerTurnId ?? "article"}`}
             target={libraryReturn} onIdentityFailure={onIdentityFailure} onEvidence={setSelectedEvidence} />
         )}
@@ -660,36 +673,24 @@ function RunResultForId({
             重新查询运行状态
           </Button>
         )}
-        {run && (
-          <ResultOverviewCard
-            overview={run.result_overview?.run_id === run.id ? run.result_overview : undefined}
-            waiting={run.status === "queued" || run.status === "running"}
-            onSample={(reference, trigger) => {
-              trigger.focus({ preventScroll: true });
-              citationReturn.current.sample = trigger;
-              setSampleComparison(reference ?? "source");
-            }}
-            onEvidence={(reference, trigger) => {
-              trigger.focus({ preventScroll: true });
-              citationReturn.current.evidence = trigger;
-              setSelectedEvidence(reference);
-            }}
-            onQuestion={reviewOriginals && !displayProgress ? (context) => {
-              setOverviewQuestion(context);
-              setQuestionTarget(context.reference);
-              setTab("followups");
-              requestAnimationFrame(() => document.getElementById("followup-question")?.focus());
-            } : undefined}
-          />
-        )}
         {!run && !error && (
           <Typography.Text role="status">加载中…</Typography.Text>
         )}
         {run && (
           <>
-            <Drawer title={details === "source" ? "模型来源" : "评价证据"}
-              className="research-detail-drawer" open={details !== null}
-              onClose={() => setDetails(null)} size="min(480px, 100vw)">
+            <Drawer title={details === "source" ? "模型来源" : details === "checks" ? "运行核对详情" : "评价证据"}
+              className="research-detail-drawer" open={details !== null && !displayProgress}
+              onClose={() => setDetails(null)} size="min(480px, 100vw)"
+              afterOpenChange={open => {
+                const reference = pendingSentenceFocus.current;
+                if (open || !reference) return;
+                pendingSentenceFocus.current = null;
+                requestAnimationFrame(() => {
+                  const node = explanationNodes.current.get(reference) ?? document.getElementById("research-location-fallback");
+                  node?.focus({ preventScroll: true });
+                  (node?.querySelector("mark") ?? node)?.scrollIntoView?.({ block: "center" });
+                });
+              }}>
               {details === "source" && <>
                 <ModelSource run={run} />
                 {explanation && <dl className="evaluation-facts">
@@ -702,21 +703,64 @@ function RunResultForId({
               {details === "evaluation" && <>
                 <ResearchEvaluation run={run} />
                 <div className="evaluation-actions evaluation-drawer-actions">
-                  {!displayProgress && <Button onClick={() => {
-                    setDetails(null);
-                    setTab("checks");
-                    requestAnimationFrame(() => checkTab.current?.scrollIntoView?.({ block: "start" }));
-                  }}>查看工程核对</Button>}
+                  {!displayProgress && <Button onClick={() => setDetails("checks")}>查看工程核对</Button>}
                   {memory?.active && <Button onClick={openEvaluationGuide}>查看模型与评价指南</Button>}
                 </div>
               </>}
-            </Drawer>
-            <div className="research-status">
-              {!displayProgress && (
-                <StatusTag status={stageTone(run.status)}>
-                  {statuses[run.status] || run.status}
-                </StatusTag>
+              {details === "checks" && (
+                  <section className="run-checks">
+                    <div className="run-checks-header">
+                      <strong>工程核对</strong>
+                      <StatusTag status={stageTone(checkStage?.status ?? "")}>
+                        {checkStage?.status === "succeeded" ? "已检查" : statuses[checkStage?.status ?? ""] || "未检查"}
+                      </StatusTag>
+                      <span>仅适用于本次运行的机器原稿。正式版本检查另行执行。</span>
+                    </div>
+                    {draftNotice && <p role="status">{draftNotice}。下方回执仍对应机器原稿。</p>}
+                    <h3>证据缺口</h3>
+                    {gaps.length || gapIssues.length ? (
+                      <ul className="run-check-list">
+                        {gaps.map(item => <li key={`score-${item.reference}`}>
+                          <span>{item.label} · {item.reference} · 缺少模型分数</span>
+                          <Button size="small" onClick={() => setSelectedEvidence(item.reference)}>查看依据</Button>
+                        </li>)}
+                        {gapIssues.map((issue, index) => <li key={index}>
+                          <span>{issue.reference} · {issue.code === "missing_text" ? "缺少解释正文" : "缺少解释引用"}</span>
+                          {evidenceItems.some(item => item.reference === issue.reference) &&
+                            <Button size="small" onClick={() => setSelectedEvidence(issue.reference)}>查看依据</Button>}
+                        </li>)}
+                      </ul>
+                    ) : <p>本次记录未列出证据缺项。</p>}
+                    <h3>核对动作</h3>
+                    {checkStage?.status !== "succeeded" ? (
+                      <p>{checkStage?.status === "failed" ? "运行级工程核对失败，未产生可用结论。" : "尚未完成工程核对。"}</p>
+                    ) : actions.length ? (
+                      <ul className="run-check-list">
+                        {actions.map((issue, index) => (
+                          <li key={`${issue.code}-${index}`}>
+                            <div>
+                              <StatusTag status="warning">待人工核对</StatusTag>
+                              <strong>{canonicalLabels[issue.reference] || issue.reference} · {issue.reference}</strong>
+                              <p>{checkIssueText[issue.code] ?? issue.code}
+                                {issue.sentence_target ? ` · 第 ${issue.sentence_target.number} 句` : ""}</p>
+                            </div>
+                            {evidenceItems.some(item => item.reference === issue.reference) && (
+                              <Button size="small" onClick={() => void locateExplanation(issue)}>
+                                {issue.sentence_target ? "定位句子" : "定位解释"}
+                              </Button>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p>{issues ? "本次没有待处理的核对动作。" : "核对结果不可用。"}</p>
+                    )}
+                    <p className="run-check-note">工程核对不能判断医学正确性，原稿的检查结果不适用于人工稿。</p>
+                  </section>
               )}
+            </Drawer>
+            {!displayProgress && <div className="research-status">
+              <StatusTag status={stageTone(run.status)}>{statuses[run.status] || run.status}</StatusTag>
               <span>
                 {reviewOpen
                   ? "人工复核已打开"
@@ -734,7 +778,7 @@ function RunResultForId({
                   {tab !== "review" && <> · {formalStatus}</>}
                 </span>
               )}
-            </div>
+            </div>}
             {!displayProgress && run.stages.length > 0 && (
               <div className="research-stages" aria-label="运行阶段">
                 {run.stages.map((stage) => (
@@ -768,9 +812,9 @@ function RunResultForId({
                       <span role="status">
                         <StatusTag
                           variant="solid"
-                          status={runFinished ? stageTone(run.status) : "info"}
+                          status={stageTone(run.status)}
                         >
-                          {runFinished ? statuses[run.status] : "进行中"}
+                          {run.status === "succeeded" ? "分析完成" : statuses[run.status] || "等待"}
                         </StatusTag>
                       </span>
                     </div>
@@ -796,17 +840,63 @@ function RunResultForId({
                         </div>
                       ))}
                     </div>
-                    {import.meta.env.DEV && runFinished && (
-                      <Button
-                        type="primary"
-                        onClick={() => setShowProgress(false)}
-                      >
-                        查看分析结果
-                      </Button>
+                    {run.status === "succeeded" && <Button type="primary" onClick={() => viewResults()}>
+                      查看分析结果
+                    </Button>}
+                    {run.evidence?.is_synthetic && <p>合成测试替身结果，仅验证流程。</p>}
+                    {failedRun && failedStage && (
+                      <div className="research-failure">
+                        <p>
+                          {labels[failedStage.name] || "阶段"}：
+                          {errors[failedStage.error_code || ""] ||
+                            "阶段未完成，请重试。"}
+                        </p>
+                        <Disclosure label="查看错误详情">
+                          <p>
+                            阶段：{labels[failedStage.name] || "未知"}；错误码：
+                            {failedStage.error_code &&
+                            errors[failedStage.error_code]
+                              ? failedStage.error_code
+                              : "未提供"}
+                            。可重试未完成阶段。
+                          </p>
+                        </Disclosure>
+                      </div>
+                    )}
+                    {failedRun && (
+                        <div className="research-recovery-actions">
+                          <Button
+                            onClick={() => void retry()}
+                            disabled={busy}
+                            loading={busy}
+                          >
+                            重试未完成阶段
+                          </Button>
+                          <RouteButton to="/">返回工作台换图</RouteButton>
+                          {checkOnlyFailure && reviewOriginals && <Button onClick={() => viewResults(true)}>打开人工复核</Button>}
+                        </div>
                     )}
                   </>
                 )}
-                {(!displayProgress || partialEvidence) && (
+                {displayProgress && run.status !== "succeeded" && run.evidence && (
+                  <Disclosure label="查看已有证据" className="research-progress-evidence">
+                    <p className="research-reading-limit">
+                      解释 {statuses[explanationStage?.status ?? ""] || "尚未就绪"} · 工程核对 {statuses[checkStage?.status ?? ""] || "尚未就绪"}
+                    </p>
+                    {Object.entries(canonicalLabels).map(([reference, label]) => {
+                      const item = evidenceItems.find(value => value.reference === reference);
+                      return <div className="research-progress-item" key={reference} role="group" aria-label={`${label}的证据 ${reference}`}>
+                        <span>{label}（{reference}）</span>
+                        <strong>{item?.score?.toFixed(4) ?? "缺失"}</strong>
+                        {item && <Button type="link" aria-label={`查看 ${reference} 依据`} onClick={event => {
+                          citationReturn.current.evidence = event.currentTarget;
+                          setSelectedEvidence(reference);
+                        }}>查看依据</Button>}
+                      </div>;
+                    })}
+                  </Disclosure>
+                )}
+                {!displayProgress && (
                   <>
                     <div className="research-evidence-heading">
                       <h2>固定五项结果</h2>
@@ -815,11 +905,6 @@ function RunResultForId({
                         <ScoreExplanation />
                       </ResultHelp>
                     </div>
-                    {partialEvidence && (
-                      <p role="status">{explanation
-                        ? "五项结果和解释已可查看，工程核对仍在进行。"
-                        : "五项证据已可查看，逐项解释尚未完成。"}</p>
-                    )}
                     {Object.entries(canonicalLabels).map(
                       ([reference, label]) => {
                         const item = evidenceItems.find(
@@ -886,38 +971,6 @@ function RunResultForId({
                         );
                       },
                     )}
-                    {failedStage && (
-                      <div className="research-failure">
-                        <p>
-                          {labels[failedStage.name] || "阶段"}：
-                          {errors[failedStage.error_code || ""] ||
-                            "阶段未完成，请重试。"}
-                        </p>
-                        <Disclosure label="查看错误详情">
-                          <p>
-                            阶段：{labels[failedStage.name] || "未知"}；错误码：
-                            {failedStage.error_code &&
-                            errors[failedStage.error_code]
-                              ? failedStage.error_code
-                              : "未提供"}
-                            。可重试未完成阶段。
-                          </p>
-                        </Disclosure>
-                      </div>
-                    )}
-                    {(run.status === "failed" ||
-                      run.status === "interrupted") && (
-                        <div className="evidence-actions">
-                          <Button
-                            onClick={() => void retry()}
-                            disabled={busy}
-                            loading={busy}
-                          >
-                            重试未完成阶段
-                          </Button>
-                          <RouteButton to="/">返回工作台换图</RouteButton>
-                        </div>
-                    )}
                   </>
                 )}
               </section>
@@ -932,14 +985,12 @@ function RunResultForId({
                   {(
                     [
                       ["explanation", "解释"],
-                      ["checks", "待核对"],
                       ["review", "人工复核"],
                       ["followups", "追问"],
                     ] as const
                   ).map(([key, text]) => (
                     <button
                       key={key}
-                      ref={key === "checks" ? checkTab : undefined}
                       type="button"
                       role="tab"
                       aria-selected={tab === key}
@@ -958,16 +1009,56 @@ function RunResultForId({
                   role="tabpanel"
                   aria-label="解释"
                 >
-                  <OverallReading evidence={evidenceItems} waiting={activeRun} />
+                  <ResultOverviewCard
+                    overview={runOverview}
+                    reading
+                    imageLabel={run.evidence_source?.label}
+                    onSample={(reference, trigger) => {
+                      trigger.focus({ preventScroll: true });
+                      citationReturn.current.sample = trigger;
+                      setSampleComparison(reference ?? "source");
+                    }}
+                    onEvidence={(reference, trigger) => {
+                      trigger.focus({ preventScroll: true });
+                      citationReturn.current.evidence = trigger;
+                      setSelectedEvidence(reference);
+                    }}
+                    onQuestion={reviewOriginals ? (context, trigger) => {
+                      overviewTrigger.current = trigger;
+                      setOverviewQuestion(context);
+                      setQuestionTarget(context.reference);
+                      setTab("followups");
+                      requestAnimationFrame(() => document.getElementById("followup-question")?.focus());
+                    } : undefined}
+                  />
+                  {!runOverview && <OverallReading evidence={evidenceItems} waiting={activeRun} />}
                   {draftNotice && <p role="status">{draftNotice}。解读仍依据本次模型输出。</p>}
-                  {machineExpanded && <section className="research-machine-originals" aria-label="机器原稿与来源">
+                  <section className="research-reading-basis" aria-label="依据与限制">
+                    <h2 className="research-reading-heading">依据与限制</h2>
+                    <p>0.5 仅用于选择解读条目。分数未经校准，低分也不能排除疾病。</p>
+                    <Button type="link" onClick={() => setDetails("checks")}>运行核对详情</Button>
+                  </section>
+                  <section className="research-reading-basis" aria-label="单项解读">
+                    <h2 className="research-reading-heading">单项解读</h2>
+                    {focus?.length === 0 && <p>本次五项分数均缺失，无法选出默认解读。可查看本次运行及证据缺口。</p>}
+                    {focus === null && <p>本次运行缺少可用于选择单项的证据记录。</p>}
+                    {!explanation && <p>逐项解释尚不可用，可查看已记录的证据。</p>}
+                    <Button aria-expanded={machineExpanded} type="link" onClick={() => {
+                      setMachineExpanded(value => !value);
+                      setLocated(null);
+                    }}>{machineExpanded ? "收起完整五项解释" : "查看完整五项解释"}</Button>
+                  </section>
+                  {(machineExpanded || !!focus?.length) && <section className="research-machine-originals" aria-label="机器原稿与来源">
                     <div className="research-original-text">
                       <p>机器文字基于结构化分数，未经人工核实。请结合证据核对原稿中没有依据的部位表述。工程核对通过不代表正文已验证。</p>
                     {explanation ? (
                       <>
-                        {sharedOriginal && <p><strong>五项原稿的共同说明</strong> {sharedOriginal}</p>}
-                        {explanation.map((x, index) => {
-                          const evidence = evidenceItems.find(item => item.reference === x.reference);
+                        {displayedSharedOriginal && <p><strong>五项原稿的共同说明</strong> {displayedSharedOriginal}</p>}
+                        {displayedOriginals.map((x, index) => {
+                          const candidates = evidenceItems.filter(item => item.reference === x.reference);
+                          const evidence = candidates.length === 1 ? candidates[0] : undefined;
+                          const label = evidence?.label ?? x.label;
+                          const score = evidence ? evidence.score : x.score;
                           const location = located?.reference === x.reference && evidence &&
                             explanation.filter(item => item.reference === x.reference).length === 1 ? located : null;
                           const sentence = location?.body === x.text ? location?.sentence : undefined;
@@ -977,6 +1068,8 @@ function RunResultForId({
                               location && !sentence ? "research-located" : ""
                             }
                             key={`${x.reference}-${index}`}
+                            tabIndex={-1}
+                            data-reading-reference={x.reference}
                             ref={(node) => {
                               if (node)
                                 explanationNodes.current.set(x.reference, node);
@@ -985,19 +1078,20 @@ function RunResultForId({
                           >
                             <p>
                               <strong>
-                                {x.label}（{x.reference}）
+                                {label}（{x.reference}）
                               </strong>
                               ：{sentence ? <span className="research-sentence-text">
                                 {x.text.slice(0, sentence.start + sentence.raw.length - sentence.raw.trimStart().length)}
                                 <mark aria-label={`待核对第 ${location?.number} 句`}>{sentence.raw.trim()}</mark>
                                 {sentence.raw.slice(sentence.raw.trimEnd().length)}{x.text.slice(sentence.end)}
-                              </span> : sharedOriginal ? x.score?.toFixed(4) ?? "缺失" : x.text}{" "}
+                              </span> : typeof score === "number" ? score.toFixed(4) : "缺失"}{" "}
                               {canLocate(x) ? (
                                 <Button
                                   aria-label={`定位${x.label}的证据（${x.reference}）`}
-                                  onClick={() =>
-                                    setSelectedEvidence(x.reference)
-                                  }
+                                  onClick={event => {
+                                    citationReturn.current.evidence = event.currentTarget;
+                                    setSelectedEvidence(x.reference);
+                                  }}
                                 >
                                   查看依据
                                 </Button>
@@ -1007,15 +1101,30 @@ function RunResultForId({
                                 </Typography.Text>
                               )}
                             </p>
+                            {!location && !displayedSharedOriginal && typeof x.text === "string" && <RunCheckedText
+                              body={x.text} reference={x.reference} issues={readingIssues}
+                              evidenceScore={evidence?.score}
+                              scoreDifference={evidence && `解释记录 ${x.score ?? "缺失"}，Evidence 原值 ${evidence.score ?? "缺失"}`}
+                              labelDifference={evidence && `解释标签 ${x.label}，Evidence 标签 ${evidence.label}`}
+                              onEvidence={evidence && (event => {
+                                citationReturn.current.evidence = event.currentTarget;
+                                setSelectedEvidence(evidence.reference);
+                              })}
+                            />}
+                            {location && !sentence && !displayedSharedOriginal && typeof x.text === "string" && <p>{x.text}</p>}
                             {location && evidence && (
                               <section className="research-sentence-evidence" aria-label="定位依据">
+                                {sentence && <p>{location.reason}</p>}
                                 {location.message && <p role="status">{location.message}</p>}
                                 {!location.message && !sentence && <p role="status">当前机器原稿已变化，原句定位已失效。</p>}
                                 <p>匹配依据：{evidence.reference} · {evidence.score === null ? "缺失" : evidence.score.toFixed(4)}</p>
                                 <p>Evidence 原始分数：{evidence.score === null ? "缺失" : String(evidence.score)}</p>
                                 <p>{regionStatus && regionStatus.location === location ? regionStatus.text : "正在核对区域资料"} · 本次运行未提供侧别信息</p>
                                 <p>运行 {run.id} · 机器原稿 · 证据快照 {run.evidence?.created_at || "时间未提供"} · {run.evidence?.model_version || "模型未提供"}</p>
-                                {!canLocate(x) && <Button size="small" onClick={() => setSelectedEvidence(evidence.reference)}>查看现有依据</Button>}
+                                {!canLocate(x) && <Button size="small" onClick={event => {
+                                  citationReturn.current.evidence = event.currentTarget;
+                                  setSelectedEvidence(evidence.reference);
+                                }}>查看现有依据</Button>}
                               </section>
                             )}
                           </div>
@@ -1027,10 +1136,21 @@ function RunResultForId({
                         解释尚不可用，已完成的证据会保留。
                       </Typography.Text>
                     )}
+                    {unexplained.map(reference => (
+                      <p key={reference}>{canonicalLabels[reference]}（{reference}）的逐项解释暂不可用。
+                        <Button type="link" onClick={event => {
+                          citationReturn.current.evidence = event.currentTarget;
+                          setSelectedEvidence(reference);
+                        }}>查看本项依据</Button>
+                      </p>
+                    ))}
                     {located && explanation?.filter(x => x.reference === located.reference).length !== 1 && (
-                      <p id="research-location-fallback" role="status">当前解释无法匹配该核对项。
+                      <p id="research-location-fallback" role="status" tabIndex={-1}>当前解释无法匹配该核对项。
                         {evidenceItems.some(item => item.reference === located.reference) &&
-                          <Button size="small" onClick={() => setSelectedEvidence(located.reference)}>查看现有依据</Button>}
+                          <Button size="small" onClick={event => {
+                            citationReturn.current.evidence = event.currentTarget;
+                            setSelectedEvidence(located.reference);
+                          }}>查看现有依据</Button>}
                       </p>
                     )}
                     </div>
@@ -1043,7 +1163,7 @@ function RunResultForId({
                       onIdentityFailure={onIdentityFailure}
                     />
                   )}
-                  {run.evidence && (
+                  {run.evidence && machineExpanded && (
                     <LocalExplanation
                       runId={run.id}
                       onOpenKnowledge={(reference, catalogSha) => {
@@ -1053,61 +1173,6 @@ function RunResultForId({
                       onIdentityFailure={onIdentityFailure}
                     />
                   )}
-                </div>
-                <div
-                  hidden={tab !== "checks"}
-                  role="tabpanel"
-                  aria-label="待核对"
-                >
-                  <section className="run-checks">
-                    <div className="run-checks-header">
-                      <strong>工程核对</strong>
-                      <StatusTag status={stageTone(checkStage?.status ?? "")}>
-                        {checkStage?.status === "succeeded" ? "已检查" : statuses[checkStage?.status ?? ""] || "未检查"}
-                      </StatusTag>
-                      <span>仅适用于本次运行的机器原稿。正式版本检查另行执行。</span>
-                    </div>
-                    {draftNotice && <p role="status">{draftNotice}。下方回执仍对应机器原稿。</p>}
-                    <h3>证据缺口</h3>
-                    {gaps.length || gapIssues.length ? (
-                      <ul className="run-check-list">
-                        {gaps.map(item => <li key={`score-${item.reference}`}>
-                          <span>{item.label} · {item.reference} · 缺少模型分数</span>
-                          <Button size="small" onClick={() => setSelectedEvidence(item.reference)}>查看依据</Button>
-                        </li>)}
-                        {gapIssues.map((issue, index) => <li key={index}>
-                          <span>{issue.reference} · {issue.code === "missing_text" ? "缺少解释正文" : "缺少解释引用"}</span>
-                          {evidenceItems.some(item => item.reference === issue.reference) &&
-                            <Button size="small" onClick={() => setSelectedEvidence(issue.reference)}>查看依据</Button>}
-                        </li>)}
-                      </ul>
-                    ) : <p>本次记录未列出证据缺项。</p>}
-                    <h3>核对动作</h3>
-                    {checkStage?.status !== "succeeded" ? (
-                      <p>{checkStage?.status === "failed" ? "运行级工程核对失败，未产生可用结论。" : "尚未完成工程核对。"}</p>
-                    ) : actions.length ? (
-                      <ul className="run-check-list">
-                        {actions.map((issue, index) => (
-                          <li key={`${issue.code}-${index}`}>
-                            <div>
-                              <StatusTag status="warning">待人工核对</StatusTag>
-                              <strong>{canonicalLabels[issue.reference] || issue.reference} · {issue.reference}</strong>
-                              <p>{issue.code === "numeric_text_review" ? "解释正文含数字，请人工核对其含义与证据" : issue.code}
-                                {issue.sentence_target ? ` · 第 ${issue.sentence_target.number} 句` : ""}</p>
-                            </div>
-                            {evidenceItems.some(item => item.reference === issue.reference) && (
-                              <Button size="small" onClick={() => void locateExplanation(issue)}>
-                                {issue.sentence_target ? "定位句子" : "定位解释"}
-                              </Button>
-                            )}
-                          </li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <p>{issues ? "本次没有待处理的核对动作。" : "核对结果不可用。"}</p>
-                    )}
-                    <p className="run-check-note">工程核对不能判断医学正确性，原稿的检查结果不适用于人工稿。</p>
-                  </section>
                 </div>
                 <div
                   hidden={tab !== "review"}
@@ -1155,6 +1220,10 @@ function RunResultForId({
                     </Button>
                   </div>}
                   <div id="research-followup-panel" hidden={tab !== "followups" && !(showQuickFollowup && quickFollowup)}>
+                  {tab === "followups" && overviewTrigger.current && <Button type="link" onClick={() => {
+                    setTab("explanation");
+                    requestAnimationFrame(() => overviewTrigger.current?.focus());
+                  }}>返回本次结果说明</Button>}
                   <Followups
                     key={`${run.id}:${memory?.owner ?? "anonymous"}:${memory?.epoch ?? 0}`}
                     runId={run.id}
@@ -1200,7 +1269,7 @@ function RunResultForId({
                     {" · "}{sourceLabelComparison(learning, comparedEvidence.reference)}。
                   </p>
                 )}
-                <SampleLearningDetails sample={learning} />
+                <SampleLearningDetails sample={learning} showLearning={false} />
               </Drawer>
             )}
             <KnowledgeDrawer

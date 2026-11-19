@@ -1,0 +1,414 @@
+{
+  "full_metadata": {
+    "filenames_present": 112120,
+    "image_weak_labels": {
+      "Atelectasis": {
+        "listed": 11559,
+        "missing": 0,
+        "not_listed": 100561
+      },
+      "Cardiomegaly": {
+        "listed": 2776,
+        "missing": 0,
+        "not_listed": 109344
+      },
+      "Effusion": {
+        "listed": 13317,
+        "missing": 0,
+        "not_listed": 98803
+      },
+      "Mass": {
+        "listed": 5782,
+        "missing": 0,
+        "not_listed": 106338
+      },
+      "Pneumothorax": {
+        "listed": 5302,
+        "missing": 0,
+        "not_listed": 106818
+      }
+    },
+    "images": 112120,
+    "patient_all_finding_fields_missing": 0,
+    "patient_any_listed": {
+      "Atelectasis": 4981,
+      "Cardiomegaly": 1566,
+      "Effusion": 4275,
+      "Mass": 2568,
+      "Pneumothorax": 1487
+    },
+    "patients": 30805,
+    "views": {
+      "AP": 44810,
+      "PA": 67310
+    }
+  },
+  "historical": {
+    "development_seen": {
+      "filenames_present": 15531,
+      "image_weak_labels": {
+        "Atelectasis": {
+          "listed": 1468,
+          "missing": 0,
+          "not_listed": 14063
+        },
+        "Cardiomegaly": {
+          "listed": 355,
+          "missing": 0,
+          "not_listed": 15176
+        },
+        "Effusion": {
+          "listed": 1642,
+          "missing": 0,
+          "not_listed": 13889
+        },
+        "Mass": {
+          "listed": 717,
+          "missing": 0,
+          "not_listed": 14814
+        },
+        "Pneumothorax": {
+          "listed": 408,
+          "missing": 0,
+          "not_listed": 15123
+        }
+      },
+      "images": 15531,
+      "manifest_target_agreement": 15531,
+      "patient_all_finding_fields_missing": 0,
+      "patient_any_listed": {
+        "Atelectasis": 737,
+        "Cardiomegaly": 231,
+        "Effusion": 632,
+        "Mass": 374,
+        "Pneumothorax": 181
+      },
+      "patients": 5068,
+      "views": {
+        "AP": 5326,
+        "PA": 10205
+      }
+    },
+    "holdout_seen": {
+      "filenames_present": 15693,
+      "image_weak_labels": {
+        "Atelectasis": {
+          "listed": 1487,
+          "missing": 0,
+          "not_listed": 14206
+        },
+        "Cardiomegaly": {
+          "listed": 339,
+          "missing": 0,
+          "not_listed": 15354
+        },
+        "Effusion": {
+          "listed": 1524,
+          "missing": 0,
+          "not_listed": 14169
+        },
+        "Mass": {
+          "listed": 674,
+          "missing": 0,
+          "not_listed": 15019
+        },
+        "Pneumothorax": {
+          "listed": 444,
+          "missing": 0,
+          "not_listed": 15249
+        }
+      },
+      "images": 15693,
+      "manifest_target_agreement": 15693,
+      "patient_all_finding_fields_missing": 0,
+      "patient_any_listed": {
+        "Atelectasis": 763,
+        "Cardiomegaly": 232,
+        "Effusion": 632,
+        "Mass": 370,
+        "Pneumothorax": 208
+      },
+      "patients": 5068,
+      "views": {
+        "AP": 5581,
+        "PA": 10112
+      }
+    },
+    "train": {
+      "filenames_present": 46646,
+      "image_weak_labels": {
+        "Atelectasis": {
+          "listed": 4413,
+          "missing": 0,
+          "not_listed": 42233
+        },
+        "Cardiomegaly": {
+          "listed": 873,
+          "missing": 0,
+          "not_listed": 45773
+        },
+        "Effusion": {
+          "listed": 4641,
+          "missing": 0,
+          "not_listed": 42005
+        },
+        "Mass": {
+          "listed": 2195,
+          "missing": 0,
+          "not_listed": 44451
+        },
+        "Pneumothorax": {
+          "listed": 1499,
+          "missing": 0,
+          "not_listed": 45147
+        }
+      },
+      "images": 46646,
+      "manifest_target_agreement": 46646,
+      "patient_all_finding_fields_missing": 0,
+      "patient_any_listed": {
+        "Atelectasis": 2251,
+        "Cardiomegaly": 666,
+        "Effusion": 1896,
+        "Mass": 1139,
+        "Pneumothorax": 584
+      },
+      "patients": 15204,
+      "views": {
+        "AP": 16196,
+        "PA": 30450
+      }
+    }
+  },
+  "historical_pairwise_patient_overlaps": {
+    "development_seen/holdout_seen": 0,
+    "train/development_seen": 0,
+    "train/holdout_seen": 0
+  },
+  "historical_plus_demo_excluded_patients": 25342,
+  "residual_frontal_index_images": {
+    "filenames_present": 5222,
+    "image_weak_labels": {
+      "Atelectasis": {
+        "listed": 299,
+        "missing": 0,
+        "not_listed": 4923
+      },
+      "Cardiomegaly": {
+        "listed": 140,
+        "missing": 0,
+        "not_listed": 5082
+      },
+      "Effusion": {
+        "listed": 228,
+        "missing": 0,
+        "not_listed": 4994
+      },
+      "Mass": {
+        "listed": 282,
+        "missing": 0,
+        "not_listed": 4940
+      },
+      "Pneumothorax": {
+        "listed": 36,
+        "missing": 0,
+        "not_listed": 5186
+      }
+    },
+    "images": 5222,
+    "patient_all_finding_fields_missing": 0,
+    "patient_any_listed": {
+      "Atelectasis": 299,
+      "Cardiomegaly": 140,
+      "Effusion": 228,
+      "Mass": 282,
+      "Pneumothorax": 36
+    },
+    "patients": 5222,
+    "views": {
+      "AP": 669,
+      "PA": 4553
+    }
+  },
+  "residual_metadata": {
+    "filenames_present": 34200,
+    "image_weak_labels": {
+      "Atelectasis": {
+        "listed": 4184,
+        "missing": 0,
+        "not_listed": 30016
+      },
+      "Cardiomegaly": {
+        "listed": 1204,
+        "missing": 0,
+        "not_listed": 32996
+      },
+      "Effusion": {
+        "listed": 5504,
+        "missing": 0,
+        "not_listed": 28696
+      },
+      "Mass": {
+        "listed": 2192,
+        "missing": 0,
+        "not_listed": 32008
+      },
+      "Pneumothorax": {
+        "listed": 2950,
+        "missing": 0,
+        "not_listed": 31250
+      }
+    },
+    "images": 34200,
+    "patient_all_finding_fields_missing": 0,
+    "patient_any_listed": {
+      "Atelectasis": 1229,
+      "Cardiomegaly": 436,
+      "Effusion": 1114,
+      "Mass": 684,
+      "Pneumothorax": 513
+    },
+    "patients": 5463,
+    "views": {
+      "AP": 17676,
+      "PA": 16524
+    }
+  },
+  "residual_pa_index_images": {
+    "filenames_present": 4937,
+    "image_weak_labels": {
+      "Atelectasis": {
+        "listed": 286,
+        "missing": 0,
+        "not_listed": 4651
+      },
+      "Cardiomegaly": {
+        "listed": 132,
+        "missing": 0,
+        "not_listed": 4805
+      },
+      "Effusion": {
+        "listed": 227,
+        "missing": 0,
+        "not_listed": 4710
+      },
+      "Mass": {
+        "listed": 277,
+        "missing": 0,
+        "not_listed": 4660
+      },
+      "Pneumothorax": {
+        "listed": 36,
+        "missing": 0,
+        "not_listed": 4901
+      }
+    },
+    "images": 4937,
+    "patient_all_finding_fields_missing": 0,
+    "patient_any_listed": {
+      "Atelectasis": 286,
+      "Cardiomegaly": 132,
+      "Effusion": 227,
+      "Mass": 277,
+      "Pneumothorax": 36
+    },
+    "patients": 4937,
+    "views": {
+      "PA": 4937
+    }
+  },
+  "residual_present_adult_frontal": {
+    "filenames_present": 32750,
+    "image_weak_labels": {
+      "Atelectasis": {
+        "listed": 4086,
+        "missing": 0,
+        "not_listed": 28664
+      },
+      "Cardiomegaly": {
+        "listed": 1123,
+        "missing": 0,
+        "not_listed": 31627
+      },
+      "Effusion": {
+        "listed": 5304,
+        "missing": 0,
+        "not_listed": 27446
+      },
+      "Mass": {
+        "listed": 2129,
+        "missing": 0,
+        "not_listed": 30621
+      },
+      "Pneumothorax": {
+        "listed": 2769,
+        "missing": 0,
+        "not_listed": 29981
+      }
+    },
+    "images": 32750,
+    "patient_all_finding_fields_missing": 0,
+    "patient_any_listed": {
+      "Atelectasis": 1198,
+      "Cardiomegaly": 415,
+      "Effusion": 1078,
+      "Mass": 659,
+      "Pneumothorax": 496
+    },
+    "patients": 5222,
+    "views": {
+      "AP": 16751,
+      "PA": 15999
+    }
+  },
+  "residual_present_adult_pa": {
+    "filenames_present": 15999,
+    "image_weak_labels": {
+      "Atelectasis": {
+        "listed": 1784,
+        "missing": 0,
+        "not_listed": 14215
+      },
+      "Cardiomegaly": {
+        "listed": 501,
+        "missing": 0,
+        "not_listed": 15498
+      },
+      "Effusion": {
+        "listed": 2179,
+        "missing": 0,
+        "not_listed": 13820
+      },
+      "Mass": {
+        "listed": 1199,
+        "missing": 0,
+        "not_listed": 14800
+      },
+      "Pneumothorax": {
+        "listed": 1667,
+        "missing": 0,
+        "not_listed": 14332
+      }
+    },
+    "images": 15999,
+    "patient_all_finding_fields_missing": 0,
+    "patient_any_listed": {
+      "Atelectasis": 844,
+      "Cardiomegaly": 274,
+      "Effusion": 806,
+      "Mass": 531,
+      "Pneumothorax": 384
+    },
+    "patients": 4937,
+    "views": {
+      "PA": 15999
+    }
+  },
+  "sha256": {
+    "holdout_manifest": "bb7fa91990b4749ee79e559cadd5e82fb95362a4b2bddaab52fc371a4afb8bc0",
+    "model_manifest": "977fd45c190a68b62e5d8cdb3c8772096df2cca87910f8e83916327cba551ebd",
+    "source_metadata": "c69a6daca3549af707ca9cacbdf9f9a7b6a9188e8c61157df653520bb72d8eb1",
+    "split_summary": "843c7f9a4e47be004ee5728a38b9d32bde9aba80b12d3cce5e76d0b889c5a431",
+    "train_dev_manifest": "63e84fdd8e30b9526b47a0ddb7933e8c28770011c36fd0e19e0c1779533cbac8"
+  }
+}

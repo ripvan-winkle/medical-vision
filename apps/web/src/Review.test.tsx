@@ -142,6 +142,11 @@ it.each([
       ),
     );
     renderRun();
+    if (status === "failed") {
+      expect(await screen.findByRole("heading", { name: "研究分析进度" })).toBeTruthy();
+      expect(screen.queryByRole("tab", { name: "人工复核" })).toBeNull();
+      return;
+    }
     expect(
       await screen.findByText(/完整运行和可定位的五项机器原稿就绪后/),
     ).toBeTruthy();

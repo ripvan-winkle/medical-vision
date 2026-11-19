@@ -7,8 +7,28 @@ from medical_vision_api.run_contract import (
     LABELS,
     check_explanations,
     evidence_items,
+    explanation_focus,
     explanation_request,
 )
+
+
+@pytest.mark.parametrize(("scores", "selected"), [
+    ([0.5, 0.4, None, None, None], ["E1"]),
+    ([0.5, 0.50001, 0.7, None, None], ["E2", "E3"]),
+    ([None, 0.4, 0.4, 0.0, None], ["E2"]),
+    ([0.8, None, 0.8, 0.6, 0.5], ["E1", "E3", "E4"]),
+    ([0, 0, 0, 0, 0], ["E1"]),
+    ([None, None, 0, None, None], ["E3"]),
+    ([None, None, None, None, None], []),
+])
+def test_reading_focus_uses_unrounded_scores_in_evidence_order(scores, selected):
+    assert explanation_focus(evidence_items(scores)) == selected
+
+
+def test_reading_focus_distinguishes_invalid_evidence_from_missing_scores():
+    items = evidence_items([None] * len(LABELS))
+    assert explanation_focus(items[::-1]) is None
+    assert explanation_focus([{**items[0], "score": False}, *items[1:]]) is None
 
 
 def test_evidence_fixed_order_missing_and_raw_precision():
@@ -81,3 +101,34 @@ def test_numeric_targets_bind_to_the_frozen_body_and_sentence_number():
             "body_sha256": hashlib.sha256(body.encode()).hexdigest(),
         },
     }]
+
+
+def test_run_conflicts_locate_explicit_mentions_with_formal_receipts_unchanged():
+    items = evidence_items([0.12, None, None, None, None])
+    explanations = [
+        {**items[0], "label": "心影增大", "score": 0.54, "text": "尺寸 0.54。心影增大。模型分数为０．５４。"},
+        *[{**item, "text": "无额外数值。"} for item in items[1:]],
+    ]
+    codes = ("label_mismatch", "score_mismatch")
+    formal = [issue for issue in check_explanations(items, explanations) if issue["code"] in codes]
+    assert formal == [{"reference": "E1", "code": code} for code in codes]
+    reading = [
+        issue for issue in check_explanations(items, explanations, locate_conflicts=True)
+        if issue["code"] in codes
+    ]
+    assert [(issue["code"], issue["sentence_target"]["number"]) for issue in reading] == [
+        ("label_mismatch", 2), ("score_mismatch", 3),
+    ]
+
+
+def test_prose_score_conflict_allows_rounding_and_ignores_percentage_prose():
+    items = evidence_items([0.6576123, None, None, None, None])
+    explanations = [
+        {**items[0], "text": "分数 0.6576。分数 66%。分数 0.54。"},
+        *[{**item, "text": "无额外数值。"} for item in items[1:]],
+    ]
+    issues = check_explanations(items, explanations, locate_conflicts=True)
+    conflicts = [issue for issue in issues if issue["code"] == "score_text_mismatch"]
+    assert [(issue["reported_score"], issue["sentence_target"]["number"]) for issue in conflicts] == [
+        ("0.54", 3),
+    ]

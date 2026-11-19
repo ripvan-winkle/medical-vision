@@ -1,4 +1,3 @@
-import type { MouseEvent } from "react";
 import type { SampleLearning } from "./SampleLearning";
 import { Button, SurfaceCard } from "./ui-contract/components";
 import "./result-overview.css";
@@ -21,21 +20,47 @@ export type OverviewQuestion = { reference: string; quote: string };
 
 type Props = {
   overview?: ResultOverview;
-  waiting?: boolean;
+  reading?: boolean;
+  imageLabel?: string;
   onEvidence?: (reference: string, trigger: HTMLElement) => void;
   onSample?: (reference: string | undefined, trigger: HTMLElement) => void;
-  onQuestion?: (quote: OverviewQuestion) => void;
+  onQuestion?: (quote: OverviewQuestion, trigger: HTMLElement) => void;
 };
 
-export function ResultOverviewCard({ overview, waiting, onEvidence, onSample, onQuestion }: Props) {
+export function ResultOverviewCard({ overview, reading = false, imageLabel, onEvidence, onSample, onQuestion }: Props) {
+  if (!overview && reading) return (
+    <section className="result-overview result-overview-reading" aria-labelledby="live-result-overview">
+      <h2 id="live-result-overview">本次结果说明</h2>
+      <p>本次运行未保存结果说明。可从固定五项和机器原稿核对已有资料。</p>
+    </section>
+  );
   if (!overview) return (
     <SurfaceCard title="本次结果说明" className="result-overview">
-      <p>{waiting === undefined ? "该正式版本未保存本次结果说明。"
-        : waiting ? "等待本次运行的 Evidence，可在下方查看进度。"
-        : "本次运行尚无可用 Evidence。请查看失败原因或重试未完成阶段。"}</p>
+      <p>该正式版本未保存本次结果说明。</p>
     </SurfaceCard>
   );
   const sample = overview.sample;
+  if (reading) return (
+    <section className="result-overview result-overview-reading" aria-labelledby="live-result-overview">
+      <h2 id="live-result-overview">本次结果说明</h2>
+      <p className="result-overview-meta">
+        <strong>{sample ? `研究样例 ${sample.sample_id.split("-").at(-1)} · ${sample.source_entry}` : imageLabel || "本次影像"}</strong>
+        {" · "}{overview.available}/{overview.total} 项有分数 · 本地规则根据本次 Evidence 生成
+      </p>
+      {overview.sentences.filter(sentence => !sample || sentence.id !== "next").map(sentence => (
+        <p className="result-overview-line" key={sentence.id}>
+          {sentence.text}
+          {sentence.id === "annotation" && onSample &&
+            <Button type="link" size="small" onClick={event => onSample(undefined, event.currentTarget)}>查看原标注</Button>}
+          {sentence.id === "response" && sentence.reference && onEvidence &&
+            <Button type="link" size="small" onClick={event => onEvidence(sentence.reference!, event.currentTarget)}>查看 {sentence.reference} 依据</Button>}
+          {sentence.id === "response" && sentence.reference && onQuestion &&
+            <Button type="link" size="small" onClick={event => onQuestion({ reference: sentence.reference!, quote: sentence.text }, event.currentTarget)}>从这句继续问</Button>}
+        </p>
+      ))}
+      <p className="result-overview-limit">{overview.limitation}</p>
+    </section>
+  );
   return (
     <SurfaceCard title="本次结果说明" className="result-overview">
       <p className="result-overview-meta">
@@ -43,39 +68,9 @@ export function ResultOverviewCard({ overview, waiting, onEvidence, onSample, on
         <span>{overview.available}/{overview.total} 项有分数 · 本地规则根据本次 Evidence 生成</span>
       </p>
       {overview.sentences.map(sentence => (
-        <div className="result-overview-sentence" key={sentence.id}>
-          <p>
-            {sentence.id === "annotation" && sample && onSample ? (
-              <button type="button" className="result-overview-citation"
-                aria-label={`查看原标注 · ${sentence.text}`}
-                onClick={event => onSample(undefined, event.currentTarget)}>
-                {sentence.text}
-              </button>
-            ) : sentence.id === "response" && sentence.reference && onEvidence ? (
-              <button type="button" className="result-overview-citation"
-                aria-label={`查看 ${sentence.reference} 依据 · ${sentence.text}`}
-                onClick={event => onEvidence(sentence.reference!, event.currentTarget)}>
-                {sentence.text}
-              </button>
-            ) : sentence.text}
-          </p>
-          {(onSample || onEvidence) && <div className="result-overview-actions">
-            {sentence.sample && sentence.id === "response" && sample && onSample && (
-              <Button size="small" type="link"
-                onClick={(event: MouseEvent<HTMLElement>) => onSample(sentence.reference, event.currentTarget)}>
-                查看原标注
-              </Button>
-            )}
-            {sentence.reference && sentence.id === "response" && onQuestion && (
-              <Button size="small" type="link"
-                onClick={() => onQuestion({ reference: sentence.reference!, quote: sentence.text })}>
-                从这句继续问
-              </Button>
-            )}
-          </div>}
-        </div>
+        <div className="result-overview-sentence" key={sentence.id}><p>{sentence.text}</p></div>
       ))}
-      {sample && !onSample && (
+      {sample && (
         <p>原标注来源 {sample.source_name} · {sample.version} · {sample.source_entry}（{sample.source_url}）</p>
       )}
       <p className="result-overview-limit">{overview.limitation}</p>
