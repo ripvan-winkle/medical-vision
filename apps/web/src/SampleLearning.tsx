@@ -22,7 +22,7 @@ const splitLabels: Record<SampleLearning["training_split"], string> = {
   absent: "在已核训练、开发和留出清单中均未匹配该文件名。",
 };
 
-export function SampleLearningDetails({ sample }: { sample: SampleLearning }) {
+export function SampleLearningDetails({ sample, showLearning = true }: { sample: SampleLearning; showLearning?: boolean }) {
   const noFinding = sample.source_labels.some(label => label.name === "No Finding");
   return (
     <section aria-label="样例原标注资料">
@@ -37,8 +37,10 @@ export function SampleLearningDetails({ sample }: { sample: SampleLearning }) {
       </ul>
       {noFinding && <p>“无发现”是数据集条目，可能受原报告和标注完整性影响。</p>}
       <p><strong>训练关系</strong> {sample.training_model}。{splitLabels[sample.training_split]}</p>
-      <p><strong>学习问题</strong> {sample.question}</p>
-      <p><strong>对照操作</strong> {sample.comparison}</p>
+      {showLearning && <>
+        <p><strong>学习问题</strong> {sample.question}</p>
+        <p><strong>对照操作</strong> {sample.comparison}</p>
+      </>}
       <p>
         <a href={sample.source_url} target="_blank" rel="noreferrer">{sample.source_name}</a>
         {" · 资料版本 "}{sample.version}

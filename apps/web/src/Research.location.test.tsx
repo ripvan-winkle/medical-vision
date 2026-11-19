@@ -42,7 +42,7 @@ function result(id: string, items: object[], sources = evidence) {
         name: "check",
         status: "succeeded",
         error_code: null,
-        result: { issues: [] },
+        result: { issues: [{ code: "numeric_text_review", reference: sources[0].reference }] },
       },
     ],
   };
@@ -61,8 +61,8 @@ function view() {
 }
 
 async function openOriginals() {
-  const disclosure = await screen.findByRole("button", { name: "查看机器原稿与来源" });
-  fireEvent.click(disclosure);
+  fireEvent.click(await screen.findByRole("tab", { name: "待核对" }));
+  fireEvent.click(await screen.findByRole("button", { name: "定位解释" }));
 }
 
 it("uses a keyboard to focus the matching evidence, including a missing score", async () => {
@@ -256,7 +256,7 @@ it("highlights only the exact second sentence and reads the snapshot score even 
   expect(screen.getByText("心影增大 · E2 · 缺少模型分数")).toBeTruthy();
   fireEvent.click(screen.getAllByRole("button", { name: "定位句子" })[0]);
   const mark = await screen.findByLabelText("待核对第 2 句");
-  expect(screen.getByRole("button", { name: "查看机器原稿与来源" }).getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getByRole("region", { name: "机器原稿与来源" })).toBeTruthy();
   expect(mark.textContent).toBe(exact.text);
   expect(document.querySelectorAll("mark")).toHaveLength(1);
   expect(mark.parentElement?.textContent).toBe(snapshot);
@@ -302,11 +302,8 @@ it("keeps zero, missing output and an unlisted source label distinct when knowle
   expect(missing.getByText("缺失")).toBeTruthy();
   expect(missing.getByText("模型未提供本项分数。")).toBeTruthy();
   expect(zero.queryByText("原资料未标本项，可能存在漏标。")).toBeNull();
-  await userEvent.click(zero.getByRole("button", { name: "对照肺不张的原标注" }));
-  const comparison = await screen.findByRole("dialog", { name: "对照样例原标注" });
-  expect(within(comparison).getByText(/原资料未标本项，可能存在漏标。/)).toBeTruthy();
-  await userEvent.click(within(comparison).getByRole("button", { name: /close|关闭/i }));
-
+  expect(zero.queryByRole("button", { name: "对照肺不张的原标注" })).toBeNull();
+  expect(zero.queryByRole("button", { name: "追问肺不张" })).toBeNull();
   await userEvent.click(zero.getByRole("button", { name: "查看肺不张的通用知识" }));
   expect(await screen.findByText("知识读取失败。")).toBeTruthy();
   expect(screen.getByRole("button", { name: "重试读取" })).toBeTruthy();
@@ -324,9 +321,9 @@ it("shows shared local wording once while preserving each original evidence link
   render(view());
   const panel = within(await screen.findByRole("tabpanel", { name: "解释" }));
   expect(panel.getByRole("heading", { name: "总体解读" })).toBeTruthy();
-  expect(panel.getByRole("button", { name: "查看机器原稿与来源" }).getAttribute("aria-expanded")).toBe("false");
+  expect(panel.queryByRole("region", { name: "机器原稿与来源" })).toBeNull();
   await openOriginals();
-  expect(panel.getAllByText(text)).toHaveLength(1);
+  expect(await panel.findAllByText(text)).toHaveLength(1);
   expect(panel.getAllByRole("button", { name: /^定位.+的证据/ })).toHaveLength(5);
   expect(panel.getByText(/0\.4000/)).toBeTruthy();
 });

@@ -320,6 +320,7 @@ function RunResultForId({
   const guideState = location.state?.researchGuideReturn as ResearchGuideReturn | undefined;
   const guideReturn = memory?.active && guideState?.owner === memory.owner && guideState?.runId === id
     ? guideState : undefined;
+  const [runHistoryOpen, setRunHistoryOpen] = useState(location.hash === "#reanalyze");
   const [showProgress, setShowProgress] = useState(
     () => location.state?.showProgress === true,
   );
@@ -641,7 +642,7 @@ function RunResultForId({
               <div className="evaluation-actions">
                 <Button onClick={() => setDetails("source")}>模型来源</Button>
                 <Button aria-label="评价" onClick={() => setDetails("evaluation")}>评价</Button>
-                <RevisionShortcuts runId={run.id} onIdentityFailure={onIdentityFailure} />
+                <RevisionShortcuts runId={run.id} onIdentityFailure={onIdentityFailure} onHistory={() => setRunHistoryOpen(true)} />
               </div>
             )
           }
@@ -689,7 +690,15 @@ function RunResultForId({
             <Drawer title={details === "source" ? "模型来源" : "评价证据"}
               className="research-detail-drawer" open={details !== null}
               onClose={() => setDetails(null)} size="min(480px, 100vw)">
-              {details === "source" && <ModelSource run={run} />}
+              {details === "source" && <>
+                <ModelSource run={run} />
+                {explanation && <dl className="evaluation-facts">
+                  <dt>解释来源</dt><dd>{sourceLabel}</dd>
+                  <dt>解释提供方</dt><dd>{String(explanationResult?.provider || "未记录")}</dd>
+                  <dt>解释模型</dt><dd>{String(explanationResult?.model || "未记录")}</dd>
+                  <dt>提示词版本</dt><dd>{String(explanationResult?.prompt_version || "未记录")}</dd>
+                </dl>}
+              </>}
               {details === "evaluation" && <>
                 <ResearchEvaluation run={run} />
                 <div className="evaluation-actions evaluation-drawer-actions">
@@ -811,7 +820,6 @@ function RunResultForId({
                         ? "五项结果和解释已可查看，工程核对仍在进行。"
                         : "五项证据已可查看，逐项解释尚未完成。"}</p>
                     )}
-                    {learning && <p><strong>本例学习问题</strong> {learning.question}</p>}
                     {Object.entries(canonicalLabels).map(
                       ([reference, label]) => {
                         const item = evidenceItems.find(
@@ -860,23 +868,6 @@ function RunResultForId({
                                     onClick={() => setSelectedEvidence(reference)}
                                   >
                                     查看依据
-                                  </Button>
-                                )}
-                                {learning && item && (
-                                  <Button type="link" aria-label={`对照${label}的原标注`}
-                                    onClick={() => setSampleComparison(reference)}>
-                                    对照原标注
-                                  </Button>
-                                )}
-                                {reviewOriginals && item && (
-                                  <Button type="link" aria-label={`追问${label}`}
-                                    onClick={() => {
-                                      setOverviewQuestion(null);
-                                      setQuestionTarget(reference);
-                                      setTab("followups");
-                                      requestAnimationFrame(() => document.getElementById("followup-question")?.focus());
-                                    }}>
-                                    追问本项
                                   </Button>
                                 )}
                                 <Button
@@ -969,22 +960,11 @@ function RunResultForId({
                 >
                   <OverallReading evidence={evidenceItems} waiting={activeRun} />
                   {draftNotice && <p role="status">{draftNotice}。解读仍依据本次模型输出。</p>}
-                  <Disclosure label="查看机器原稿与来源" open={machineExpanded} onOpenChange={setMachineExpanded}
-                    className="research-machine-originals">
+                  {machineExpanded && <section className="research-machine-originals" aria-label="机器原稿与来源">
                     <div className="research-original-text">
                       <p>机器文字基于结构化分数，未经人工核实。请结合证据核对原稿中没有依据的部位表述。工程核对通过不代表正文已验证。</p>
                     {explanation ? (
                       <>
-                        <p>
-                          来源：{sourceLabel}；提供方：
-                          {String(explanationResult?.provider || "未记录")}
-                          ；模型：
-                          {String(explanationResult?.model || "未记录")}
-                          ；提示词版本：
-                          {String(
-                            explanationResult?.prompt_version || "未记录",
-                          )}
-                        </p>
                         {sharedOriginal && <p><strong>五项原稿的共同说明</strong> {sharedOriginal}</p>}
                         {explanation.map((x, index) => {
                           const evidence = evidenceItems.find(item => item.reference === x.reference);
@@ -1054,15 +1034,15 @@ function RunResultForId({
                       </p>
                     )}
                     </div>
-                    {run.evidence && (
+                  </section>}
+                  {run.evidence && (
                     <TrialExplanations
                       runId={run.id}
                       evidence={run.evidence.items}
                       onEvidence={setSelectedEvidence}
                       onIdentityFailure={onIdentityFailure}
                     />
-                    )}
-                  </Disclosure>
+                  )}
                   {run.evidence && (
                     <LocalExplanation
                       runId={run.id}
@@ -1194,7 +1174,16 @@ function RunResultForId({
                 </div>
               </div>
             )}
-            {run && memory && <RunGroups key={`${run.id}:${memory.owner}`} selectedRun={run.id} selectedStatus={run.status} recordId={run.record_id} onIdentityFailure={onIdentityFailure}/>}
+            {!displayProgress && <Drawer
+              title="运行历史"
+              className="research-detail-drawer"
+              open={runHistoryOpen}
+              onClose={() => setRunHistoryOpen(false)}
+              size="min(560px, 100vw)"
+            >
+              <RunGroups key={`${run.id}:${memory?.owner}`} selectedRun={run.id} selectedStatus={run.status}
+                recordId={run.record_id} onIdentityFailure={onIdentityFailure} embedded />
+            </Drawer>}
             {learning && (
               <Drawer
                 title="对照样例原标注"
@@ -1255,7 +1244,6 @@ function RunResultForId({
                   </div>
                   <h3 className="detail-section-title">区域与侧别</h3>
                   <div className="detail-facts">
-                    <Button type="link" onClick={() => setOriginalOpen(true)}>在原图查看当前发现</Button>
                     <div className="detail-fact"><span>侧别</span><span>本次运行未提供侧别信息</span></div>
                     <div className="detail-fact"><span>响应图</span><span>本次未评价</span></div>
                   </div>

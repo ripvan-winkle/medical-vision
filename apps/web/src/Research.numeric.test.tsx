@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { RunResult } from "./Research";
 afterEach(() => {
@@ -154,6 +154,7 @@ it.each([
       </Routes>
     </MemoryRouter>,
   );
+  fireEvent.click(await screen.findByRole("button", { name: "模型来源" }));
   expect(
     (await screen.findAllByText(new RegExp(expected.replace(/[（）]/g, "."))))
       .length,

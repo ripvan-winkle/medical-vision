@@ -550,13 +550,13 @@ it("opens sample provenance and read-only preview without staging or starting a 
 });
 
 it.each([
-  ["candidate", "计划使用 v0.15-five-label-cnn-v2", true],
-  ["missing", "模型配置缺失，无法确认计划版本", false],
-  ["invalid", "模型配置无效，无法确认计划版本", false],
-  ["legacy", "配置信息不足，无法确认计划版本", false],
+  ["candidate", /v0.15-five-label-cnn-v2/],
+  ["missing", "模型配置缺失"],
+  ["invalid", "模型配置无效"],
+  ["legacy", "拟用模型及预处理未能确认"],
 ])(
-  "shows %s configuration before confirmation without running a model",
-  async (status, message, hasCandidate) => {
+  "shows %s configuration and keeps the preview and confirmation gate",
+  async (status, model) => {
     const fetchMock = vi.fn((path: string) => {
       if (!path.startsWith("/api/image-inputs/"))
         throw new Error("Unexpected request");
@@ -580,6 +580,7 @@ it.each([
                       status === "candidate"
                         ? "grayscale-bilinear-224-div255-v1"
                         : null,
+                    explanation_source: "local_rules",
                   },
           }),
         ),
@@ -596,11 +597,21 @@ it.each([
         </Routes>
       </MemoryRouter>,
     );
-    expect(await screen.findByText(new RegExp(message))).toBeTruthy();
-    expect(
-      screen.getByRole("button", { name: "开始分析" }),
-    ).toBeTruthy();
-    expect(!!screen.queryByText(/权重尚未验证/)).toBe(hasCandidate);
+    expect(await screen.findByRole("heading", { name: "基本信息" })).toBeTruthy();
+    expect(screen.getByText("本机上传 · 2 × 2")).toBeTruthy();
+    expect(screen.getByText("肺不张")).toBeTruthy();
+    expect(screen.getByText(model)).toBeTruthy();
+    const start = screen.getByRole<HTMLButtonElement>("button", { name: "开始分析" });
+    const accepted = screen.getByRole("checkbox", { name: "我确认这是用于研究的正位胸片" });
+    const destination = screen.getByRole("button", { name: "解释服务会接收哪些内容" });
+    expect(destination.compareDocumentPosition(start) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(start.disabled).toBe(true);
+    fireEvent.load(screen.getByRole("img", { name: "已选择的影像预览" }));
+    expect(start.disabled).toBe(true);
+    fireEvent.click(accepted);
+    expect(start.disabled).toBe(false);
+    fireEvent.click(destination);
+    expect(await screen.findByText(status === "legacy" ? /解释配置未读取。外发须另行授权/ : /当前配置不向外部解释服务发送资料/)).toBeTruthy();
     expect(
       fetchMock.mock.calls.every(([path]) => !String(path).includes("/runs")),
     ).toBe(true);

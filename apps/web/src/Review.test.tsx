@@ -109,6 +109,7 @@ it("edits five local opinions, preserves reasons and original evidence, and loca
   fireEvent.change(screen.getByLabelText("总体备注"), {
     target: { value: "本地备注" },
   });
+  fireEvent.click(screen.getByRole("button", { name: "按句对照并编辑肺不张" }));
   expect(screen.getAllByText(/a的肺不张机器原稿/).length).toBeGreaterThan(0);
   expect(within(screen.getByLabelText("积液的证据 E3")).getByText("缺失")).toBeTruthy();
   fireEvent.click(screen.getByText("编辑人工解释"));

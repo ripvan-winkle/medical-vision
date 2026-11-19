@@ -58,7 +58,6 @@
 .research-local-reading .ant-btn { margin-top: var(--space-1); }
 .research-reading-card,
 .research-machine-originals { margin-bottom: var(--space-3); }
-.research-machine-originals .ant-collapse-content,
 .research-original-text { overflow-wrap: anywhere; }
 .research-workspace .evidence-detail-row .evidence-actions {
   min-width: 0;

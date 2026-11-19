@@ -11,7 +11,7 @@ import { useDraftMemory } from "./DraftMemory";
 import { analysisLabels, applyFilters, readFilters, reviewLabels, sortLabels, sourceLabels, withRecordList, type FilterKey } from "./recordQuery";
 import { RecordOrganization } from "./RecordOrganization";
 import { useIsMobileViewport } from "./ui-contract/components/useIsMobileViewport";
-import { Checkbox, ConfigProvider, DatePicker, Form, Modal, Tooltip, type TableProps } from "antd";
+import { Checkbox, ConfigProvider, DatePicker, Drawer, Form, Modal, Tooltip, type TableProps } from "antd";
 import zhCN from "antd/locale/zh_CN";
 import dayjs from "dayjs";
 import { Copy, Eye, RotateCcw, ZoomIn, ZoomOut } from "lucide-react";
@@ -520,6 +520,7 @@ function ConfirmForId({
     [discarding, setDiscarding] = useState(false),
     [accepted, setAccepted] = useState(false),
     [previewReady, setPreviewReady] = useState(false);
+  const [sampleSourceOpen, setSampleSourceOpen] = useState(false);
   const life = useRef<AbortController | null>(null);
   const submitting = useRef(false);
   const nav = useNavigate();
@@ -591,6 +592,19 @@ function ConfirmForId({
       if (!signal.aborted) setBusy(false);
     }
   }
+  const settings = details?.research_settings;
+  const modelStatus = settings?.cv_status === "invalid" ? "模型配置无效"
+    : settings?.cv_status === "missing" ? "模型配置缺失" : null;
+  const isSample = details?.source_kind === "sample";
+  const external = settings?.explanation_source === "external";
+  const explanationModel = external
+    ? [settings.explanation_provider, settings.explanation_model].filter(Boolean).join(" / ") || "接收方未记录"
+    : settings?.explanation_source === "test_transport"
+      ? "模拟传输"
+      : settings?.explanation_source === null || settings?.explanation_source === "local_rules"
+        ? "本机规则"
+        : "解释配置未读取";
+  const visionModel = modelStatus || (settings?.cv_status === "candidate" ? settings.cv_model_version : null) || "拟用模型及预处理未能确认";
   return (
     <PageFrame kind="workspace">
       <PageHeader
@@ -598,71 +612,44 @@ function ConfirmForId({
         leading={<BackIconButton to="/" label="重新选择" disabled={busy || discarding} beforeNavigate={discard} />}
       />
       {details ? (
-        <div className="confirm-layout">
-          <Viewer
-            src={`/api/image-inputs/${id}/image`}
-            onReady={setPreviewReady}
-          />
-          <SurfaceCard bodyStyle={{ paddingBlock: "10px 15px" }}>
-            <div className="detail-facts">
-              <h3 className="detail-section-title">基本信息</h3>
-              <div className="detail-fact"><span>来源</span><span>{details.source_label}</span></div>
-              <div className="detail-fact"><span>尺寸</span><span>{details.width} × {details.height}</span></div>
-              <div className="detail-fact"><span>视位证据</span><span>{details.view_evidence}</span></div>
-              <div className="detail-fact"><span>来源类型</span><span>{details.source_kind === "sample" ? "研究样例" : "本人上传"}</span></div>
-              <div className="detail-fact"><span>输入要求</span><span>单张 PNG / JPEG 正位胸片；视位需人工确认。</span></div>
-              <div className="detail-fact"><span>记录与运行</span><span>开始分析时创建记录，并记录创建与更新时间。</span></div>
-              {details.sample_learning && (
-                <>
-                  <h3 className="detail-section-title">本例学习问题</h3>
-                  <p>{details.sample_learning.question}</p>
-                  <Disclosure label="查看样例来源与原标注">
-                    <SampleLearningDetails sample={details.sample_learning} />
-                  </Disclosure>
-                </>
-              )}
-              <h3 className="detail-section-title">本次分析范围</h3>
-              <div className="scope-tags">
-                {Object.values(canonicalLabels).map(label => <StatusTag key={label} status="info">{label}</StatusTag>)}
-              </div>
-              <div className="gray-6-text">固定五项，不增减、不新增病种。</div>
-              <h3 className="detail-section-title">拟用模型</h3>
-              <div className="detail-fact"><span>本地研究模型</span><span>
-                {details.research_settings?.cv_status === "candidate" &&
-                details.research_settings.cv_model_version &&
-                details.research_settings.cv_preprocessing_version
-                  ? `计划使用 ${details.research_settings.cv_model_version}；预处理 ${details.research_settings.cv_preprocessing_version}。配置可识别，权重尚未验证，实际运行结果以运行记录为准。`
-                  : details.research_settings?.cv_status === "invalid"
-                    ? "模型配置无效，无法确认计划版本。"
-                    : details.research_settings?.cv_status === "missing"
-                      ? "模型配置缺失，无法确认计划版本。"
-                      : "配置信息不足，无法确认计划版本。"}
-                </span>
-              </div>
-              <div>请仅使用获准在本机研究的影像。应用解码后移除原文件元数据，另存 PNG，并在本机进行图像分析。</div>
-              <Disclosure label="查看数据去向">
-                <p>
-                  选择图片只在本机暂存。点击“开始分析”将创建本人记录并启动研究运行。
-                </p>
-                <p>
-                  默认使用本机规则解释。若有单独授权，外部解释请求的结构化证据字段为
-                  reference、label、score，并附固定系统提示；不发送影像像素或记录编号。外发须另行授权。
-                </p>
-                <p>
-                  解释服务：
-                  {details.research_settings?.explanation_source === "external"
-                    ? `已配置 ${details.research_settings.explanation_provider || "提供方未记录"} / ${details.research_settings.explanation_model || "模型未记录"}，并不表示已授权外发`
-                    : details.research_settings?.explanation_source ===
-                        "test_transport"
-                      ? "测试传输（未外发）"
-                      : details.research_settings
-                        ? "未配置外部解释服务"
-                        : "配置信息未提供"}
-                  。
-                </p>
-              </Disclosure>
+        <div className="confirm-layout confirm-study">
+          <Viewer src={`/api/image-inputs/${id}/image`} onReady={setPreviewReady} />
+          <SurfaceCard className="confirm-study-card">
+            <h2 className="detail-section-title">基本信息</h2>
+            <dl className="detail-facts confirm-study-facts">
+              <div className="detail-fact"><dt>名称</dt><dd>{details.display_name || details.source_label}</dd></div>
+              <div className="detail-fact"><dt>来源</dt><dd>
+                {isSample ? "内置示例" : "本机上传"} · {details.width} × {details.height}
+                {isSample && <Button type="link" size="small" onClick={() => setSampleSourceOpen(true)}>样例来源与原标注</Button>}
+              </dd></div>
+              <div className="detail-fact"><dt>输入要求</dt><dd>单张正位胸片 · PNG / JPEG · 最大 10 MiB</dd></div>
+            </dl>
+            <h2 className="detail-section-title">本次分析范围</h2>
+            <div className="confirm-scope">
+              {Object.values(canonicalLabels).map(label => <StatusTag key={label} status="info">{label}</StatusTag>)}
             </div>
+            <p className="gray-6-text">固定五项，不增减、不新增病种。</p>
+            <h2 className="detail-section-title">拟用模型</h2>
+            <dl className="detail-facts confirm-study-facts">
+              <div className="detail-fact"><dt>视觉模型</dt><dd>
+                {visionModel}
+                {settings?.cv_status === "candidate" && settings.cv_preprocessing_version && <> · {settings.cv_preprocessing_version}</>}
+              </dd></div>
+              <div className="detail-fact"><dt>解释模型</dt><dd>{explanationModel}</dd></div>
+              <div className="detail-fact"><dt>校准</dt><dd className="confirm-data-emphasis">未提供校准曲线，输出不可读作概率</dd></div>
+            </dl>
+            <Disclosure label="解释服务会接收哪些内容">
+              <ul className="confirm-service-data">
+                <li>独立授权后的请求仅包含五项编号、标签、原始分数（缺失保留为空）及固定系统提示。</li>
+                <li className="confirm-data-emphasis">{external
+                  ? "仅在本次另有有效授权时发送。影像像素、尺寸、哈希、来源和记录编号留在本机。"
+                  : explanationModel === "解释配置未读取"
+                    ? "解释配置未读取。外发须另行授权，影像保存在本机。"
+                    : "当前配置不向外部解释服务发送资料，影像保存在本机。"}</li>
+              </ul>
+            </Disclosure>
             <form onSubmit={submit}>
+              <p className="gray-6-text">请使用获准研究的影像。仅供研究与学习，不构成诊断。</p>
               <Checkbox
                 className="check"
                 checked={accepted}
@@ -687,6 +674,18 @@ function ConfirmForId({
           </Typography.Text>
         )
       )}
+      <Drawer title="样例来源与原标注"
+        open={sampleSourceOpen} onClose={() => setSampleSourceOpen(false)} size="min(480px, 100vw)"
+        className="confirm-study-details">
+        {details && <>
+          {details.sample_learning
+            ? <SampleLearningDetails sample={details.sample_learning} showLearning={false} />
+            : <p>样例原标注资料未提供。</p>}
+          <p>视位证据 {details.view_evidence || "未记录"}</p>
+          <p>输入摘要 {details.input_sha256 || "未记录"}</p>
+          <p>保存摘要 {details.saved_sha256 || "未记录"}</p>
+        </>}
+      </Drawer>
       {error && <Alert type="error" showIcon title={error} />}
     </PageFrame>
   );

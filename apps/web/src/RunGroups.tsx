@@ -7,7 +7,7 @@ import { RouteButton } from "./RouteButton";
 import { Alert, Button, SurfaceCard } from "./ui-contract/components";
 import { Modal } from "antd";
 
-type Props = {recordId:string; selectedRun?:string; selectedStatus?:string; historyOnly?:boolean; recordsQuery?:string; onIdentityFailure:(reason:"401"|"503")=>void};
+type Props = {recordId:string; selectedRun?:string; selectedStatus?:string; historyOnly?:boolean; embedded?:boolean; recordsQuery?:string; onIdentityFailure:(reason:"401"|"503")=>void};
 type Groups = {
   current_id:string|null;
   items:{id:string;run_number:number;status:string;created_at:string;version_count:number}[];
@@ -24,7 +24,7 @@ function readPending(recordId:string,owner:string|null):Pending|null {
   } catch { return null; }
 }
 
-export function RunGroups({recordId,selectedRun,selectedStatus,historyOnly=false,recordsQuery,onIdentityFailure}:Props) {
+export function RunGroups({recordId,selectedRun,selectedStatus,historyOnly=false,embedded=false,recordsQuery,onIdentityFailure}:Props) {
   const memory=useDraftMemory();
   const owner=memory?.owner ?? null;
   const active=memory?.active ?? true;
@@ -142,7 +142,7 @@ export function RunGroups({recordId,selectedRun,selectedStatus,historyOnly=false
   if (!active) return null;
   const canStart=Boolean(!historyOnly && selectedRun && data?.current_id===selectedRun &&
     !data.items.some(item=>item.status==="running"||item.status==="queued"));
-  return <SurfaceCard title="运行历史">
+  const content = <>
     {loadError ? <><Alert type="error" title="运行历史读取失败。"/><Button onClick={()=>setRefresh(n=>n+1)}>重试运行历史</Button></> :
       !data ? <p role="status">正在读取运行历史…</p> : !data.items.length ? <p>尚未开始分析。</p> :
       <ul>{data.items.map(run=><li key={run.id}>
@@ -168,5 +168,6 @@ export function RunGroups({recordId,selectedRun,selectedStatus,historyOnly=false
       {phase==="rejected"&&<Button onClick={()=>{updatePending(null);setDialog(false);setRefresh(n=>n+1);}}>结束此发起并刷新</Button>}
       <Button disabled={phase==="sending"} onClick={close}>关闭</Button>
     </Modal>
-  </SurfaceCard>;
+  </>;
+  return embedded ? content : <SurfaceCard title="运行历史">{content}</SurfaceCard>;
 }
