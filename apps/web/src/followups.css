@@ -28,6 +28,7 @@
 }
 .followups-composer {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   gap: 10px;
   padding-block: 12px 8px;
@@ -85,3 +86,30 @@
 .followups-source-drawer.ant-drawer-open .ant-drawer-content-wrapper {
   transform: none !important;
 }
+
+.followup-thread { min-width: 0; }
+.followup-turn-source { color: var(--color-text-muted); font-size: 12px; }
+.followup-quote-tags { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: var(--space-1); min-width: 0; }
+.followup-quote-tag {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  gap: var(--space-1);
+  padding-inline-start: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+}
+.followup-quote-tag > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.followup-quote-action {
+  position: fixed;
+  inset-inline-end: var(--space-4);
+  inset-block-end: var(--space-4);
+  z-index: 10;
+  max-width: calc(100vw - 32px);
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-2);
+}
+.followup-quote-action p { margin: var(--space-1) 0 0; }

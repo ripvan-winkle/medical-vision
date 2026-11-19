@@ -20,6 +20,7 @@ import { canonicalLabels, ScoreExplanation, type ReviewOriginal } from "./Review
 import { RunGroups } from "./RunGroups";
 import { RevisionShortcuts } from "./RevisionShortcuts";
 import { ConnectedReview } from "./ConnectedReview";
+import { QuoteSelection, type QuoteRequest } from "./QuoteSelection";
 import { checkIssueText, matchCheckSentence, RunCheckedText, type CheckIssue } from "./RunCheckedText";
 import { useDraftMemory } from "./DraftMemory";
 import { SampleLearningDetails, sourceLabelComparison } from "./SampleLearning";
@@ -352,6 +353,7 @@ function RunResultForId({
     [draftStatus, setDraftStatus] = useState("草稿状态核对中"),
     [formalStatus, setFormalStatus] = useState("正式版本状态核对中");
   const life = useRef<AbortController | null>(null);
+  const [followupQuote, setFollowupQuote] = useState<QuoteRequest | null>(null);
   const workspace = useRef<HTMLDivElement>(null);
   const overviewTrigger = useRef<HTMLElement | null>(null);
   const restoredGuide = useRef(false);
@@ -1080,7 +1082,7 @@ function RunResultForId({
                               <strong>
                                 {label}（{x.reference}）
                               </strong>
-                              ：{sentence ? <span className="research-sentence-text">
+                              ：{sentence ? <span className="research-sentence-text" data-quote-reference={x.reference} data-quote-base="machine">
                                 {x.text.slice(0, sentence.start + sentence.raw.length - sentence.raw.trimStart().length)}
                                 <mark aria-label={`待核对第 ${location?.number} 句`}>{sentence.raw.trim()}</mark>
                                 {sentence.raw.slice(sentence.raw.trimEnd().length)}{x.text.slice(sentence.end)}
@@ -1111,7 +1113,7 @@ function RunResultForId({
                                 setSelectedEvidence(evidence.reference);
                               })}
                             />}
-                            {location && !sentence && !displayedSharedOriginal && typeof x.text === "string" && <p>{x.text}</p>}
+                            {location && !sentence && !displayedSharedOriginal && typeof x.text === "string" && <p data-quote-reference={x.reference} data-quote-base="machine">{x.text}</p>}
                             {location && evidence && (
                               <section className="research-sentence-evidence" aria-label="定位依据">
                                 {sentence && <p>{location.reason}</p>}
@@ -1227,6 +1229,9 @@ function RunResultForId({
                   <Followups
                     key={`${run.id}:${memory?.owner ?? "anonymous"}:${memory?.epoch ?? 0}`}
                     runId={run.id}
+                    recordId={run.record_id}
+                    incomingQuote={followupQuote}
+                    onQuoteReceived={() => setFollowupQuote(null)}
                     ready={!!reviewOriginals}
                     onEvidence={setSelectedEvidence}
                     onIdentityFailure={onIdentityFailure}
@@ -1334,6 +1339,11 @@ function RunResultForId({
                 </div>
               )}
             </Drawer>
+            {!displayProgress && <QuoteSelection root={workspace} runId={run.id} onQuote={quote => {
+              setFollowupQuote(quote);
+              setTab("followups");
+              requestAnimationFrame(() => document.getElementById("followup-question")?.focus());
+            }} />}
             {originalOpen && memory && (
               <RunImageViewer
                 runId={run.id}

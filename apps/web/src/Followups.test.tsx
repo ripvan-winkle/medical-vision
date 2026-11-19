@@ -428,3 +428,33 @@ it("does not apply a late submission receipt after switching body identity", asy
   );
   expect(within(screen.getByRole("combobox", { name: "正文依据" }).closest(".ant-select")!).getByTitle("已保存版本 v1")).toBeTruthy();
 });
+
+it("pages an owned record conversation and opens a frozen quote from an earlier run", async () => {
+  const { MemoryRouter } = await import("react-router");
+  const quote = {
+    run_id: "older-run", base: "machine", kind: "body" as const, reference: "E1",
+    text: "原句", start: 1, end: 3, body_sha256: "0".repeat(64),
+    record_id: "record", body_key: "machine:old", label: "机器原稿",
+  };
+  const earlier = {
+    id: "earlier", run_id: "older-run", run_number: 1, label: "机器原稿", created_at: "2026-11-18",
+    question: "更早的问题", status: "succeeded", answer: { text: "更早的回答", references: [] },
+    quotes: [quote],
+  };
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    if (url.endsWith("/quotes/0")) return json({ quote: { ...quote, body: "这原句可回访。" } });
+    if (url.includes("record-followups?")) return json({ record_id: "record", items: [earlier], next_cursor: null });
+    if (url.endsWith("record-followups")) return json({ record_id: "record", items: [{
+      ...earlier, id: "current", run_id: "run-1", run_number: 2, question: "当前问题", quotes: [], created_at: "2026-11-19",
+    }], next_cursor: "page-2" });
+    if (url.endsWith("/revisions")) return json({ items: [], next_cursor: null });
+    return json({ run_id: "run-1", base: "machine", label: "机器原稿", items: [] });
+  }));
+  render(<MemoryRouter><Followups {...props} recordId="record" /></MemoryRouter>);
+  expect(await screen.findByText("当前问题")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "查看更早对话" }));
+  expect(await screen.findByText("更早的问题")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "打开来源运行" }).getAttribute("href")).toBe("/runs/older-run");
+  fireEvent.click(screen.getByRole("button", { name: /回到原句/ }));
+  await waitFor(() => expect(document.querySelector(".ant-drawer mark")?.textContent).toBe("原句"));
+});

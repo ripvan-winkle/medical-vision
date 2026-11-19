@@ -178,7 +178,9 @@ function clearMarkers() {
         key?.startsWith(SAVE_PREFIX) ||
         key?.startsWith(CHECK_PREFIX) ||
         key?.startsWith(reanalysisPrefix) ||
-        key?.startsWith(continuationPrefix)
+        key?.startsWith(continuationPrefix) ||
+        key?.startsWith("vision-followup:") ||
+        key?.startsWith("vision-followup-base:")
       )
         sessionStorage.removeItem(key);
     }
@@ -190,6 +192,10 @@ function clearForeignMarkers(owner: string) {
   try {
     for (let index = sessionStorage.length - 1; index >= 0; index--) {
       const key = sessionStorage.key(index);
+      if (key?.startsWith("vision-followup:") || key?.startsWith("vision-followup-base:")) {
+        if (key.split(":")[1] !== owner) sessionStorage.removeItem(key);
+        continue;
+      }
       if (
         !key?.startsWith(PREFIX) &&
         !key?.startsWith(SAVE_PREFIX) &&

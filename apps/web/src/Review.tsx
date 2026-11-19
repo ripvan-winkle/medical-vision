@@ -30,6 +30,8 @@ type Props = {
   syncPanel?: ReactNode;
   sentenceBasis?: { label: string; texts: Record<string, string> } | null;
   readOnly?: boolean;
+  quoteBase?: string;
+  quoteBlocked?: boolean;
 };
 
 export function ScoreExplanation() {
@@ -60,6 +62,8 @@ export function Review({
   syncPanel,
   sentenceBasis,
   readOnly = false,
+  quoteBase = "machine",
+  quoteBlocked = false,
 }: Props) {
   const [items, setItems] = useState<Record<string, Item>>(() =>
     Object.fromEntries(
@@ -225,10 +229,10 @@ export function Review({
             </div>
             {sentenceItem !== original.reference && (
               <div className="review-compare research-sentence-text">
-                <p>{item.text}</p>
+                <p data-quote-reference={original.reference} data-quote-base={quoteBase} data-quote-blocked={quoteBlocked}>{item.text}</p>
                 <details className="ui-native-disclosure">
                   <summary><DownOutlined aria-hidden="true" />初始解释</summary>
-                  <p>{original.text}</p>
+                  <p data-quote-reference={original.reference} data-quote-base="machine">{original.text}</p>
                 </details>
               </div>
             )}

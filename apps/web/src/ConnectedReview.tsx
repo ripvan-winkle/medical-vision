@@ -897,6 +897,8 @@ function DraftReview({
     return <p role="status">正在核对草稿和身份…</p>;
   if (latest?.is_current_run === false) {
     return <Review originals={originals} initial={entry.content} onLocate={onLocate} readOnly
+      quoteBase={entry.revision ? `draft:${entry.revision}:${entry.base}` : entry.formalBase ?? "machine"}
+      quoteBlocked={entry.dirty || tentative}
       syncPanel={<><ReviewHeading /><Alert type="info" showIcon
         title="此运行已有更新的 Run。可查看本页已有输入和历史版本。"/></>} />;
   }
@@ -905,6 +907,8 @@ function DraftReview({
       key={`${runId}:${resetKey}:${latest?.base ?? ""}`}
       originals={originals}
       initial={entry.content}
+      quoteBase={entry.revision ? `draft:${entry.revision}:${entry.base}` : entry.formalBase ?? "machine"}
+      quoteBlocked={entry.dirty || tentative || mode !== "clean"}
       sentenceBasis={comparisonId ? (comparison?.scope === comparisonScope ? comparison.value : null) : undefined}
       onChange={changed}
       onTentativeChange={reportTentative}

@@ -331,3 +331,106 @@ def test_abandoned_pending_recovers_failed_without_regeneration(ctx):
         result.status_code == 202
         and a.get(root + "/followups").json()["items"][0]["status"] == "succeeded"
     )
+
+
+def test_record_conversation_freezes_owned_quote_across_run_and_retry(ctx):
+    owner, other = ctx["a"], ctx["b"]
+    run, unrelated, other_run = ctx["runs"]
+    root = f"/api/research-runs/{run}"
+    record = owner.get(root).json()["record_id"]
+    source = owner.get(root + "/revision-head").json()["source_digest"]
+    items = {f"E{i}": {"text": None, "opinion": "未复核", "reason": ""} for i in range(1, 6)}
+    base = None
+    versions = []
+    for body in ("甲🙂原句。", "乙🙂第二版。"):
+        items["E1"]["text"] = body
+        response = owner.post(root + "/revisions", json={
+            "base_revision_id": base, "source_digest": source, "items": items, "note": "",
+        }, headers={"Idempotency-Key": str(uuid.uuid4())})
+        assert response.status_code == 201, response.text
+        base = response.json()["revision"]["id"]
+        versions.append((base, body))
+    version, body = versions[0]
+    quote = {
+        "run_id": run, "base": version, "kind": "body", "reference": "E1",
+        "body_sha256": hashlib.sha256(body.encode()).hexdigest(), "start": 1, "end": 4, "text": "🙂原句",
+    }
+    payload = {"base": version, "question": "E1 的分数", "quotes": [quote, quote]}
+    key = str(uuid.uuid4())
+    headers = {"Idempotency-Key": key}
+    for forged, code in [
+        ({**quote, "text": "🙂改句"}, 409),
+        ({**quote, "base": versions[1][0]}, 409),
+        ({**quote, "run_id": unrelated}, 404),
+        ({**quote, "run_id": other_run}, 404),
+    ]:
+        failed = owner.post(root + "/followups", json={**payload, "quotes": [forged]}, headers=headers)
+        assert failed.status_code == code, failed.text
+    def fail(*_args):
+        raise RuntimeError("test local failure")
+    ctx["app"].state.followup_executor = fail
+    sent = owner.post(root + "/followups", json=payload, headers=headers)
+    del ctx["app"].state.followup_executor
+    assert sent.status_code == 202, sent.text
+    old_id = sent.json()["id"]
+    repeat = owner.post(root + "/followups", json=payload, headers=headers)
+    assert repeat.json() == {"id": old_id, "created": False}
+    assert owner.post(root + "/followups", json={**payload, "quotes": []}, headers=headers).status_code == 409
+    retry = owner.post(root + f"/followups/{old_id}/retry", json={"base": version},
+                       headers={"Idempotency-Key": str(uuid.uuid4())})
+    assert retry.status_code == 202, retry.text
+    turn = retry.json()["id"]
+    fresh = owner.post(f"/api/image-records/{record}/runs", json={"expected_run_id": run},
+                       headers={"Idempotency-Key": str(uuid.uuid4())})
+    assert fresh.status_code < 300, fresh.text
+    fresh_root = f"/api/research-runs/{fresh.json()['id']}"
+    assert send(owner, fresh_root, "E2 的分数").status_code == 202
+    listed = owner.get(fresh_root + "/record-followups")
+    assert listed.status_code == 200, listed.text
+    assert [(item["run_number"], item["label"]) for item in listed.json()["items"]] == [
+        (2, "机器原稿"), (1, "已保存版本 v1"),
+    ]
+    assert listed.json()["items"][1]["id"] == turn
+    assert len(listed.json()["items"][1]["quotes"]) == 1
+    assert "body" not in listed.json()["items"][1]["quotes"][0]
+    original = owner.get(root + f"/followups/{turn}/quotes/0").json()["quote"]
+    assert original["body"] == body and original["text"] == "🙂原句"
+    assert other.get(root + f"/followups/{turn}/quotes/0").status_code == 404
+    assert other.get(fresh_root + "/record-followups").status_code == 404
+    assert owner.get(f"/api/research-runs/{unrelated}/record-followups").json()["items"] == []
+    rename = owner.put(f"/api/image-records/{record}/organization", json={
+        "expected_version": 0, "display_name": "同一影像的新名字",
+    })
+    assert rename.status_code == 200, rename.text
+    assert owner.get(fresh_root + "/record-followups").json() == listed.json()
+
+
+def test_record_conversation_pages_have_no_gap_or_duplicates(ctx):
+    owner = ctx["a"]
+    root = f"/api/research-runs/{ctx['runs'][0]}"
+    for i in range(23):
+        response = send(owner, root, f"E2 的分数 {i}")
+        assert response.status_code == 202, response.text
+    page = owner.get(root + "/record-followups").json()
+    cursor = page["next_cursor"]
+    assert len(page["items"]) == 20 and cursor
+    older = owner.get(root + "/record-followups", params={"cursor": cursor}).json()
+    assert older["next_cursor"] is None
+    questions = [turn["question"] for turn in page["items"] + older["items"]]
+    assert questions == [f"E2 的分数 {i}" for i in reversed(range(23))]
+    other_root = f"/api/research-runs/{ctx['runs'][1]}"
+    assert owner.get(other_root + "/record-followups", params={"cursor": cursor}).status_code == 400
+
+
+def test_quote_migration_preserves_legacy_projection(ctx, tmp_path):
+    migration = ROOT / "apps/api/migrations/023_followup_quotes.sql"
+    (tmp_path / migration.name).write_text(migration.read_text())
+    with ctx["engine"].begin() as conn:
+        conn.execute(text("CREATE TEMP TABLE vision_followup_turns (question text) ON COMMIT DROP"))
+        conn.execute(text("CREATE TEMP TABLE vision_schema_version (version integer PRIMARY KEY) ON COMMIT DROP"))
+        conn.execute(text("INSERT INTO vision_followup_turns VALUES ('legacy')"))
+        apply_migrations(conn, tmp_path)
+        apply_migrations(conn, tmp_path)
+        assert conn.execute(text("SELECT question FROM vision_followup_turns")).scalar_one() == "legacy"
+        assert conn.execute(text("SELECT quotes FROM vision_followup_turns")).scalar_one() == []
+        assert conn.execute(text("SELECT version FROM vision_schema_version")).scalar_one() == 23

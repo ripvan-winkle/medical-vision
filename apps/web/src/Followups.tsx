@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Drawer, Empty } from "antd";
 import { Send } from "lucide-react";
+import { Link } from "react-router";
 import { useDraftMemory } from "./DraftMemory";
 import { SummaryButton } from "./SummaryButton";
 import { request } from "./identity";
@@ -8,13 +9,23 @@ import { Alert, Button, Disclosure, Input, Select, SurfaceCard } from "./ui-cont
 import "./followups.css";
 import { FollowupSources } from "./FollowupSources";
 import { GroundedFollowups } from "./GroundedFollowups";
+import type { FrozenQuote, QuoteRequest } from "./QuoteSelection";
 import type { OverviewQuestion } from "./ResultOverview";
 import { SampleLearningDetails, type SampleLearning } from "./SampleLearning";
 type Turn = {
   id: string;
   operation_id: string;
+  created_at?: string;
+  retry_of?: string;
   question: string;
-  status: "pending" | "failed" | "succeeded";
+  status: string;
+  quotes?: FrozenQuote[];
+  run_id?: string;
+  run_number?: number;
+  base?: string;
+  body_key?: string;
+  label?: string;
+  source?: "local" | "legacy";
   answer: { text: string; references: string[]; sample_source?: SampleLearning } | null;
 };
 type Response = { run_id: string; base: string; label: string; body_key: string; read_only?: boolean; sample_questions?: string[]; items: Turn[] };
@@ -25,7 +36,9 @@ type Bases = {
   history: { key: string; revision: number }[];
   conversations?: Conversation[];
 };
-type Marker = { key: string; question: string; reference?: string };
+type RecordPage = { record_id: string; items: Turn[]; next_cursor: string | null };
+type Marker = { key: string; question: string; reference?: string; quotes?: QuoteRequest[] };
+type QuoteDetail = FrozenQuote & { body: string };
 function readMarker(k: string): Marker | null {
   try {
     const m = JSON.parse(sessionStorage.getItem(k) || "null");
@@ -48,6 +61,9 @@ function writeMarker(k: string, m: Marker | null) {
 export function Followups({
   runId,
   ready,
+  recordId,
+  incomingQuote,
+  onQuoteReceived,
   onEvidence,
   onIdentityFailure,
   conversationOpen = true,
@@ -62,6 +78,9 @@ export function Followups({
 }: {
   runId: string;
   ready: boolean;
+  recordId?: string;
+  incomingQuote?: QuoteRequest | null;
+  onQuoteReceived?: () => void;
   onEvidence: (r: string) => void;
   onIdentityFailure: (r: "401" | "503") => void;
   conversationOpen?: boolean;
@@ -90,6 +109,110 @@ export function Followups({
     [reload, setReload] = useState(0),
     [busy, setBusy] = useState<string | null>(null),
     [notice, setNotice] = useState("");
+  const [quotes, setQuotes] = useState<QuoteRequest[]>([]);
+  const [quoteDetail, setQuoteDetail] = useState<{ status: "loading" | "failed" | "ready"; value?: QuoteDetail } | null>(null);
+  const quoteRequest = useRef<AbortController | null>(null);
+  const quoteTrigger = useRef<HTMLElement | null>(null);
+  const retryKeys = useRef(new Map<string, string>());
+  const [recordPage, setRecordPage] = useState<{ scope: string; value?: RecordPage; error?: boolean }>();
+  const [olderPages, setOlderPages] = useState<{ scope: string; pages: RecordPage[] }>();
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const recordAction = useRef<AbortController | null>(null);
+  const recordScope = JSON.stringify([owner, epoch, recordId, runId]);
+  const recordRoot = `/api/research-runs/${runId}/record-followups`;
+  const recordTimeline = active && recordPage?.scope === recordScope ? recordPage : undefined;
+  const older = olderPages?.scope === recordScope ? olderPages.pages : [];
+  const olderCursor = older.length ? older[older.length - 1].next_cursor : recordTimeline?.value?.next_cursor;
+  const recordTurns = [...(recordTimeline?.value?.items ?? []), ...older.flatMap(page => page.items)];
+  const superseded = new Set(recordTurns.map(turn => turn.retry_of));
+  const recordItems = [...new Map(recordTurns.reverse().map(turn => [turn.id, turn])).values()]
+    .filter(turn => !superseded.has(turn.id))
+    .sort((a, b) => (a.created_at ?? "").localeCompare(b.created_at ?? "") || a.id.localeCompare(b.id));
+  useEffect(() => {
+    if (!incomingQuote) return;
+    if (quotes.length >= 5) setNotice("每个问题最多可引用五段文字。");
+    else if (!quotes.some(quote => JSON.stringify(quote) === JSON.stringify(incomingQuote))) {
+      setQuotes(items => [...items, incomingQuote]);
+      if (incomingQuote.run_id === runId && incomingQuote.kind === "body") {
+        setBase(incomingQuote.base);
+        setHistoryMode(false);
+        setHistorySelection(null);
+        setHistoryReference(null);
+      }
+    }
+    onQuoteReceived?.();
+  }, [incomingQuote, onQuoteReceived, quotes, runId]);
+  useEffect(() => () => {
+    quoteRequest.current?.abort();
+    recordAction.current?.abort();
+    recordAction.current = null;
+  }, [active, recordScope]);
+  useEffect(() => {
+    if (!active || !recordId || !conversationOpen) return;
+    const controller = new AbortController();
+    void request<RecordPage>(recordRoot, { signal: controller.signal }).then(value => {
+      if (controller.signal.aborted) return;
+      if (value.record_id !== recordId || !Array.isArray(value.items)) throw Error("scope");
+      setRecordPage(previous => {
+        const boundary = value.items[value.items.length - 1];
+        const old = previous?.scope === recordScope ? previous.value : undefined;
+        if (!old || !boundary || !value.next_cursor) return { scope: recordScope, value };
+        const displaced = old.items.filter(item => (item.created_at ?? "") < (boundary.created_at ?? "") ||
+          (item.created_at === boundary.created_at && item.id < boundary.id));
+        return { scope: recordScope, value: {
+          ...value, items: [...value.items, ...displaced],
+          next_cursor: displaced.length ? old.next_cursor : value.next_cursor,
+        } };
+      });
+    }).catch(error => {
+      if (controller.signal.aborted) return;
+      if (error instanceof Error && error.message === "401") onIdentityFailure("401");
+      else setRecordPage(previous => ({ scope: recordScope, value: previous?.scope === recordScope ? previous.value : undefined, error: true }));
+    });
+    return () => controller.abort();
+  }, [active, conversationOpen, recordId, recordRoot, recordScope, reload, onIdentityFailure]);
+  async function readOlder() {
+    if (!olderCursor || recordAction.current) return;
+    const controller = new AbortController();
+    recordAction.current = controller;
+    setLoadingOlder(true);
+    try {
+      const value = await request<RecordPage>(`${recordRoot}?cursor=${encodeURIComponent(olderCursor)}`, { signal: controller.signal });
+      if (controller.signal.aborted) return;
+      if (value.record_id !== recordId || !Array.isArray(value.items)) throw Error("scope");
+      setOlderPages({ scope: recordScope, pages: [...older, value] });
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      if (error instanceof Error && error.message === "401") onIdentityFailure("401");
+      else setNotice("更早的对话暂未读取，请重试。");
+    } finally {
+      if (recordAction.current === controller) {
+        recordAction.current = null;
+        setLoadingOlder(false);
+      }
+    }
+  }
+  async function openQuote(turn: Turn, index: number, trigger: HTMLElement) {
+    quoteRequest.current?.abort();
+    const controller = new AbortController();
+    quoteRequest.current = controller;
+    quoteTrigger.current = trigger;
+    setQuoteDetail({ status: "loading" });
+    try {
+      const response = await request<{ quote: QuoteDetail }>(
+        `/api/research-runs/${turn.run_id ?? runId}/followups/${turn.id}/quotes/${index}`, { signal: controller.signal },
+      );
+      if (controller.signal.aborted) return;
+      const { quote } = response;
+      if (!quote || quote.record_id !== recordId || typeof quote.body !== "string" ||
+          Array.from(quote.body).slice(quote.start, quote.end).join("") !== quote.text) throw Error("source");
+      setQuoteDetail({ status: "ready", value: quote });
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      if (error instanceof Error && error.message === "401") onIdentityFailure("401");
+      else setQuoteDetail({ status: "failed" });
+    }
+  }
   const [sampleSource, setSampleSource] = useState<{ scope: string; sample: SampleLearning } | null>(null);
   const [source, setSource] = useState<{
     scope: string;
@@ -221,9 +344,11 @@ export function Followups({
         if (marker && value.items.some((x) => x.operation_id === marker.key)) {
           writeMarker(markerKey, null);
           setQuestion("");
+          setQuotes([]);
           setNotice("");
         } else if (marker) {
           setQuestion(marker.question);
+          setQuotes(marker.quotes ?? []);
           setNotice("上次操作回执未确认；可用原操作标识再次发送。");
         }
       })
@@ -249,6 +374,8 @@ export function Followups({
   const current = active && state?.scope === scope ? state : null,
     items = current?.value?.items ?? [],
     pending = items.some((x) => x.status === "pending");
+  const visibleTurns = recordId && !historyMode ? recordItems : items;
+  const pollingRecord = recordTimeline?.value?.items.slice(0, 20).some(turn => turn.status === "pending");
   const choices = draftChoices?.scope === draftScope ? draftChoices.data : undefined;
   const otherConversations = choices?.conversations?.filter(
     item => item.body_key !== current?.value?.body_key,
@@ -292,10 +419,10 @@ export function Followups({
     focusedOverview.current = overviewQuestion;
   }, [base, conversationOpen, current?.status, overviewQuestion, readOnly]);
   useEffect(() => {
-    if (!pending || !active) return;
+    if ((!pending && !pollingRecord) || !active || !conversationOpen) return;
     const t = setTimeout(() => setReload((x) => x + 1), 1000);
     return () => clearTimeout(t);
-  }, [pending, active, reload]);
+  }, [pending, pollingRecord, active, conversationOpen, reload]);
   async function perform(path: string, body: object, key: string) {
     if (!active || action.current) return;
     const c = new AbortController();
@@ -329,12 +456,12 @@ export function Followups({
     const bodyKey = current?.value?.body_key;
     if (readOnly || !bodyKey || !q || q.length > 500 || pending || busy === scope) return;
     const saved = readMarker(markerKey);
-    if (saved && saved.question !== q) {
+    if (saved && (saved.question !== q || JSON.stringify(saved.quotes ?? []) !== JSON.stringify(quotes))) {
       setNotice("上一操作回执未确认，请先用原问题确认。");
       return;
     }
     const reference = base === "machine" ? overviewQuestion?.reference : undefined;
-    const marker = saved ?? { key: crypto.randomUUID(), question: q, reference };
+    const marker = saved ?? { key: crypto.randomUUID(), question: q, reference, quotes };
     if (!writeMarker(markerKey, marker)) {
       setNotice("浏览器无法保存操作标识，暂不能安全提交，请检查浏览器存储。");
       return;
@@ -344,6 +471,7 @@ export function Followups({
       base, question: q,
       ...(marker.reference ? { reference: marker.reference } : {}),
       body_key: bodyKey,
+      ...(marker.quotes?.length ? { quotes: marker.quotes } : {}),
     }, marker.key);
   }
   async function openSource(turn: string, reference: string) {
@@ -391,7 +519,15 @@ export function Followups({
         method: "DELETE",
         signal: c.signal,
       });
-      if (!c.signal.aborted) setReload((x) => x + 1);
+      if (!c.signal.aborted) {
+        setOlderPages(previous => previous?.scope === recordScope ? {
+          scope: recordScope, pages: previous.pages.map(page => ({ ...page, items: page.items.filter(turn => turn.id !== id) })),
+        } : previous);
+        setRecordPage(previous => previous?.scope === recordScope && previous.value ? {
+          ...previous, value: { ...previous.value, items: previous.value.items.filter(turn => turn.id !== id) },
+        } : previous);
+        setReload(x => x + 1);
+      }
     } catch (e) {
       if (!c.signal.aborted) {
         if (e instanceof Error && e.message === "401") onIdentityFailure("401");
@@ -411,6 +547,12 @@ export function Followups({
       </SurfaceCard>
     );
   const composer = <form className="followups-composer" onSubmit={event => { event.preventDefault(); send(); }}>
+    {!!quotes.length && <div className="followup-quote-tags" aria-label="已引用文字">
+      {quotes.map((quote, index) => <span className="followup-quote-tag" key={`${quote.run_id}:${quote.reference}:${quote.start}:${quote.end}:${quote.body_sha256}`}>
+        <span>{quote.text}</span><Button type="text" size="small" aria-label={`移除引用 ${index + 1}`}
+          onClick={() => setQuotes(items => items.filter((_, position) => index !== position))}>×</Button>
+      </span>)}
+    </div>}
     <Input.TextArea
       id="followup-question"
       aria-label="输入问题"
@@ -490,7 +632,7 @@ export function Followups({
         <>
           <div className={compact ? "followups-compact-composer" : undefined}>
             <p>当前依据：{current.value?.label}{historyMode || current.value?.read_only ? "（只读）" : ""}</p>
-            {compact && !readOnly && <>{notice && <p role="alert">{notice}</p>}{composer}</>}
+            {compact && !readOnly && !recordId && <>{notice && <p role="alert">{notice}</p>}{composer}</>}
           </div>
           {conversationOpen && otherConversations && (
             <Disclosure label={`本次运行的其他正文对话（${otherConversations.length}）`}>
@@ -513,51 +655,67 @@ export function Followups({
               onIdentityFailure={onIdentityFailure}
             />
           )}
-          {conversationOpen && items.length === 0 && (
-            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="当前正文还没有追问。" />
+          {conversationOpen && recordId && !historyMode && recordTimeline?.error && <p role="alert">影像对话读取失败，可重新读取。</p>}
+          {conversationOpen && recordId && !historyMode && !recordTimeline && <p role="status">正在读取影像对话…</p>}
+          {conversationOpen && recordId && !historyMode && olderCursor &&
+            <Button disabled={loadingOlder} onClick={() => void readOlder()}>查看更早对话</Button>}
+          {conversationOpen && visibleTurns.length === 0 && (!recordId || historyMode || recordTimeline?.value) && (
+            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={recordId && !historyMode ? "本张影像还没有追问。" : "当前正文还没有追问。"} />
           )}
-          {conversationOpen &&
-            items.map((turn) => (
+          {conversationOpen && <div className="followup-thread" aria-label="影像对话消息">
+            {visibleTurns.map((turn) => {
+              const turnRun = turn.run_id ?? runId, turnBase = turn.base ?? base;
+              const sameBody = turnRun === runId && (!turn.body_key || turn.body_key === current.value?.body_key);
+              const turnRoot = `/api/research-runs/${turnRun}/followups`;
+              return (
               <article className="followup-turn" key={turn.id}>
                 <p>
                   <strong>问题：</strong>
                   {turn.question}
                 </p>
-                <p>回答使用的正文：{current.value?.label}</p>
+                <p className="followup-turn-source">
+                  {turn.run_number ? `第 ${turn.run_number} 次运行 · ` : ""}{turn.label ?? current.value?.label}
+                  {turnRun !== runId && <> · <Link to={`/runs/${turnRun}`}>打开来源运行</Link></>}
+                </p>
+                {turn.quotes?.map((quote, index) => <Button type="link" size="small" key={index}
+                  onClick={event => void openQuote(turn, index, event.currentTarget)}>回到原句 · {quote.text}</Button>)}
+                {turn.source === "legacy" && turn.status !== "approved" && <p>历史试验状态：{{
+                  inflight: "等待", pending_review: "待审核", failed: "失败", unknown: "未知", rejected: "已拒绝",
+                }[turn.status] ?? "不可用"}</p>}
                 {turn.status === "pending" && (
                   <p role="status">正在处理，问题已保存…</p>
                 )}
-                {turn.status === "failed" && (
+                {turn.status === "failed" && turn.source !== "legacy" && (
                   <>
                     <p role="alert">处理失败，问题已保留。</p>
-                    {!readOnly && <>
+                    {!historyMode && (recordId || !readOnly) && <>
                     <Button
                       disabled={busy === scope || pending}
-                      onClick={() =>
-                        void perform(
-                          `${root}/${turn.id}/retry`,
-                          { base, body_key: current.value?.body_key },
-                          crypto.randomUUID(),
-                        )
-                      }
+                      onClick={() => {
+                        const key = retryKeys.current.get(turn.id) ?? crypto.randomUUID();
+                        retryKeys.current.set(turn.id, key);
+                        void perform(`${turnRoot}/${turn.id}/retry`, { base: turnBase, body_key: turn.body_key ?? current.value?.body_key }, key);
+                      }}
                     >
                       重试此问题
                     </Button>
-                    <Button
+                    {sameBody && !readOnly && <Button
                       disabled={busy === scope}
                       onClick={() => void remove(turn.id)}
                     >
                       删除失败问题
-                    </Button>
+                    </Button>}
                     </>}
                   </>
                 )}
-                {turn.status === "succeeded" && turn.answer && (
+                {(turn.status === "succeeded" || turn.status === "approved") && turn.answer && (
                   <>
-                    <p><strong>回答来源</strong> · 本地规则</p>
-                    <p>{turn.answer.text}</p>
-                    {turn.answer.references.length > 0 && !turn.answer.text.includes("超出") && <SummaryButton runId={runId} base={base} bodyKey={current?.value?.body_key} kind="answer" turnId={turn.id} onIdentityFailure={onIdentityFailure} />}
-                    {turn.answer.references
+                    <p><strong>回答来源</strong> · {turn.source === "legacy" ? "历史试验" : "本地规则"}</p>
+                    <p className="research-sentence-text"
+                      data-quote-reference={turn.id}
+                      data-quote-kind="answer" data-quote-base={turnBase} data-quote-run={turnRun}>{turn.answer.text}</p>
+                    {sameBody && turn.source !== "legacy" && (turn.answer.references?.length ?? 0) > 0 && !turn.answer.text.includes("超出") && <SummaryButton runId={runId} base={base} bodyKey={current?.value?.body_key} kind="answer" turnId={turn.id} onIdentityFailure={onIdentityFailure} />}
+                    {sameBody && turn.source !== "legacy" && (turn.answer.references ?? [])
                       .filter((x) => /^E[1-5]$/.test(x))
                       .map((x) => (
                         <Button key={x} onClick={() => {
@@ -569,7 +727,7 @@ export function Followups({
                           查看 {x} 依据
                         </Button>
                       ))}
-                    {turn.answer.references
+                    {sameBody && turn.source !== "legacy" && (turn.answer.references ?? [])
                       .filter((x) => /^K[1-5]$/.test(x))
                       .map((x) => (
                         <Button
@@ -585,7 +743,9 @@ export function Followups({
                   </>
                 )}
               </article>
-            ))}
+              );
+            })}
+          </div>}
           {!readOnly && <>
           <div className="followups-suggestions" aria-label="建议问题（选择后可修改）">
             {[
@@ -601,7 +761,7 @@ export function Followups({
               </Button>
             ))}
           </div>
-          {!compact && <>{notice && <p role="alert">{notice}</p>}{composer}</>}
+          {(!compact || recordId) && <>{notice && <p role="alert">{notice}</p>}{composer}</>}
           </>}
           <Button onClick={() => setReload((x) => x + 1)}>重新读取会话</Button>
           {!compact && !readOnly && !draftBase && conversationOpen && current.value?.body_key && (
@@ -616,6 +776,14 @@ export function Followups({
           )}
         </>
       )}
+      <Drawer title="引用原句" open={active && quoteDetail !== null}
+        onClose={() => { quoteRequest.current?.abort(); setQuoteDetail(null); }}
+        afterOpenChange={open => { if (!open) quoteTrigger.current?.focus({ preventScroll: true }); }}
+        size="min(480px, 100vw)">
+        {quoteDetail?.status === "loading" && <p role="status">正在读取冻结原文…</p>}
+        {quoteDetail?.status === "failed" && <p role="alert">原句暂不可回访，可关闭后重试。</p>}
+        {quoteDetail?.value && <FrozenQuoteText quote={quoteDetail.value} />}
+      </Drawer>
       <Drawer
         title="本次回答的样例原标注"
         open={active && sampleSource?.scope === scope}
@@ -688,4 +856,16 @@ export function Followups({
       </Drawer>
     </SurfaceCard>
   );
+}
+
+
+function FrozenQuoteText({ quote }: { quote: QuoteDetail }) {
+  const body = Array.from(quote.body);
+  return <>
+    <p>{quote.kind === "answer" ? "原回答" : quote.label} · {quote.kind === "body" ? quote.reference : "已保存正文"}</p>
+    <p className="research-sentence-text">
+      {body.slice(0, quote.start).join("")}<mark>{quote.text}</mark>{body.slice(quote.end).join("")}
+    </p>
+    <Link to={`/runs/${quote.run_id}`}>打开来源运行</Link>
+  </>;
 }

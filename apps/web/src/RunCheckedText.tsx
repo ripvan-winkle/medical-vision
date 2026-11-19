@@ -57,8 +57,8 @@ export function RunCheckedText({ body, reference, issues, evidenceScore, scoreDi
     return () => { active = false; };
   }, [body, reference, issues]);
   if (verified?.body !== body || verified.reference !== reference || verified.source !== issues || !verified.receipts.length)
-    return <p className="research-sentence-text">{body}</p>;
-  return <div className="research-sentence-text">{splitSentences(body).map((sentence, index) => {
+    return <p className="research-sentence-text" data-quote-reference={reference} data-quote-base="machine">{body}</p>;
+  return <div className="research-sentence-text" data-quote-reference={reference} data-quote-base="machine">{splitSentences(body).map((sentence, index) => {
     const number = index + 1;
     const reasons = [...new Set(verified.receipts.filter(receipt => receipt.number === number)
       .map(({ code, reportedScore }) => {
@@ -72,7 +72,7 @@ export function RunCheckedText({ body, reference, issues, evidenceScore, scoreDi
     return <span key={index}>
       {sentence.raw.slice(0, sentence.raw.length - sentence.raw.trimStart().length)}
       <mark aria-label={`待核对第 ${number} 句`}>{sentence.raw.trim()}</mark>
-      <span className="research-inline-check">
+      <span className="research-inline-check" data-quote-ignore>
         {reasons.join("、")}
         {onEvidence && <Button type="link" size="small" onClick={onEvidence}>核对本句依据</Button>}
       </span>
