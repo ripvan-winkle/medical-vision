@@ -1,0 +1,10 @@
+.followup-sources, .grounded-followups { min-width: 0; overflow-wrap: anywhere; }
+.followup-sources blockquote, .grounded-followups blockquote {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border-left: 2px solid var(--color-border);
+  overflow-wrap: anywhere;
+}
+.followup-sources article, .grounded-followups article { min-width: 0; }
+.followup-sources .ant-collapse-content-box, .grounded-followups .ant-collapse-content-box { min-width: 0; }
+.grounded-followups pre { white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -13,9 +13,11 @@ from sqlalchemy.exc import SQLAlchemyError
 from .followup_knowledge import answer_question
 from .identity import COOKIE, current, require_origin
 from .identity import digest as session_digest
+from .knowledge_retrieval import retrieve_by_label
 from .review_drafts import owned_base, owned_record
 from .revisions import source_snapshot
 from .run_contract import evidence_items
+from .sample_learning import for_sample_input
 
 router = APIRouter(prefix="/api")
 
@@ -76,7 +78,43 @@ def context(conn, run_id, owner, base):
             raise TypeError
     except (KeyError, ValueError, TypeError) as exc:
         raise HTTPException(409, "证据快照不可用") from exc
-    return {"key": body_key, "label": label, "evidence": evidence, "model": model}
+    return {"key": body_key, "label": label, "evidence": evidence, "model": model, "source_snapshot": snapshot}
+
+
+
+def source_bundle(scope, reference):
+    """Read only the selected body's evidence, never another Run or latest revision."""
+    item = next((x for x in scope["evidence"] if x["reference"] == reference), None)
+    if item is None:
+        raise HTTPException(404, "证据项不存在")
+    snapshot = scope["source_snapshot"]
+    sample = None
+    if snapshot.get("is_synthetic") is False:
+        sample = for_sample_input(snapshot.get("source_kind"), snapshot.get("input_sha256"))
+    return {
+        "body_key": scope["key"],
+        "label": scope["label"],
+        "reference": reference,
+        "evidence": {**item, "model_version": scope["model"]},
+        "sample": {"status": "matched" if sample else "unavailable", "data": sample},
+        "knowledge": retrieve_by_label(item["label"]),
+    }
+
+
+@router.get("/research-runs/{run_id}/followup-sources/{reference}")
+def read_sources(
+    run_id: uuid.UUID, reference: str, request: Request,
+    base: str = "machine", body_key: str = "",
+):
+    user = current(request)
+    try:
+        with request.app.state.engine.connect() as conn:
+            scope = context(conn, run_id, user["id"], base)
+        if body_key != scope["key"]:
+            raise HTTPException(409, "正文身份已变化，请重新读取会话")
+        return {"run_id": str(run_id), "base": base, **source_bundle(scope, reference)}
+    except SQLAlchemyError as exc:
+        raise HTTPException(503, "依据暂不可用") from exc
 
 
 def lock(conn, owner, run_id, key):

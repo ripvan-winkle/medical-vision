@@ -2,7 +2,6 @@ import asyncio
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
-from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -13,7 +12,9 @@ from .config import Settings
 from .continuations import router as continuation_router
 from .db import build_engine
 from .followups import router as followups_router
+from .grounded_followups import router as grounded_followups_router
 from .identity import router as identity_router
+from .identity import valid_trusted_origin
 from .image_routes import cleanup_expired
 from .image_routes import router as image_router
 from .knowledge import router as knowledge_router
@@ -45,6 +46,7 @@ def create_app(
     *,
     explanation_service: ExplanationService | None = None,
     run_check_worker: bool = True,
+    allow_v19_trials: bool = False,
 ) -> FastAPI:
     config = settings or Settings.from_env()
 
@@ -52,24 +54,7 @@ def create_app(
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         origin = os.environ.get("VISION_TRUSTED_ORIGIN", "")
         local = os.environ.get("VISION_LOCAL_HTTP", "")
-        if local not in ("", "0", "1"):
-            raise ValueError("Invalid local HTTP mode")
-        if local == "1" and origin != "http://127.0.0.1:15173":
-            raise ValueError("Local HTTP mode requires loopback origin")
-        parts = urlsplit(origin)
-        if (
-            not origin
-            or parts.path
-            or parts.query
-            or parts.fragment
-            or not parts.hostname
-            or parts.username
-            or parts.password
-            or (
-                parts.scheme != "https"
-                and not (local == "1" and origin == "http://127.0.0.1:15173")
-            )
-        ):
+        if not valid_trusted_origin(origin, local):
             raise ValueError("Invalid trusted origin")
         app.state.engine = build_engine(config)
         stopping = asyncio.Event()
@@ -166,10 +151,22 @@ def create_app(
             app.state.engine.dispose()
 
     app = FastAPI(lifespan=lifespan)
+    app.state.allow_v19_trials = allow_v19_trials is True
     app.state.explanation_service = explanation_service
 
     @app.middleware("http")
     async def no_store(request: Request, call_next):
+        if (
+            request.method == "POST"
+            and not app.state.allow_v19_trials
+            and "/grounded-followups" in request.url.path
+            and not request.url.path.endswith("/preview")
+        ):
+            return JSONResponse(
+                {"detail": "本运行环境未开放真实问答试验"},
+                status_code=403,
+                headers={"Cache-Control": "no-store"},
+            )
         if request.app.state.research_recovery_pending and (
             "/run" in request.url.path or "/research-runs/" in request.url.path
         ):
@@ -197,6 +194,7 @@ def create_app(
     app.include_router(identity_router)
     app.include_router(summary_sources_router)
     app.include_router(followups_router)
+    app.include_router(grounded_followups_router)
     app.include_router(knowledge_router)
     app.include_router(v10_local_router)
     app.include_router(v10_trial_read_router)

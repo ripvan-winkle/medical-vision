@@ -7,6 +7,7 @@ import os
 import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
@@ -57,17 +58,33 @@ def verify_password(password: str, stored: str) -> bool:
         return False
 
 
+def valid_trusted_origin(origin: str, local: str) -> bool:
+    """Require an explicit same-origin site; HTTP only on configured loopback."""
+    if local not in ("", "0", "1") or not origin or origin != origin.strip():
+        return False
+    try:
+        parts = urlsplit(origin)
+        port = parts.port
+        if (parts.path or parts.query or parts.fragment or not parts.hostname
+            or parts.username is not None or parts.password is not None
+            or any(c.isspace() for c in origin) or "?" in origin or "#" in origin
+            or "\\" in origin or parts.netloc.endswith(":")):
+            return False
+        if parts.scheme == "https":
+            # Preserve production HTTPS support without admitting URL components.
+            return local != "1" and (port is None or 1 <= port <= 65535)
+        return (
+            local == "1" and parts.scheme == "http"
+            and parts.hostname == "127.0.0.1" and port is not None
+            and 1 <= port <= 65535 and parts.netloc == f"127.0.0.1:{port}"
+        )
+    except ValueError:
+        return False
+
+
 def require_origin(request: Request) -> None:
     origin = os.environ.get("VISION_TRUSTED_ORIGIN", "")
-    local = os.environ.get("VISION_LOCAL_HTTP") == "1"
-    if (
-        not origin
-        or (
-            not origin.startswith("https://")
-            and not (local and origin == "http://127.0.0.1:15173")
-        )
-        or request.headers.get("origin") != origin
-    ):
+    if not valid_trusted_origin(origin, os.environ.get("VISION_LOCAL_HTTP", "")) or request.headers.get("origin") != origin:
         raise HTTPException(403, "请求来源无效")
 
 

@@ -470,6 +470,9 @@ function RunResultForId({
             )
           }
         />
+        {run?.stages.some(stage => stage.name === "prepare" && stage.result?.replay_provenance === "v18_verified_snapshot") && (
+          <Alert type="info" showIcon title="本次展示 v0.18 已核对的 CV 快照。真实问答请求另行记录。" />
+        )}
         {error && <Alert type="error" showIcon title={error} />}
         {error && (
           <Button disabled={busy} onClick={() => setRevision((x) => x + 1)}>

@@ -6,6 +6,8 @@ import { SummaryButton } from "./SummaryButton";
 import { request } from "./identity";
 import { Alert, Button, Input, Select, SurfaceCard } from "./ui-contract/components";
 import "./followups.css";
+import { FollowupSources } from "./FollowupSources";
+import { GroundedFollowups } from "./GroundedFollowups";
 type Turn = {
   id: string;
   operation_id: string;
@@ -364,6 +366,16 @@ export function Followups({
           <p>
             当前依据：{current.value?.label}
           </p>
+          {conversationOpen && current.value?.body_key && (
+            <FollowupSources
+              key={`${scope}:${current.value.body_key}:${questionTarget}`}
+              runId={runId}
+              base={base}
+              bodyKey={current.value.body_key}
+              target={questionTarget}
+              onIdentityFailure={onIdentityFailure}
+            />
+          )}
           {conversationOpen && items.length === 0 && (
             <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="当前正文还没有追问。" />
           )}
@@ -457,6 +469,16 @@ export function Followups({
             </Button>
           </form>
           <Button onClick={() => setReload((x) => x + 1)}>重新读取会话</Button>
+          {conversationOpen && current.value?.body_key && (
+            <GroundedFollowups
+              key={`${scope}:${current.value.body_key}`}
+              runId={runId}
+              base={base}
+              bodyKey={current.value.body_key}
+              question={question}
+              onIdentityFailure={onIdentityFailure}
+            />
+          )}
         </>
       )}
       <Drawer
