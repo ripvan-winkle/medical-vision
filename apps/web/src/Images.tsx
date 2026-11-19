@@ -8,11 +8,13 @@ import {
 } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 import { useDraftMemory } from "./DraftMemory";
-import { analysisLabels, applyFilters, readFilters, reviewLabels, sortLabels, sourceLabels, type FilterKey } from "./recordQuery";
+import { analysisLabels, applyFilters, readFilters, reviewLabels, sortLabels, sourceLabels, withRecordList, type FilterKey } from "./recordQuery";
 import { RecordOrganization } from "./RecordOrganization";
 import { useIsMobileViewport } from "./ui-contract/components/useIsMobileViewport";
-import { Checkbox, Modal, Tooltip } from "antd";
-import { Eye, RotateCcw, ZoomIn, ZoomOut } from "lucide-react";
+import { Checkbox, ConfigProvider, DatePicker, Form, Modal, Tooltip, type TableProps } from "antd";
+import zhCN from "antd/locale/zh_CN";
+import dayjs from "dayjs";
+import { Copy, Eye, RotateCcw, ZoomIn, ZoomOut } from "lucide-react";
 import { BackIconButton } from "./BackIconButton";
 import { RouteButton } from "./RouteButton";
 import { request } from "./identity";
@@ -25,8 +27,10 @@ import {
   Button,
   Disclosure,
   EmptyState,
+  Input,
   PageFrame,
   PageHeader,
+  Select,
   StatusTag,
   SurfaceCard,
   Table,
@@ -34,6 +38,7 @@ import {
   Typography,
   UploadZone,
 } from "./ui-contract/components";
+import "./records.css";
 
 type Sample = {
   id: string;
@@ -72,8 +77,7 @@ type Details = {
   input_sha256: string;
   saved_sha256: string;
 };
-type Listing = {
-  items: {
+type RecordRow = {
     id: string;
     source_label: string;
     display_name: string;
@@ -81,11 +85,15 @@ type Listing = {
     metadata_version: number;
     source_kind: string;
     run_status: string | null;
-    latest_revision: { id: string; number: number; saved_at: string } | null;
+    run_id: string | null;
+    run_number: number | null;
+    latest_saved_revision: { id: string; number: number; saved_at: string; run_id: string; run_number: number } | null;
     updated_at: string;
     created_at: string;
     review_status: keyof typeof reviewLabels;
-  }[];
+};
+type Listing = {
+  items: RecordRow[];
   next_cursor: string | null;
   matched_count: number;
   counts: {active:number; archived:number};
@@ -734,11 +742,80 @@ export function Records(props: Props) {
   return <RecordsMode key={memory?.owner ?? ""} {...props} params={params} setParams={setParams} />;
 }
 
+function recordDestinations(record: RecordRow, query: string) {
+  const detail = `/records/${record.id}${query ? "?" + query : ""}`;
+  const run = record.run_id ? withRecordList(`/runs/${record.run_id}`, query) : undefined;
+  const saved = record.latest_saved_revision;
+  const view = saved ? withRecordList(`/runs/${saved.run_id}/history/${saved.id}`, query) : run ?? detail;
+  return { detail, run, view };
+}
+
+function RecordThumbnail({ recordId }: { recordId: string }) {
+  const [failed, setFailed] = useState(false);
+  return failed ? <span className="record-thumbnail-placeholder" title="缩略图不可用">缺图</span> : (
+    <img width={32} height={32} loading="lazy" decoding="async" alt=""
+      src={`/api/image-records/${recordId}/thumbnail`} onError={() => setFailed(true)} />
+  );
+}
+
+const recordsTheme = {
+  token: {
+    fontFamily: "var(--font-sans)", fontSize: 14, lineHeight: 22 / 14,
+    controlHeight: 32, controlHeightSM: 24, borderRadius: 8,
+  },
+};
+
+function RecordNumber({ identifier }: { identifier: string }) {
+  const [copyStatus, setCopyStatus] = useState("");
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(identifier);
+      setCopyStatus("已复制编号");
+    } catch {
+      setCopyStatus("复制失败，请选中完整编号复制");
+    }
+  }
+  return <div className="record-number">
+    <code title={identifier}>{identifier}</code>
+    <Button type="text" size="small" icon={<Copy size={14} />} aria-label="复制编号"
+      title="复制完整编号" onClick={() => void copy()} />
+    {copyStatus && <span role="status">{copyStatus}</span>}
+  </div>;
+}
+
+function RecordIdentification({ record, query, includeNumber }: { record: RecordRow; query: string; includeNumber?: boolean }) {
+  const memory = useDraftMemory();
+  const name = record.display_name || record.source_label;
+  const identifier = record.id;
+  const target = recordDestinations(record, query).view;
+  return <div className="record-identification">
+    <div className="record-thumbnail">
+      <RouteButton to={target} ariaLabel={`查看 ${name} 的缩略图 · ${identifier}`}>
+        {(!memory || memory.active) && <RecordThumbnail key={memory?.epoch} recordId={identifier} />}
+      </RouteButton>
+    </div>
+    <div className="record-identification-text">
+      <strong>{name}</strong>
+      {record.source_label !== name && <div className="record-source">{record.source_label}</div>}
+      {includeNumber && <><span className="record-meta-label">记录编号</span><RecordNumber identifier={identifier} /></>}
+    </div>
+  </div>;
+}
+
+function RecordSaved({ record }: { record: RecordRow }) {
+  const saved = record.latest_saved_revision;
+  return saved ? <div className="record-saved">
+    <span>第 {saved.run_number} 次 · 人工 v{saved.number}</span>
+    <time dateTime={saved.saved_at}>{new Date(saved.saved_at).toLocaleString()}</time>
+  </div> : "尚无正式版本";
+}
+
 function RecordsMode({onIdentityFailure, params, setParams}: Props & {
   params: URLSearchParams; setParams: (params: URLSearchParams) => void;
 }) {
   const memory = useDraftMemory();
   const narrow = useIsMobileViewport(768);
+  const condensed = useIsMobileViewport(960);
   const query = params.toString();
   const mode = params.get("mode") === "archived" ? "archived" : "active";
   const applied = readFilters(params);
@@ -809,48 +886,140 @@ function RecordsMode({onIdentityFailure, params, setParams}: Props & {
     const value = applied[key];
     return value ? [`${label}：${(labels as Record<string,string>)[value] ?? value}`] : [];
   });
+  if (applied.q.trim()) summary.unshift(`关键词：${applied.q.trim()}`);
   if (applied.start || applied.end) summary.push(`创建日期：${applied.start || "不限"} 至 ${applied.end || "不限"}（${params.get("zone") || "时区无效"}）`);
-  const helper = {display:"flex",flexWrap:"wrap",gap:"var(--space-2)",alignItems:"center"} as const;
   const sort = params.get("sort") ?? "created_desc";
-  return <PageFrame kind="management"><PageHeader title="我的影像记录" />
-    <div style={helper}><Button type={mode==="active"?"primary":"default"} onClick={()=>changeOption("mode","active")}>未归档（{visible?.counts?.active ?? "—"}）</Button><Button type={mode==="archived"?"primary":"default"} onClick={()=>changeOption("mode","archived")}>已归档（{visible?.counts?.archived ?? "—"}）</Button></div>
-    <SurfaceCard>
-      <form onSubmit={e=>{e.preventDefault();apply();}}>
-        <div style={helper}>
-          {filters.map(([key,label,labels])=><label key={key}>{label} <select value={draft[key]} onChange={e=>edit(key,e.target.value)}>
-            <option value="">全部</option>{Object.entries(labels).map(([value,name])=><option value={value} key={value}>{name}</option>)}
-          </select></label>)}
-          <label>创建起日 <input type="date" value={draft.start} onChange={e=>edit("start",e.target.value)}/></label>
-          <label>创建止日 <input type="date" value={draft.end} onChange={e=>edit("end",e.target.value)}/></label>
-          <Button type="primary" htmlType="submit">应用筛选</Button>
-          <Button onClick={()=>apply(true)}>清空筛选</Button>
-        </div>
-        {formError && <p role="alert">{formError}</p>}
-      </form>
-      <div style={helper}>
-        <p style={{overflowWrap:"anywhere"}}>已应用：{summary.join(" · ") || "全部条件"}{JSON.stringify(draft)!==draftKey && " · 筛选有待应用更改"}</p>
-        <label>排序 <select value={sort} onChange={e=>changeOption("sort",e.target.value)}>
-          {Object.entries(sortLabels).map(([value,name])=><option key={value} value={value}>{name}</option>)}
-        </select></label>
-      </div>
-      {visible && <p>当前模式匹配{visible.matched_count ?? visible.items.length}条／全部{visible.counts?.[mode]}条</p>}
+  const recordActions = (record: RecordRow) => {
+    const { detail, run, view } = recordDestinations(record, query);
+    return <div className="record-row-actions">
+      <RouteButton type="text" size="small" to={view}>查看</RouteButton>
+      {run && <RouteButton type="text" size="small" to={run}>继续研究</RouteButton>}
+      {detail !== view && <RouteButton type="text" size="small" to={detail}>记录详情</RouteButton>}
+      <RecordOrganization tableActions record={{...record,display_name:record.display_name || record.source_label}} onChanged={changed} onIdentityFailure={onIdentityFailure}/>
+    </div>;
+  };
+  const recordStatus = (record: RecordRow) => <div className="record-status">
+    <div className="record-analysis-status">
+      <StatusTag status={record.run_status === "succeeded" ? "success"
+        : record.run_status === "failed" || record.run_status === "interrupted" ? "warning"
+        : record.run_status ? "info" : "neutral"}>
+        分析 {runLabel(record.run_status)}
+      </StatusTag>
+      {record.run_number && <span>第 {record.run_number} 次</span>}
+    </div>
+    <StatusTag status="neutral">复核 {reviewLabels[record.review_status] || "未保存版本"}</StatusTag>
+  </div>;
+  const recordTimes = (record: RecordRow) => <div className="record-timestamps">
+    {record.created_at && <div>创建时间 <time dateTime={record.created_at}>{new Date(record.created_at).toLocaleString()}</time></div>}
+    <div>更新时间 <time dateTime={record.updated_at}>{new Date(record.updated_at).toLocaleString()}</time></div>
+  </div>;
+  function clearSearch() {
+    const next = new URLSearchParams(params);
+    next.delete("q");
+    navigate(next);
+    setEditing({ key: JSON.stringify(readFilters(next)), filters: { ...draft, q: "" } });
+    setFormError("");
+  }
+  const recordColumns: NonNullable<TableProps<RecordRow>["columns"]> = [
+    { title: "影像", width: condensed ? "33%" : "21%", ellipsis: false,
+      render: (_, record) => <RecordIdentification record={record} query={query} includeNumber={condensed} /> },
+    { title: "当前运行", width: condensed ? "19%" : "15%", ellipsis: false,
+      render: (_, record) => recordStatus(record) },
+    { title: "最近保存", width: condensed ? "25%" : "14%", ellipsis: false,
+      render: (_, record) => <>
+        <RecordSaved record={record} />
+        {condensed && <div className="record-table-meta">{recordTimes(record)}</div>}
+      </> },
+    { title: "操作", width: condensed ? "23%" : "18%", ellipsis: false, render: (_, record) => recordActions(record) },
+  ];
+  if (!condensed) {
+    recordColumns.splice(1, 0, {
+      title: "记录编号", width: "14%", ellipsis: false, render: (_, record) => <RecordNumber identifier={record.id} />,
+    });
+    recordColumns.splice(4, 0, {
+      title: "记录时间", width: "18%", ellipsis: false, render: (_, record) => recordTimes(record),
+    });
+  }
+  return <ConfigProvider theme={recordsTheme} locale={zhCN}>
+    <PageFrame kind="management" className="records-page records-list-page">
+    <PageHeader title="我的影像记录" actions={<>
+      <Button type={mode==="active"?"primary":"default"} onClick={()=>changeOption("mode","active")}>
+        未归档（{visible?.counts?.active ?? "—"}）
+      </Button>
+      <Button type={mode==="archived"?"primary":"default"} onClick={()=>changeOption("mode","archived")}>
+        已归档（{visible?.counts?.archived ?? "—"}）
+      </Button>
+    </>} />
+    <SurfaceCard className="records-workface" bodyStyle={{ padding: "var(--space-4)" }}>
+      <section aria-labelledby="records-filters-title" className="record-filters">
+        <h2 id="records-filters-title" className="records-section-heading">筛选记录</h2>
+        <Form layout="vertical" onFinish={() => apply()} requiredMark={false}>
+          <div className="record-filter-fields">
+            <Form.Item className="record-search" label="名称或记录编号" htmlFor="record-search-keyword">
+              <Input id="record-search-keyword" placeholder="输入名称片段或至少 8 位编号"
+                value={draft.q} onChange={event => edit("q", event.target.value)} />
+            </Form.Item>
+            {filters.map(([key,label,labels]) => <Form.Item key={key} label={label} htmlFor={`record-filter-${key}`}>
+              <Select id={`record-filter-${key}`} aria-label={label} value={draft[key]} virtual={false} onChange={value => edit(key,value)}
+                options={[{ value: "", label: "全部" }, ...Object.entries(labels).map(([value,label]) => ({value,label}))]} />
+            </Form.Item>)}
+            {([["start", "创建起日"], ["end", "创建止日"]] as const).map(([key,label]) => <Form.Item key={key} label={label} htmlFor={`record-date-${key}`}>
+              <DatePicker id={`record-date-${key}`} format="YYYY-MM-DD"
+                value={draft[key] && dayjs(draft[key]).isValid() ? dayjs(draft[key]) : null}
+                onChange={value => edit(key, value ? value.format("YYYY-MM-DD") : "")} />
+            </Form.Item>)}
+          </div>
+          <div className="record-form-actions">
+            <Button type="primary" htmlType="submit">应用筛选</Button>
+            <Button onClick={()=>apply(true)}>清空筛选</Button>
+            {(draft.q || applied.q) && <Button onClick={clearSearch}>清空搜索</Button>}
+          </div>
+          {formError && <Alert className="record-form-error" type="error" showIcon title={formError} />}
+        </Form>
+      </section>
+      <section aria-labelledby="records-results-title" className="record-results">
+        <Toolbar className="record-table-toolbar" style={{ gap: "var(--space-2)" }} left={<div>
+          <h2 id="records-results-title" className="records-section-heading">查询结果</h2>
+          {visible && <p>当前模式匹配{visible.matched_count ?? visible.items.length}条／全部{visible.counts?.[mode]}条</p>}
+        </div>} right={<>
+          <label htmlFor="record-sort">排序</label>
+          <Select id="record-sort" aria-label="排序" className="record-sort"
+            value={sort} virtual={false} onChange={value => changeOption("sort",value)}
+            options={Object.entries(sortLabels).map(([value,label]) => ({value,label}))} />
+          <Button onClick={changed}>刷新列表</Button>
+        </>} />
+        <p className="record-applied">
+          已应用：{summary.join(" · ") || "全部条件"}{JSON.stringify(draft)!==draftKey && " · 筛选有待应用更改"}
+        </p>
+        {error && <div className="record-list-error">
+          <Alert type="error" showIcon title={error}/>
+          <div className="record-form-actions">
+            <Button onClick={()=>setRevision(n=>n+1)}>重试当前页</Button>
+            <Button onClick={changed}>返回第一页</Button>
+          </div>
+        </div>}
+        {!visible&&!error&&<p className="record-loading" role="status">加载中…</p>}
+      {visible && (visible.items.length===0 ? <EmptyState title={(visible.counts?.[mode] ?? 0)>0 ? "没有符合条件的记录。" : mode==="archived"?"暂无已归档记录。":"暂无记录，请先选择影像。"} action={(visible.counts?.[mode] ?? 0)>0 ? <Button onClick={()=>apply(true)}>清空全部筛选</Button> : <RouteButton to="/">返回影像工作台</RouteButton>}/> : narrow ? (
+        <ul className="record-mobile-list">
+          {visible.items.map(record => <li key={record.id}>
+            <RecordIdentification record={record} query={query} includeNumber />
+            <div>{recordStatus(record)}</div>
+            <div>最近保存 <RecordSaved record={record} /></div>
+            <div>{recordTimes(record)}</div>
+            {recordActions(record)}
+          </li>)}
+        </ul>
+      ) : <Table<RecordRow> className="records-table" rowKey="id" dataSource={visible.items}
+        pagination={false} columns={recordColumns} />)}
+        <Toolbar className="record-pagination" style={{ gap: "var(--space-2)" }} right={<>
+          <Button disabled={!visible || cursors.length===1} onClick={()=>setPage({query,cursors:cursors.slice(0,-1)})}>上一页</Button>
+          <span>第 {cursors.length} 页</span>
+          <Button disabled={!visible?.next_cursor} onClick={()=>{if(visible?.next_cursor)setPage({query,cursors:[...cursors,visible.next_cursor]});}}>下一页</Button>
+        </>} />
+      </section>
     </SurfaceCard>
-    {error && <><Alert type="error" showIcon title={error}/><Button onClick={()=>setRevision(n=>n+1)}>重试当前页</Button><Button onClick={changed}>返回第一页</Button></>}
-    {narrow && !!visible?.items.length && <p>左右滑动表格可查看完整信息和操作。</p>}
-    <SurfaceCard bodyStyle={{padding:0}}>{!visible&&!error&&<div className="table-feedback" role="status">加载中…</div>}
-      {visible && (visible.items.length===0 ? <EmptyState title={(visible.counts?.[mode] ?? 0)>0 ? "没有符合条件的记录。" : mode==="archived"?"暂无已归档记录。":"暂无记录，请先选择影像。"} action={(visible.counts?.[mode] ?? 0)>0 ? <Button onClick={()=>apply(true)}>清空筛选</Button> : <RouteButton to="/">返回影像工作台</RouteButton>}/> : <Table rowKey="id" dataSource={visible.items} scroll={{x:1020}} pagination={false} columns={[
-        {title:"名称",width:narrow ? 192 : undefined,render:(_,record)=>record.display_name || record.source_label},
-        {title:"来源",dataIndex:"source_label"},
-        {title:"分析状态",render:(_,record)=>runLabel(record.run_status)},
-        {title:"复核状态",render:(_,record)=>reviewLabels[record.review_status] || "未保存版本"},
-        {title:"最新版本",render:(_,record)=>record.latest_revision?`人工 v${record.latest_revision.number}`:"尚无正式版本"},
-        {title:"创建时间",render:(_,record)=>record.created_at && new Date(record.created_at).toLocaleString()},
-        {title:"更新时间",render:(_,record)=>new Date(record.updated_at).toLocaleString()},
-        {title:"操作",fixed:narrow ? undefined : "end",width:250,ellipsis:false,render:(_,record)=><><RouteButton type="text" to={`/records/${record.id}${query ? "?" + query : ""}`}>查看</RouteButton><RecordOrganization tableActions record={{...record,display_name:record.display_name || record.source_label}} onChanged={changed} onIdentityFailure={onIdentityFailure}/></>},
-      ]}/>)}
-      <Toolbar className="table-feedback" right={<div className="pager" style={helper}><Button disabled={!visible || cursors.length===1} onClick={()=>setPage({query,cursors:cursors.slice(0,-1)})}>上一页</Button><span>第 {cursors.length} 页</span><Button disabled={!visible?.next_cursor} onClick={()=>{if(visible?.next_cursor)setPage({query,cursors:[...cursors,visible.next_cursor]});}}>下一页</Button><Button onClick={changed}>刷新列表</Button></div>}/>
-    </SurfaceCard>
-  </PageFrame>;
+    </PageFrame>
+  </ConfigProvider>;
 }
 export function RecordDetail(props: Props) {
   const { id } = useParams();
@@ -883,50 +1052,44 @@ function RecordDetailForId({
     return () => c.abort();
   }, [load, revision]);
   return (
-    <PageFrame kind="workspace">
+    <ConfigProvider theme={recordsTheme} locale={zhCN}>
+    <PageFrame kind="workspace" className="records-page records-detail-page">
       <PageHeader
-        title="影像记录"
-        actions={
-          <RouteButton to={`/records${params.size ? "?" + params.toString() : ""}`} type="default">
-            返回记录
-          </RouteButton>
-        }
+        title={data?.display_name || "影像记录"}
+        leading={<BackIconButton to={`/records${params.size ? "?" + params.toString() : ""}`} label="返回记录" />}
+        actions={data && <>
+          <StatusTag status="neutral">{data.status === "未运行" ? "未运行" : runLabel(data.status)}</StatusTag>
+          {id && data.metadata_version !== undefined && <RecordOrganization
+            record={{id,display_name:data.display_name || data.source_label,source_label:data.source_label,archived:!!data.archived,metadata_version:data.metadata_version}}
+            onChanged={()=>setRevision(n=>n+1)} onIdentityFailure={onIdentityFailure} />}
+        </>}
       />
       {data ? (
         <div className="confirm-layout">
           <Viewer src={`/api/image-records/${id}/image`} />
           <SurfaceCard
-            title="记录信息"
-            extra={
-              <StatusTag status="neutral">{data.status === "未运行" ? "未运行" : runLabel(data.status)}</StatusTag>
-            }
+            title={<h2 className="records-section-heading">记录信息</h2>}
+            bodyStyle={{ padding: "var(--space-4)" }}
           >
-            <div className="detail-facts">
-              <div>名称：{data.display_name || data.source_label}</div>
-              <div>来源：{data.source_label}</div>
-              <div>整理状态：{data.archived ? "已归档" : "未归档"}</div>
-              {data.run_number && <div>当前运行：第 {data.run_number} 次 · {data.latest_revision ? `人工 v${data.latest_revision.number}` : "尚无正式版本"}</div>}
-              {id && data.metadata_version !== undefined && <RecordOrganization record={{id,display_name:data.display_name || data.source_label,source_label:data.source_label,archived:!!data.archived,metadata_version:data.metadata_version}} onChanged={()=>setRevision(n=>n+1)} onIdentityFailure={onIdentityFailure} />}
-              <div>视位证据：{data.view_evidence}</div>
-              <div>
-                尺寸：{data.width} × {data.height}
-              </div>
-              <div>模型候选：v0.15；具体运行状态见下方。</div>
+            <dl className="record-detail-facts">
+              {id && <div><dt>记录编号</dt><dd><RecordNumber identifier={id} /></dd></div>}
+              <div><dt>名称</dt><dd>{data.display_name || data.source_label}</dd></div>
+              <div><dt>来源</dt><dd>{data.source_label}</dd></div>
+              <div><dt>整理状态</dt><dd>{data.archived ? "已归档" : "未归档"}</dd></div>
+              {data.run_number && <div><dt>当前运行</dt><dd>第 {data.run_number} 次 · {data.latest_revision ? `人工 v${data.latest_revision.number}` : "尚无正式版本"}</dd></div>}
+              <div><dt>视位证据</dt><dd>{data.view_evidence}</dd></div>
+              <div><dt>尺寸</dt><dd>{data.width} × {data.height}</dd></div>
               {data.created_at && (
-                <div>
-                  创建时间：{new Date(data.created_at).toLocaleString()}
-                </div>
+                <div><dt>创建时间</dt><dd>{new Date(data.created_at).toLocaleString()}</dd></div>
               )}
               {data.updated_at && (
-                <div>
-                  更新时间：{new Date(data.updated_at).toLocaleString()}
-                </div>
+                <div><dt>更新时间</dt><dd>{new Date(data.updated_at).toLocaleString()}</dd></div>
               )}
-            </div>
+            </dl>
             {id && (
               <>
-                <RunEntry recordId={id} onIdentityFailure={onIdentityFailure} />
-                {memory && <RunGroups key={`${id}:${memory.owner}`} recordId={id} onIdentityFailure={onIdentityFailure}/>}
+                <RunEntry recordId={id} recordsQuery={params.toString()} onIdentityFailure={onIdentityFailure} />
+                {memory && <RunGroups key={`${id}:${memory.owner}`} recordId={id} recordsQuery={params.toString()} onIdentityFailure={onIdentityFailure}/>}
               </>
             )}
           </SurfaceCard>
@@ -939,5 +1102,6 @@ function RecordDetailForId({
         </Typography.Text>
       )}
     </PageFrame>
+    </ConfigProvider>
   );
 }

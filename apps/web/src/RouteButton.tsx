@@ -9,12 +9,16 @@ export function RouteButton({
   type = "link",
   state,
   replace,
+  ariaLabel,
+  size,
 }: {
   to: string;
   children: ReactNode;
   type?: "default" | "link" | "text";
   state?: { reportFrom: string };
   replace?: boolean;
+  ariaLabel?: string;
+  size?: "small" | "middle" | "large";
 }) {
   const memory = useDraftMemory();
   const href = useHref(to);
@@ -23,6 +27,8 @@ export function RouteButton({
   return (
     <Button
       href={href}
+      aria-label={ariaLabel}
+      size={size}
       type={type}
       color={type === "text" ? "primary" : undefined}
       variant={type === "text" ? "text" : undefined}

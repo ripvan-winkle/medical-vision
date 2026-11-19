@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import type { SummaryItem } from "./DraftMemory";
 import { SummaryList } from "./SummaryList";
-import { Outlet, useMatch, useParams } from "react-router";
+import { Outlet, useLocation, useMatch, useParams } from "react-router";
 import { request } from "./identity";
 import { ContinueRevision } from "./ContinueRevision";
 import { RunGroups } from "./RunGroups";
 import { RouteButton } from "./RouteButton";
+import { BackIconButton } from "./BackIconButton";
+import { carryRecordList, recordListPath } from "./recordQuery";
 import { canonicalLabels, ScoreExplanation } from "./Review";
 import { readMarker, readSaveMarker, useDraftMemory } from "./DraftMemory";
 import { Viewer } from "./Images";
@@ -89,6 +91,8 @@ function HistoryView({
   onIdentityFailure: (reason: "401" | "503") => void;
 }) {
   const memory = useDraftMemory()!;
+  const { search } = useLocation();
+  const returnPath = recordListPath(search);
   const draft = memory.drafts.get(runId);
   const grant = memory.historyGrants.get(runId);
   const granted = Boolean(
@@ -182,19 +186,19 @@ function HistoryView({
   if (blocked)
     return (
       <PageFrame kind="workspace">
-        <PageHeader title="正式版本历史" />
+        <PageHeader title="正式版本历史" leading={returnPath && <BackIconButton to={returnPath} label="返回影像记录" />} />
         <Alert
           type="warning"
           showIcon
           title="当前草稿或保存操作尚未处理，请返回复核页面选择保存、放弃或取消。"
         />
-        <RouteButton to={`/runs/${runId}`}>返回复核草稿</RouteButton>
+        <RouteButton to={carryRecordList(`/runs/${runId}`, search)}>返回复核草稿</RouteButton>
       </PageFrame>
     );
   if (!memory.active || !memory.owner || loadedKey !== viewKey)
     return (
       <PageFrame kind="workspace">
-        <PageHeader title="正式版本历史" />
+        <PageHeader title="正式版本历史" leading={returnPath && <BackIconButton to={returnPath} label="返回影像记录" />} />
         <p role="status">正在读取历史…</p>
       </PageFrame>
     );
@@ -212,6 +216,7 @@ function HistoryView({
     >
       <PageFrame kind="workspace">
         <PageHeader
+          leading={returnPath && <BackIconButton to={returnPath} label="返回影像记录" />}
           title={
             detail
               ? `历史版本 · 人工 v${detail.revision.number}`
@@ -224,19 +229,19 @@ function HistoryView({
                 sourceId={detail.revision.id} sourceNumber={detail.revision.number} onIdentityFailure={onIdentityFailure}/>}
               {detail && (
                 <RouteButton
-                  to={`${versionPath}/report`}
-                  state={{ reportFrom: versionPath }}
+                  to={carryRecordList(`${versionPath}/report`, search)}
+                  state={{ reportFrom: carryRecordList(versionPath, search) }}
                 >
                   选择检查并预览报告
                 </RouteButton>
               )}
-              <RouteButton to={`/runs/${runId}`}>返回最新继续复核</RouteButton>
+              <RouteButton to={carryRecordList(`/runs/${runId}`, search)}>返回最新继续复核</RouteButton>
             </>
           }
         />
         {detail?.revision.continuation_source && detail.revision.parent && <p>
-          续编来源：<RouteButton to={`${historyPath}/${detail.revision.continuation_source.id}`}>v{detail.revision.continuation_source.number}</RouteButton>
-          保存父版本：<RouteButton to={`${historyPath}/${detail.revision.parent.id}`}>v{detail.revision.parent.number}</RouteButton>
+          续编来源：<RouteButton to={carryRecordList(`${historyPath}/${detail.revision.continuation_source.id}`, search)}>v{detail.revision.continuation_source.number}</RouteButton>
+          保存父版本：<RouteButton to={carryRecordList(`${historyPath}/${detail.revision.parent.id}`, search)}>v{detail.revision.parent.number}</RouteButton>
         </p>}
         {!revisionId && list?.record_id && <RunGroups key={`${runId}:${memory.owner}`} selectedRun={runId} recordId={list.record_id} historyOnly onIdentityFailure={onIdentityFailure}/>}
         {error && (
@@ -263,13 +268,13 @@ function HistoryView({
             ) : (
               list.items.map((item) => (
                 <p key={item.id}>
-                  <RouteButton to={`/runs/${runId}/history/${item.id}`}>
+                  <RouteButton to={carryRecordList(`${historyPath}/${item.id}`, search)}>
                     人工 v{item.number}
                   </RouteButton>
                   {new Date(item.saved_at).toLocaleString()}
                   <RouteButton
-                    to={`${historyPath}/${item.id}/report`}
-                    state={{ reportFrom: historyPath }}
+                    to={carryRecordList(`${historyPath}/${item.id}/report`, search)}
+                    state={{ reportFrom: carryRecordList(historyPath, search) }}
                   >
                     预览 v{item.number} 报告
                   </RouteButton>
@@ -321,7 +326,7 @@ function HistoryView({
                 模型：{detail.source.model_version ?? "未知"}；预处理：
                 {detail.source.preprocessing_version ?? "未知"}。
               </p>
-              <RouteButton to={historyPath}>返回版本列表</RouteButton>
+              <RouteButton to={carryRecordList(historyPath, search)}>返回版本列表</RouteButton>
             </SurfaceCard>
             <div className="confirm-layout research-main">
               {detail.source.input_id ? (

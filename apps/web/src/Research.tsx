@@ -15,6 +15,7 @@ import { Viewer } from "./Images";
 import { RunImageViewer, type RegionResponse } from "./RunImageViewer";
 import { ResultOverviewCard, type OverviewQuestion, type ResultOverview } from "./ResultOverview";
 import { RouteButton } from "./RouteButton";
+import { recordListPath, withRecordList } from "./recordQuery";
 import { canonicalLabels, ScoreExplanation, type ReviewOriginal } from "./Review";
 import { RunGroups } from "./RunGroups";
 import { RevisionShortcuts } from "./RevisionShortcuts";
@@ -158,19 +159,22 @@ export function startResearchRun(recordId: string, signal: AbortSignal) {
 export function RunEntry({
   recordId,
   onIdentityFailure,
-}: Props & { recordId: string }) {
+  recordsQuery,
+}: Props & { recordId: string; recordsQuery?: string }) {
   return (
     <RunEntryForRecord
       key={recordId}
       recordId={recordId}
       onIdentityFailure={onIdentityFailure}
+      recordsQuery={recordsQuery}
     />
   );
 }
 function RunEntryForRecord({
   recordId,
   onIdentityFailure,
-}: Props & { recordId: string }) {
+  recordsQuery,
+}: Props & { recordId: string; recordsQuery?: string }) {
   const [id, setId] = useState<string | null>(null),
     [loading, setLoading] = useState(true),
     [busy, setBusy] = useState(false),
@@ -179,6 +183,7 @@ function RunEntryForRecord({
   const life = useRef<AbortController | null>(null);
   const starting = useRef(false);
   const nav = useNavigate();
+  const runPath = (id: string) => recordsQuery === undefined ? `/runs/${id}` : withRecordList(`/runs/${id}`, recordsQuery);
   useEffect(() => {
     const c = new AbortController();
     life.current = c;
@@ -211,7 +216,7 @@ function RunEntryForRecord({
     try {
       const r = await startResearchRun(recordId, signal);
       if (!signal.aborted)
-        nav(`/runs/${r.id}`, { state: { showProgress: true } });
+        nav(runPath(r.id), { state: { showProgress: true } });
     } catch (e) {
       if (!signal.aborted) {
         if (e instanceof Error && e.message === "401") onIdentityFailure("401");
@@ -236,7 +241,7 @@ function RunEntryForRecord({
       {loading ? (
         <Typography.Text>查询运行状态…</Typography.Text>
       ) : id ? (
-        <RouteButton to={`/runs/${id}`}>查看研究运行</RouteButton>
+        <RouteButton to={runPath(id)}>查看研究运行</RouteButton>
       ) : !error ? (
         <Button
           type="primary"
@@ -545,8 +550,8 @@ function RunResultForId({
           leading={
             run && (
               <BackIconButton
-                to={`/records/${run.record_id}`}
-                label="返回上一级"
+                to={recordListPath(location.search) ?? `/records/${run.record_id}`}
+                label={recordListPath(location.search) ? "返回影像记录" : "返回上一级"}
               />
             )
           }

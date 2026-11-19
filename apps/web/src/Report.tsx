@@ -10,6 +10,7 @@ import { Modal } from "antd";
 import { useDraftMemory, readMarker, readSaveMarker } from "./DraftMemory";
 import { request } from "./identity";
 import { RouteButton } from "./RouteButton";
+import { carryRecordList } from "./recordQuery";
 import { ResultOverviewCard } from "./ResultOverview";
 import {
   createReportSnapshot,
@@ -50,18 +51,21 @@ export function Report({
   const location = useLocation();
   const runPath = `/runs/${runId}`;
   const versionPath = `${runPath}/history/${revisionId}`;
+  const returnToVersion = carryRecordList(versionPath, location.search);
+  const returnToRun = carryRecordList(runPath, location.search);
   const from = location.state?.reportFrom;
-  const canGoBack =
-    from === runPath || from === `${runPath}/history` || from === versionPath;
+  const canGoBack = [returnToRun, carryRecordList(`${runPath}/history`, location.search), returnToVersion].includes(from);
   return (
     <ReportView
       key={`${runId}:${revisionId}`}
       runId={runId!}
       revisionId={revisionId!}
+      returnToVersion={returnToVersion}
+      returnToRun={returnToRun}
       onIdentityFailure={onIdentityFailure}
       onClose={() => {
         if (canGoBack) void navigate(-1);
-        else void navigate(versionPath, { replace: true });
+        else void navigate(returnToVersion, { replace: true });
       }}
     />
   );
@@ -69,11 +73,15 @@ export function Report({
 function ReportView({
   runId,
   revisionId,
+  returnToVersion,
+  returnToRun,
   onIdentityFailure,
   onClose,
 }: {
   runId: string;
   revisionId: string;
+  returnToVersion: string;
+  returnToRun: string;
   onIdentityFailure: (reason: "401" | "503") => void;
   onClose: () => void;
 }) {
@@ -415,7 +423,7 @@ function ReportView({
             showIcon
             title="当前草稿或保存操作尚未处理，请返回复核页面。"
           />
-          <RouteButton to={`/runs/${runId}`}>返回复核草稿</RouteButton>
+          <RouteButton to={returnToRun}>返回复核草稿</RouteButton>
         </PageFrame>
       ) : !active || !owner ? (
         <p role="status">正在验证会话…</p>
@@ -434,7 +442,7 @@ function ReportView({
               <p>
                 报告只包含所选已保存版本及明确选定的一次检查。当前草稿不会纳入报告。
               </p>
-              <RouteButton to={`/runs/${runId}/history/${revisionId}`} replace>
+              <RouteButton to={returnToVersion} replace>
                 返回历史版本
               </RouteButton>
             </div>

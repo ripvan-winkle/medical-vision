@@ -912,6 +912,36 @@ it("keeps the open snapshot and its selection after the print callback returns w
   expect(await screen.findByRole("heading", { name: "历史版本 · 人工 v1" })).toBeTruthy();
 });
 
+it("returns from a selected report through its historical version to the applied record search", async () => {
+  const version = {
+    id: "revision-1", number: 1, saved_at: "2026-11-01T10:00:00Z", run_id: "run-a", run_number: 1,
+  };
+  const mock = vi.fn((path: string) => {
+    if (path === "/api/auth/me") return ok(user("owner-a"));
+    if (path.startsWith("/api/image-records?")) return ok({
+      items: [{ id: "record-a", display_name: "同名记录", source_label: "合成样本", source_kind: "upload",
+        run_id: "run-b", run_status: "failed", latest_saved_revision: version, updated_at: version.saved_at }],
+      counts: { active: 1, archived: 0 }, matched_count: 1, next_cursor: null,
+    });
+    if (path.endsWith("/revisions/revision-1")) return ok(history());
+    if (path.endsWith("/report/attempts")) return ok(attempts);
+    if (path.endsWith("/check-1-2/snapshot")) return ok(fixture());
+    return ok({}, 404);
+  });
+  vi.stubGlobal("fetch", mock);
+  render(<MemoryRouter initialEntries={["/records?q=%E5%90%8C%E5%90%8D&source=upload"]}><App /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole("link", { name: /同名记录 的缩略图/ }));
+  fireEvent.click(await screen.findByRole("link", { name: "选择检查并预览报告" }));
+  fireEvent.change(await screen.findByLabelText("检查尝试"), { target: { value: "check-1-2" } });
+  fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
+  await screen.findByText(/固定报告 · 人工 v1/);
+  fireEvent.click(screen.getByRole("link", { name: "返回历史版本" }));
+  const back = await screen.findByRole("button", { name: "返回影像记录" });
+  fireEvent.click(back);
+  expect((await screen.findByLabelText("名称或记录编号") as HTMLInputElement).value).toBe("同名");
+  expect(mock.mock.calls.at(-1)?.[0]).toContain("q=%E5%90%8C%E5%90%8D&source=upload");
+});
+
 it("does not print if report access is revoked and clears the preview", async () => {
   const printer = vi.spyOn(window, "print").mockImplementation(() => {});
   vi.stubGlobal(

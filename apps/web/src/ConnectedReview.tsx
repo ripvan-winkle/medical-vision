@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
+import { carryRecordList } from "./recordQuery";
 import { Alert, Button } from "./ui-contract/components";
 import { request } from "./identity";
 import { Review, ReviewHeading, type ReviewOriginal } from "./Review";
@@ -149,6 +150,7 @@ function DraftReview({
   const historySaveOperation = useRef<number | null>(null);
   const historySourceGeneration = useRef<number | null>(null);
   const navigate = useNavigate();
+  const { search } = useLocation();
   const life = useRef<AbortController | null>(null);
   const busy = useRef(false);
   const entryRef = useRef<MemoryDraft | null>(null);
@@ -564,7 +566,7 @@ function DraftReview({
     [memory.registerNavigationGuard],
   );
   function openHistory() {
-    const path = `/runs/${runId}/history`;
+    const path = carryRecordList(`/runs/${runId}/history`, search);
     if (!navigationHandler.current({ to: path })) navigate(path);
   }
   function resumeNavigation() {

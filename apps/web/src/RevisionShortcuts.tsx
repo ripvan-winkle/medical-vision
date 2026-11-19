@@ -4,6 +4,8 @@ import { useDraftMemory } from "./DraftMemory";
 import { request } from "./identity";
 import { RouteButton } from "./RouteButton";
 import { Button } from "./ui-contract/components";
+import { useLocation } from "react-router";
+import { carryRecordList } from "./recordQuery";
 import type { RevisionList } from "./RevisionHistory";
 import "./report/history.css";
 
@@ -15,6 +17,7 @@ export function RevisionShortcuts({
   onIdentityFailure: (reason: "401" | "503") => void;
 }) {
   const memory = useDraftMemory();
+  const { search } = useLocation();
   const { active, owner, epoch, track } = memory ?? {};
   const [open, setOpen] = useState<"history" | "report" | null>(null);
   const [retry, setRetry] = useState(0);
@@ -83,9 +86,9 @@ export function RevisionShortcuts({
                     {current.items.map((item) => (
                       <li key={item.id}>
                         <RouteButton
-                          to={`${path}/history/${item.id}${mode === "report" ? "/report" : ""}`}
+                          to={carryRecordList(`${path}/history/${item.id}${mode === "report" ? "/report" : ""}`, search)}
                           state={
-                            mode === "report" ? { reportFrom: path } : undefined
+                            mode === "report" ? { reportFrom: carryRecordList(path, search) } : undefined
                           }
                         >
                           人工 v{item.number}
@@ -97,7 +100,7 @@ export function RevisionShortcuts({
                     ))}
                   </ul>
                 )}
-                <RouteButton to={`${path}/history`}>完整版本列表</RouteButton>
+                <RouteButton to={carryRecordList(`${path}/history`, search)}>完整版本列表</RouteButton>
               </div>
             )
           }

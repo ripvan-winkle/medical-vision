@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
+import { carryRecordList, withRecordList } from "./recordQuery";
 import { reanalysisPrefix, useDraftMemory, type ReanalysisDisposition } from "./DraftMemory";
 import { request } from "./identity";
 import { RouteButton } from "./RouteButton";
 import { Alert, Button, SurfaceCard } from "./ui-contract/components";
 import { Modal } from "antd";
 
-type Props = {recordId:string; selectedRun?:string; selectedStatus?:string; historyOnly?:boolean; onIdentityFailure:(reason:"401"|"503")=>void};
+type Props = {recordId:string; selectedRun?:string; selectedStatus?:string; historyOnly?:boolean; recordsQuery?:string; onIdentityFailure:(reason:"401"|"503")=>void};
 type Groups = {
   current_id:string|null;
   items:{id:string;run_number:number;status:string;created_at:string;version_count:number}[];
@@ -23,13 +24,15 @@ function readPending(recordId:string,owner:string|null):Pending|null {
   } catch { return null; }
 }
 
-export function RunGroups({recordId,selectedRun,selectedStatus,historyOnly=false,onIdentityFailure}:Props) {
+export function RunGroups({recordId,selectedRun,selectedStatus,historyOnly=false,recordsQuery,onIdentityFailure}:Props) {
   const memory=useDraftMemory();
   const owner=memory?.owner ?? null;
   const active=memory?.active ?? true;
   const track=memory?.track;
   const epoch=memory?.epoch;
   const nav=useNavigate();
+  const { search } = useLocation();
+  const destination = (path: string) => recordsQuery === undefined ? carryRecordList(path, search) : withRecordList(path, recordsQuery);
   const path=`/api/image-records/${recordId}/runs`;
   const [data,setData]=useState<Groups|null>(null);
   const [loadError,setLoadError]=useState(false);
@@ -70,7 +73,7 @@ export function RunGroups({recordId,selectedRun,selectedStatus,historyOnly=false
   function resolved(receipt:Receipt) {
     updatePending(null);
     setDialog(false);
-    nav(`/runs/${receipt.id}`,{state:{showProgress:true}});
+    nav(destination(`/runs/${receipt.id}`),{state:{showProgress:true}});
   }
   async function send(value:Pending,lookup=false) {
     const signal=life.current?.signal;
@@ -145,10 +148,10 @@ export function RunGroups({recordId,selectedRun,selectedStatus,historyOnly=false
       <ul>{data.items.map(run=><li key={run.id}>
         <span>第 {run.run_number} 次 · {labels[run.status]} · {new Date(run.created_at).toLocaleString()}
           {run.id===data.current_id&&" · 当前运行"} · {run.version_count ? `${run.version_count} 个正式版本` : "暂无正式版本"}</span>
-        {!historyOnly&&<>{" "}<RouteButton to={`/runs/${run.id}`}>{selectedRun===run.id?"查看本次运行":"查看运行"}</RouteButton></>}
+        {!historyOnly&&<>{" "}<RouteButton to={destination(`/runs/${run.id}`)}>{selectedRun===run.id?"查看本次运行":"查看运行"}</RouteButton></>}
         {" "}{historyOnly && selectedRun===run.id ? <span aria-current="page">正在查看</span> :
-          <RouteButton to={`/runs/${run.id}/history`}>正式版本</RouteButton>}
-        {!historyOnly&&!selectedRun&&run.id===data.current_id&&<RouteButton to={`/runs/${run.id}#reanalyze`}>前往重新分析</RouteButton>}
+          <RouteButton to={destination(`/runs/${run.id}/history`)}>正式版本</RouteButton>}
+        {!historyOnly&&!selectedRun&&run.id===data.current_id&&<RouteButton to={`${destination(`/runs/${run.id}`)}#reanalyze`}>前往重新分析</RouteButton>}
       </li>)}</ul>}
     {!historyOnly&&(canStart || pending)&&<Button id="reanalyze" onClick={begin}>{pending?"处理重新分析发起":"重新分析"}</Button>}
     {!dialog && completedPreparation && <p role="status">{completedPreparation}</p>}

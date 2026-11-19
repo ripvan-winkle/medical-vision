@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Modal } from "antd";
+import { Form, Modal } from "antd";
 import { useDraftMemory } from "./DraftMemory";
 import { Alert, Button, Input } from "./ui-contract/components";
 
@@ -19,6 +19,8 @@ export function RecordOrganization({ record, onChanged, onIdentityFailure, table
   const [latest, setLatest] = useState<RecordMeta | null>(null);
   const [phase, setPhase] = useState<"ready" | "busy" | "unknown" | "conflict">("ready");
   const [error, setError] = useState("");
+  const [nameError, setNameError] = useState("");
+  const nameId = `record-name-${record.id}`;
   const life = useRef<AbortController | null>(null);
   const inFlight = useRef(false);
   const target = useRef<{ display_name?: string; archived?: boolean } | null>(null);
@@ -31,7 +33,8 @@ export function RecordOrganization({ record, onChanged, onIdentityFailure, table
     };
   }, [owner, epoch, record.id, memory?.track]);
   function open(next: "rename" | "archive" | "restore") {
-    setAction(next); setName(record.display_name); setBase(record.metadata_version); setLatest(null); setError(""); setPhase("ready"); target.current = null;
+    setAction(next); setName(record.display_name); setBase(record.metadata_version); setLatest(null);
+    setError(""); setNameError(""); setPhase("ready"); target.current = null;
   }
   async function query() {
     const signal = life.current?.signal;
@@ -59,7 +62,7 @@ export function RecordOrganization({ record, onChanged, onIdentityFailure, table
     const signal = life.current?.signal;
     if (!signal || signal.aborted || !active || inFlight.current || phase !== "ready") return;
     const invalid = action === "rename" ? validName(name) : "";
-    if (invalid) { setError(invalid); return; }
+    if (invalid) { setNameError(invalid); return; }
     const desired = action === "rename" ? {display_name:trimName(name)} : {archived:action === "archive"};
     target.current = desired; inFlight.current = true; setPhase("busy"); setError("");
     const aborted = () => { setPhase("unknown"); setError("身份正在重新核对，操作结果未知，请先查询当前状态。"); };
@@ -82,16 +85,28 @@ export function RecordOrganization({ record, onChanged, onIdentityFailure, table
     finally { signal.removeEventListener("abort", aborted); inFlight.current = false; }
   }
   return <>
-    <Button type={tableActions ? "text" : "default"} color={tableActions ? "primary" : undefined} variant={tableActions ? "text" : undefined} onClick={() => open("rename")}>重命名</Button>{" "}
-    <Button type={tableActions ? "text" : "default"} color={tableActions ? "primary" : undefined} variant={tableActions ? "text" : undefined} onClick={() => open(record.archived ? "restore" : "archive")}>{record.archived ? "恢复" : "归档"}</Button>
-    <Modal title={action === "rename" ? "重命名记录" : action === "archive" ? "归档记录" : "恢复记录"} open={action !== null} onCancel={() => { if (phase !== "busy" && phase !== "unknown") setAction(null); }} footer={null} destroyOnHidden>
-      {action === "rename" ? <><label htmlFor={`record-name-${record.id}`}>记录名称</label><Input.TextArea id={`record-name-${record.id}`} value={name} autoSize={{minRows:1,maxRows:3}} onChange={e=>setName(e.target.value)} disabled={phase === "busy" || phase === "unknown"} /><p>前后空白将移除；名称为 1–80 个字符。</p></> : <p>{action === "archive" ? "归档后可随时恢复，影像及已有研究成果会保留。" : "恢复到未归档列表，已有研究成果保持不变。"}</p>}
+    <Button size={tableActions ? "small" : undefined} type={tableActions ? "text" : "default"} color={tableActions ? "primary" : undefined} variant={tableActions ? "text" : undefined} onClick={() => open("rename")}>重命名</Button>{" "}
+    <Button size={tableActions ? "small" : undefined} type={tableActions ? "text" : "default"} color={tableActions ? "primary" : undefined} variant={tableActions ? "text" : undefined} onClick={() => open(record.archived ? "restore" : "archive")}>{record.archived ? "恢复" : "归档"}</Button>
+    <Modal className="record-organization-modal" title={action === "rename" ? "重命名记录" : action === "archive" ? "归档记录" : "恢复记录"}
+      open={action !== null} onCancel={() => { if (phase !== "busy" && phase !== "unknown") setAction(null); }} footer={null} destroyOnHidden>
+      {action === "rename" ? <Form layout="vertical" requiredMark={false} onFinish={() => void submit()}>
+        <Form.Item label="记录名称" htmlFor={nameId} validateStatus={nameError ? "error" : undefined}
+          help={nameError ? <span id={`${nameId}-error`} role="alert">{nameError}</span> : undefined}
+          extra="前后空白将移除；名称为 1–80 个字符。">
+          <Input.TextArea id={nameId} value={name} autoSize={{minRows:1,maxRows:3}}
+            aria-invalid={Boolean(nameError)} aria-describedby={nameError ? `${nameId}-error` : undefined}
+            onChange={e => { setName(e.target.value); setNameError(""); }}
+            disabled={phase === "busy" || phase === "unknown"} />
+        </Form.Item>
+      </Form> : <p>{action === "archive" ? "归档后可随时恢复，影像及已有研究成果会保留。" : "恢复到未归档列表，已有研究成果保持不变。"}</p>}
       {error && <Alert type="warning" showIcon title={error} />}
       {latest && <p>当前服务器名称：{latest.display_name}；状态：{latest.archived ? "已归档" : "未归档"}。</p>}
-      {phase === "unknown" && <Button onClick={() => void query()}>查询当前状态</Button>}
-      {phase === "conflict" && latest && <Button onClick={() => {setBase(latest.metadata_version);setLatest(null);setPhase("ready");setError("");}}>采用最新状态并保留输入</Button>}
-      {phase === "ready" && <Button type="primary" onClick={() => void submit()}>确认{action === "rename" ? "保存" : action === "archive" ? "归档" : "恢复"}</Button>}{" "}
-      {phase !== "unknown" && <Button disabled={phase === "busy"} onClick={() => setAction(null)}>取消</Button>}
+      <div className="record-form-actions">
+        {phase === "unknown" && <Button onClick={() => void query()}>查询当前状态</Button>}
+        {phase === "conflict" && latest && <Button onClick={() => {setBase(latest.metadata_version);setLatest(null);setPhase("ready");setError("");}}>采用最新状态并保留输入</Button>}
+        {phase === "ready" && <Button type="primary" onClick={() => void submit()}>确认{action === "rename" ? "保存" : action === "archive" ? "归档" : "恢复"}</Button>}
+        {phase !== "unknown" && <Button disabled={phase === "busy"} onClick={() => setAction(null)}>取消</Button>}
+      </div>
       {phase === "busy" && <p role="status">正在处理…</p>}
     </Modal>
   </>;

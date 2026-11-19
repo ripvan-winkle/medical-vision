@@ -205,11 +205,11 @@ it("switching record clears old detail and ignores delayed response", async () =
       </Routes>
     </MemoryRouter>,
   );
-  expect(await screen.findByText("来源：record A")).toBeTruthy();
+  expect(await screen.findAllByText("record A", { selector: "dd" })).not.toHaveLength(0);
   fireEvent.click(screen.getByText("switch"));
-  expect(screen.queryByText("来源：record A")).toBeNull();
+  expect(screen.queryAllByText("record A", { selector: "dd" })).toHaveLength(0);
   resolveB(detail("record B"));
-  await waitFor(() => expect(screen.getByText("来源：record B")).toBeTruthy());
+  await waitFor(() => expect(screen.getAllByText("record B", { selector: "dd" })).not.toHaveLength(0));
 });
 it("confirmation requires a successfully loaded preview and can retry a failed preview", async () => {
   vi.stubGlobal(
@@ -395,10 +395,14 @@ it.each([false, true])("keeps record actions reachable with the correct links (n
                 display_name: longName,
                 source_kind: "upload",
                 run_status: "succeeded",
-                latest_revision: {
+                run_id: "run-current",
+                run_number: 3,
+                latest_saved_revision: {
                   id: "v1",
                   number: 1,
                   saved_at: "2026-01-01T00:00:00Z",
+                  run_id: "run-older",
+                  run_number: 1,
                 },
                 updated_at: "2026-01-01T00:00:00Z",
               },
@@ -422,28 +426,71 @@ it.each([false, true])("keeps record actions reachable with the correct links (n
       <Records onIdentityFailure={() => {}} />
     </MemoryRouter>,
   );
-  const header = await screen.findByRole("columnheader", { name: "操作" });
-  expect(header.classList.contains("ant-table-cell-fix-end")).toBe(!narrow);
   await screen.findByText(longName);
-  const hint = screen.queryByText("左右滑动表格可查看完整信息和操作。");
-  expect(Boolean(hint)).toBe(narrow);
-  const rows = screen.getAllByRole("row");
+  expect(Boolean(screen.queryByRole("columnheader", { name: "操作" }))).toBe(!narrow);
+  const rows = narrow ? screen.getAllByRole("listitem") : screen.getAllByRole("row");
   for (const [source, target] of [
-    ["来源甲", "/records/record-a"],
+    ["来源甲", "/runs/run-older/history/v1?records="],
     ["来源乙", "/records/record-b"],
   ]) {
     const row = rows.find((candidate) => within(candidate).queryAllByText(source).length > 0);
     expect(row).toBeTruthy();
     const link = within(row!).getByRole("link", { name: "查看" });
     expect(link.getAttribute("href")).toBe(target);
-    expect(
-      link.closest("td")?.classList.contains("ant-table-cell-fix-end"),
-    ).toBe(!narrow);
+    const thumbnail = within(row!).getByRole("link", { name: /的缩略图/ });
+    expect(thumbnail.getAttribute("href")).toBe(target);
+    expect(thumbnail.querySelector("img")?.getAttribute("src")).toBe(
+      `/api/image-records/${source === "来源甲" ? "record-a" : "record-b"}/thumbnail`,
+    );
   }
-  const colgroup = container.querySelector("table colgroup");
-  expect(colgroup?.lastElementChild?.getAttribute("style")).toContain(
-    "width: 250px",
-  );
+  const broken = container.querySelector('img[src$="record-b/thumbnail"]')!;
+  fireEvent.error(broken);
+  expect(screen.getByTitle("缩略图不可用")).toBeTruthy();
+  expect(container.querySelector('img[src$="record-a/thumbnail"]')).toBeTruthy();
+  expect(screen.getByRole("link", { name: /来源乙 的缩略图/ }).getAttribute("href")).toBe("/records/record-b");
+  expect(screen.getByText("第 1 次 · 人工 v1")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "继续研究" }).getAttribute("href")).toBe("/runs/run-current?records=");
+});
+
+it("applies keywords with filters, resets pagination and discards delayed search results", async () => {
+  let release!: (value: Response) => void;
+  const row = (name: string) => ({ id: `id-${name}`, display_name: name, source_label: "影像来源", source_kind: "upload",
+    run_status: null, run_id: null, latest_saved_revision: null, updated_at: "2026-01-01T00:00:00Z" });
+  const fetchMock = vi.fn((value: string) => {
+    const params = new URL(value, "http://localhost").searchParams;
+    const keyword = params.get("q");
+    if (keyword === "迟到") return new Promise<Response>(resolve => { release = resolve; });
+    if (keyword === "新 %_" && params.get("cursor") === "next")
+      return Promise.resolve(Response.json({ detail: "gone" }, { status: 409 }));
+    return Promise.resolve(Response.json({
+      items: [row(keyword ?? "初始条目")], next_cursor: keyword === "新 %_" ? "next" : null,
+      counts: { active: 43, archived: 2 }, matched_count: keyword ? 41 : 43,
+    }));
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  render(<MemoryRouter initialEntries={["/records?source=upload"]}><Records onIdentityFailure={() => {}} /></MemoryRouter>);
+  await screen.findByText("初始条目");
+  const keyword = screen.getByLabelText("名称或记录编号");
+  const apply = screen.getByRole("button", { name: "应用筛选" });
+  fireEvent.change(keyword, { target: { value: "迟到" } });
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  fireEvent.click(apply);
+  await waitFor(() => expect(release).toBeDefined());
+  fireEvent.change(keyword, { target: { value: "  新 %_  " } });
+  fireEvent.click(apply);
+  await screen.findByText("新 %_");
+  const applied = new URL(fetchMock.mock.calls.at(-1)![0], "http://localhost").searchParams;
+  expect(applied.get("source")).toBe("upload");
+  expect(applied.get("q")).toBe("新 %_");
+  release(Response.json({ items: [row("旧搜索结果")], next_cursor: null }));
+  expect(screen.queryByText("旧搜索结果")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "下一页" }));
+  await screen.findByText("记录已变化，请返回第一页。");
+  fireEvent.click(screen.getByRole("button", { name: "返回第一页" }));
+  await screen.findByText("新 %_");
+  fireEvent.click(screen.getByRole("button", { name: "清空搜索" }));
+  await screen.findByText("初始条目");
+  expect(new URL(fetchMock.mock.calls.at(-1)![0], "http://localhost").searchParams.get("source")).toBe("upload");
 });
 
 it("opens sample provenance and read-only preview without staging or starting a run", async () => {
@@ -564,10 +611,20 @@ it("keeps list rename input across the same account revalidation", async () => {
   vi.stubGlobal("matchMedia", (media:string)=>({media,matches:false,addListener(){},removeListener(){},addEventListener(){},removeEventListener(){}}));
   vi.stubGlobal("ResizeObserver",class {observe(){} unobserve(){} disconnect(){}});
   const row={id:"rec-a",display_name:"初始名称",source_label:"合成来源",source_kind:"upload",archived:false,metadata_version:0,run_status:null,latest_revision:null,updated_at:"2026-01-01T00:00:00Z"};
-  vi.stubGlobal("fetch",vi.fn(()=>Promise.resolve(new Response(JSON.stringify({items:[row],next_cursor:null,counts:{active:1,archived:0}})))));
+  const fetchMock = vi.fn<(path: string, options?: RequestInit) => Promise<Response>>(async () =>
+    Response.json({items:[row],next_cursor:null,counts:{active:1,archived:0}}));
+  vi.stubGlobal("fetch",fetchMock);
   function Host(){const m=useDraftMemory()!;useEffect(()=>m.authorize("a"),[m.authorize]);return <><button onClick={()=>m.suspend()}>暂停验证</button><button onClick={()=>m.authorize("a")}>恢复验证</button><Records onIdentityFailure={()=>{}}/></>;}
   render(<MemoryRouter><DraftMemoryProvider><Host/></DraftMemoryProvider></MemoryRouter>);
-  fireEvent.click(await screen.findByRole("button",{name:"重命名"}));fireEvent.change(screen.getByLabelText("记录名称"),{target:{value:"持续输入"}});
+  fireEvent.click(await screen.findByRole("button",{name:"重命名"}));
+  const name = screen.getByLabelText("记录名称");
+  fireEvent.change(name, {target: {value: " "}});
+  fireEvent.click(screen.getByRole("button", {name: "确认保存"}));
+  expect(await screen.findByText("名称须为 1–80 个字符。")).toBeTruthy();
+  expect(name.getAttribute("aria-invalid")).toBe("true");
+  expect(fetchMock.mock.calls.some(([, options]) => options?.method === "PUT")).toBe(false);
+  fireEvent.change(name, {target:{value:"持续输入"}});
+  expect(name.getAttribute("aria-invalid")).toBe("false");
   fireEvent.click(screen.getByRole("button",{name:"暂停验证"}));fireEvent.click(screen.getByRole("button",{name:"恢复验证"}));
   expect((screen.getByLabelText("记录名称") as HTMLInputElement).value).toBe("持续输入");
 });
@@ -588,7 +645,7 @@ it("ignores a delayed prior-mode listing after switching to archived", async () 
   vi.stubGlobal("matchMedia",(media:string)=>({media,matches:false,addListener(){},removeListener(){},addEventListener(){},removeEventListener(){}}));
   vi.stubGlobal("ResizeObserver",class{observe(){} unobserve(){} disconnect(){}});
   let release!:(value:Response)=>void;
-  const make=(id:string)=>({id,display_name:id,source_label:"合成来源",source_kind:"upload",archived:false,metadata_version:0,run_status:null,latest_revision:null,updated_at:"2026-01-01T00:00:00Z"});
+  const make=(name:string)=>({id:`id-${name}`,display_name:name,source_label:"合成来源",source_kind:"upload",archived:false,metadata_version:0,run_status:null,latest_revision:null,updated_at:"2026-01-01T00:00:00Z"});
   vi.stubGlobal("fetch",vi.fn((path:string)=>path.includes("mode=archived") ? Promise.resolve(new Response(JSON.stringify({items:[make("归档条目")],next_cursor:null,counts:{active:1,archived:1}}))) : new Promise<Response>(resolve=>{release=resolve;})));
   render(<MemoryRouter><Records onIdentityFailure={()=>{}}/></MemoryRouter>);
   fireEvent.click(screen.getByRole("button",{name:/已归档/}));expect(await screen.findByText("归档条目")).toBeTruthy();
@@ -628,15 +685,17 @@ it("keeps unapplied edits across sort and mode, aborts an old query, and restore
   vi.stubGlobal("fetch",fetchMock);
   render(<MemoryRouter><Records onIdentityFailure={()=>{}}/></MemoryRouter>);
   await screen.findByText(/匹配60条/);
-  const analysis=screen.getByLabelText("分析状态");
-  fireEvent.change(analysis,{target:{value:"unrun"}});
+  const analysis=screen.getByRole("combobox", {name:"分析状态"});
+  fireEvent.mouseDown(analysis);
+  fireEvent.click(await screen.findByRole("option", {name:"未运行"}));
   expect(screen.getByText(/待应用更改/)).toBeTruthy();
   expect(fetchMock).toHaveBeenCalledTimes(1);
-  fireEvent.change(screen.getByLabelText("排序"),{target:{value:"updated_asc"}});
+  fireEvent.mouseDown(screen.getByRole("combobox", {name:"排序"}));
+  fireEvent.click(await screen.findByRole("option", {name:"更新时间 · 最早"}));
   fireEvent.click(screen.getByRole("button",{name:/已归档/}));
   await screen.findByText(/匹配60条/);
   expect(oldSignal?.aborted).toBe(true);
-  expect((analysis as HTMLSelectElement).value).toBe("unrun");
+  expect(analysis.closest(".ant-select")?.querySelector(".ant-select-content")?.textContent).toContain("未运行");
   fireEvent.click(screen.getByRole("button",{name:"应用筛选"}));
   await screen.findByText(/匹配24条/);
   release(first(99));
