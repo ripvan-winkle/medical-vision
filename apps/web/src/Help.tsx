@@ -1,7 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useLocation } from "react-router";
+import { useDraftMemory } from "./DraftMemory";
 import { RouteButton } from "./RouteButton";
 import { request, type IdentityFailure } from "./identity";
-import { Alert, PageFrame, PageHeader, SurfaceCard } from "./ui-contract/components";
+import { evaluationAnchor, EvaluationTable, type ResearchEvaluationRun, type ResearchGuideReturn } from "./ResearchEvaluation";
+import { Alert, Button, Disclosure, PageFrame, PageHeader, SurfaceCard } from "./ui-contract/components";
 
 const GUIDE_SAMPLE = "sample-1";
 
@@ -12,6 +15,20 @@ type SampleGuide = {
 };
 
 export function Help({ onIdentityFailure }: { onIdentityFailure: IdentityFailure }) {
+  const location = useLocation();
+  const memory = useDraftMemory();
+  const staged = location.state?.researchGuideReturn as ResearchGuideReturn | undefined;
+  const research = location.hash === `#${evaluationAnchor}` && memory?.active && staged?.owner === memory.owner
+    ? staged : undefined;
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (location.hash !== `#${evaluationAnchor}`) return;
+    const frame = requestAnimationFrame(() => {
+      heading.current?.scrollIntoView?.({ block: "start" });
+      heading.current?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [location.hash]);
   const [guide, setGuide] = useState<SampleGuide | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -43,6 +60,23 @@ export function Help({ onIdentityFailure }: { onIdentityFailure: IdentityFailure
           </>
         }
       />
+      <SurfaceCard className="evaluation-guide">
+        <h2 ref={heading} id={evaluationAnchor} tabIndex={-1}>模型与评价</h2>
+        {research && <RouteButton to={`/runs/${encodeURIComponent(research.runId)}${research.search}`}
+          state={{ researchGuideReturn: research }} replace>返回原研究</RouteButton>}
+        <p>当前研究流程处理单张胸片，使用固定五项模型输出。已登记样例的源标注用于本图对照。独立医学评价需有具名模型、预处理、评价数据范围和核验结果。</p>
+        {research
+          ? <GuideEvaluation key={`${research.owner}:${memory?.epoch}:${research.runId}`} runId={research.runId}
+              onIdentityFailure={onIdentityFailure} track={memory?.track} />
+          : <EvaluationTable />}
+        <h3>常见问题</h3>
+        <Disclosure label="如何查看和平移原图？">
+          <p>从结果页选择「全屏查看原图」。可放大、缩小，放大后在画布拖动或用方向键平移。选择「复位视图」回到适应比例，关闭后回到原研究。</p>
+        </Disclosure>
+        <Disclosure label="工程核对能说明医学表现吗？">
+          <p>工程核对覆盖引用、标签、分数以及文本缺失或数字提示。医学表现需要独立数据与明确的评价任务。样例原标注及本图分数仅用于研究对照。</p>
+        </Disclosure>
+      </SurfaceCard>
       <SurfaceCard title={`样例练习 · ${guide?.label ?? "样例 1"}`}>
         {failed && <Alert type="warning" showIcon title="暂时无法读取样例状态，可从工作台或影像记录继续。" />}
         {!guide && !failed && <p role="status">正在查找该样例的可用状态和本人记录…</p>}
@@ -110,4 +144,36 @@ export function Help({ onIdentityFailure }: { onIdentityFailure: IdentityFailure
       </SurfaceCard>
     </PageFrame>
   );
+}
+
+function GuideEvaluation({ runId, onIdentityFailure, track }: {
+  runId: string;
+  onIdentityFailure: IdentityFailure;
+  track?: (controller: AbortController) => () => void;
+}) {
+  const [run, setRun] = useState<ResearchEvaluationRun>();
+  const [failed, setFailed] = useState(false);
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    const untrack = track?.(controller);
+    void request<ResearchEvaluationRun>(`/api/research-runs/${encodeURIComponent(runId)}`, { signal: controller.signal })
+      .then(value => {
+        if (controller.signal.aborted) return;
+        if (value.id !== runId) throw Error("scope");
+        setRun(value);
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        if (error instanceof Error && error.message === "401") onIdentityFailure("401");
+        else setFailed(true);
+      });
+    return () => { controller.abort(); untrack?.(); };
+  }, [runId, onIdentityFailure, revision, track]);
+  if (failed) return <>
+    <Alert type="error" showIcon title="本次研究评价依据读取失败。" />
+    <Button onClick={() => { setFailed(false); setRevision(value => value + 1); }}>重试读取评价依据</Button>
+  </>;
+  if (!run) return <p role="status">正在读取本次研究的评价依据…</p>;
+  return <EvaluationTable run={run} />;
 }

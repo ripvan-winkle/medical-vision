@@ -8,7 +8,7 @@ import {
   within,
   waitFor,
 } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { MemoryRouter, Route, Routes, useNavigate } from "react-router";
 import { RunEntry, RunResult } from "./Research";
 
 beforeEach(() => {
@@ -23,6 +23,41 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+});
+
+it("keeps a late model source out of the next research run", async () => {
+  let finish!: (response: Response) => void;
+  const delayed = new Promise<Response>(resolve => { finish = resolve; });
+  let firstSignal: AbortSignal | null | undefined;
+  const run = (id: string) => ({
+    id, record_id: "record-" + id, status: "succeeded", stages: [],
+    evidence: { model_version: "model-" + id, preprocessing_version: "prep-" + id, is_synthetic: true, items: [] },
+  });
+  const mock = vi.fn((path: string, options?: RequestInit) => {
+    if (path === "/api/research-runs/first") {
+      firstSignal = options?.signal;
+      return delayed;
+    }
+    if (path === "/api/research-runs/second") return Promise.resolve(Response.json(run("second")));
+    return Promise.resolve(new Response("{}", { status: 404 }));
+  });
+  vi.stubGlobal("fetch", mock);
+  function ResearchRoutes() {
+    const navigate = useNavigate();
+    return <>
+      <button onClick={() => void navigate("/runs/second")}>切换研究</button>
+      <Routes><Route path="/runs/:id" element={<RunResult onIdentityFailure={() => {}} />} /></Routes>
+    </>;
+  }
+  render(<MemoryRouter initialEntries={["/runs/first"]}><ResearchRoutes /></MemoryRouter>);
+  await waitFor(() => expect(mock.mock.calls.some(([path]) => path === "/api/research-runs/first")).toBe(true));
+  fireEvent.click(screen.getByRole("button", { name: "切换研究" }));
+  fireEvent.click(await screen.findByRole("button", { name: "模型来源" }));
+  expect(await screen.findByText("model-second")).toBeTruthy();
+  expect(firstSignal?.aborted).toBe(true);
+  finish(Response.json(run("first")));
+  await waitFor(() => expect(screen.queryByText("model-first")).toBeNull());
+  expect(screen.getByText("model-second")).toBeTruthy();
 });
 it("requires an explicit action before starting a record run", async () => {
   const f = vi.fn((path: string, options?: RequestInit) =>

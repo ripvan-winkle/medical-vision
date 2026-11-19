@@ -47,6 +47,11 @@ def test_overview_tracks_evidence_and_freezes_new_versions(context, monkeypatch)
     assert partial["status"] == "failed" and partial["stages"][3]["name"] == "explanation"
     overview = partial["result_overview"]
     assert (overview["available"], overview["total"]) == (4, 5)
+    assert partial["evidence_source"] == {
+        "kind": "sample",
+        "label": "NIH Clinical Center · 研究样例 1",
+        "matches_evidence": True,
+    }
     assert overview["sample"]["source_entry"] == "00012188_000.png"
     assert "胸膜增厚" in overview["sentences"][0]["text"]
     assert "0.6576" in overview["sentences"][1]["text"]

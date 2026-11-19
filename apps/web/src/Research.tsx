@@ -22,7 +22,8 @@ import { RevisionShortcuts } from "./RevisionShortcuts";
 import { ConnectedReview } from "./ConnectedReview";
 import { splitSentences } from "./SentenceReview";
 import { useDraftMemory } from "./DraftMemory";
-import { SampleLearningDetails, sourceLabelComparison, type SampleLearning } from "./SampleLearning";
+import { SampleLearningDetails, sourceLabelComparison } from "./SampleLearning";
+import { evaluationAnchor, ModelSource, ResearchEvaluation, type ResearchEvaluationRun, type ResearchGuideReturn } from "./ResearchEvaluation";
 import "./research-reading.css";
 import {
   Alert,
@@ -52,30 +53,12 @@ type CheckLocation = {
   message?: string;
 };
 const editingNotice = "正在编辑未同步草稿";
-type Stage = {
-  name: string;
-  status: string;
-  error_code: string | null;
-  result: Record<string, unknown> | null;
-};
-type Run = {
+type Run = ResearchEvaluationRun & {
   run_number?: number;
-  id: string;
   record_id: string;
   status: string;
   created_at?: string;
-  sample_learning?: SampleLearning;
   result_overview?: ResultOverview;
-  stages: Stage[];
-  evidence: {
-    is_synthetic: boolean;
-    created_at?: string;
-    input_sha256?: string;
-    saved_sha256?: string;
-    model_version: string;
-    preprocessing_version: string;
-    items: EvidenceItem[];
-  } | null;
 };
 const concepts = [
   "肺组织部分或全部含气减少。",
@@ -333,6 +316,9 @@ function RunResultForId({
   const navigate = useNavigate();
   const staged = location.state?.libraryReturn as LibraryReturn | undefined;
   const libraryReturn = memory?.active && staged?.owner === memory.owner && staged?.runId === id ? staged : undefined;
+  const guideState = location.state?.researchGuideReturn as ResearchGuideReturn | undefined;
+  const guideReturn = memory?.active && guideState?.owner === memory.owner && guideState?.runId === id
+    ? guideState : undefined;
   const [showProgress, setShowProgress] = useState(
     () => location.state?.showProgress === true,
   );
@@ -345,9 +331,9 @@ function RunResultForId({
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [revision, setRevision] = useState(0),
-    [reviewOpen, setReviewOpen] = useState(()=>location.state?.openReview===true),
+    [reviewOpen, setReviewOpen] = useState(()=>guideReturn?.reviewOpen ?? location.state?.openReview === true),
     [tab, setTab] = useState<"explanation" | "checks" | "review" | "followups">(
-      location.state?.openReview===true ? "review" : "explanation",
+      guideReturn?.tab ?? (location.state?.openReview===true ? "review" : "explanation"),
     ),
     [selectedEvidence, setSelectedEvidence] = useState<string | null>(() =>
       libraryReturn?.reference && !libraryReturn.entry && !libraryReturn.conversationId && canonicalLabels[libraryReturn.reference] ? libraryReturn.reference : null,
@@ -362,13 +348,17 @@ function RunResultForId({
       string | null
     >(null),
     [located, setLocated] = useState<CheckLocation | null>(null),
-    [machineExpanded, setMachineExpanded] = useState(false),
+    [machineExpanded, setMachineExpanded] = useState(guideReturn?.machineExpanded ?? false),
+    [details, setDetails] = useState<"source" | "evaluation" | null>(guideReturn?.evaluationOpen ? "evaluation" : null),
     [activeHelp, setActiveHelp] = useState<string | null>(null),
     [tentative, setTentative] = useState(false),
     [quickFollowup, setQuickFollowup] = useState(false),
     [draftStatus, setDraftStatus] = useState("草稿状态核对中"),
     [formalStatus, setFormalStatus] = useState("正式版本状态核对中");
   const life = useRef<AbortController | null>(null);
+  const workspace = useRef<HTMLDivElement>(null);
+  const checkTab = useRef<HTMLButtonElement>(null);
+  const restoredGuide = useRef(false);
   const retryKey = useRef<string | null>(id ? savedRetryKey(id) : null);
   const retrying = useRef(false);
   const generation = useRef(0);
@@ -401,6 +391,16 @@ function RunResultForId({
   const reviewNode = useRef<HTMLDivElement>(null);
   const citationReturn = useRef<{ sample?: HTMLElement; evidence?: HTMLElement }>({});
   useEffect(() => {
+    if (!run || !guideReturn || restoredGuide.current) return;
+    const frame = requestAnimationFrame(() => {
+      const content = workspace.current?.closest(".app-content");
+      if (!content) return;
+      content.scrollTop = guideReturn.scrollTop;
+      restoredGuide.current = true;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [guideReturn, run]);
+  useEffect(() => {
     if (reviewOpen) reviewNode.current?.focus({ preventScroll: true });
   }, [reviewOpen]);
   useEffect(() => {
@@ -430,6 +430,17 @@ function RunResultForId({
       if (timer) clearTimeout(timer);
     };
   }, [id, onIdentityFailure, revision]);
+  function openEvaluationGuide() {
+    if (!memory?.active || !memory.owner || !run) return;
+    const state: ResearchGuideReturn = {
+      owner: memory.owner, runId: run.id, search: location.search,
+      tab, reviewOpen, machineExpanded, evaluationOpen: details === "evaluation",
+      scrollTop: workspace.current?.closest(".app-content")?.scrollTop ?? 0,
+    };
+    const to = `/help#${evaluationAnchor}`;
+    const options = { state: { researchGuideReturn: state } };
+    if (!memory.guardNavigation({ to, options })) navigate(to, options);
+  }
   async function retry() {
     const signal = life.current?.signal;
     if (!signal || signal.aborted || retrying.current) return;
@@ -612,7 +623,7 @@ function RunResultForId({
   }
   return (
     <PageFrame kind="workspace" className="research-reading-page">
-      <div className="research-workspace">
+      <div className="research-workspace" ref={workspace}>
         <PageHeader
           title={run?.run_number ? `研究运行结果 · 第 ${run.run_number} 次` : "研究运行结果"}
           leading={
@@ -626,7 +637,11 @@ function RunResultForId({
           description="仅供研究与学习，不构成诊断。"
           actions={
             run && (
-              <RevisionShortcuts runId={run.id} onIdentityFailure={onIdentityFailure} />
+              <div className="evaluation-actions">
+                <Button onClick={() => setDetails("source")}>模型来源</Button>
+                <Button aria-label="评价" onClick={() => setDetails("evaluation")}>评价</Button>
+                <RevisionShortcuts runId={run.id} onIdentityFailure={onIdentityFailure} />
+              </div>
             )
           }
         />
@@ -670,6 +685,22 @@ function RunResultForId({
         )}
         {run && (
           <>
+            <Drawer title={details === "source" ? "模型来源" : "评价证据"}
+              className="research-detail-drawer" open={details !== null}
+              onClose={() => setDetails(null)} size="min(480px, 100vw)">
+              {details === "source" && <ModelSource run={run} />}
+              {details === "evaluation" && <>
+                <ResearchEvaluation run={run} />
+                <div className="evaluation-actions evaluation-drawer-actions">
+                  {!displayProgress && <Button onClick={() => {
+                    setDetails(null);
+                    setTab("checks");
+                    requestAnimationFrame(() => checkTab.current?.scrollIntoView?.({ block: "start" }));
+                  }}>查看工程核对</Button>}
+                  {memory?.active && <Button onClick={openEvaluationGuide}>查看模型与评价指南</Button>}
+                </div>
+              </>}
+            </Drawer>
             <div className="research-status">
               {!displayProgress && (
                 <StatusTag status={stageTone(run.status)}>
@@ -918,6 +949,7 @@ function RunResultForId({
                   ).map(([key, text]) => (
                     <button
                       key={key}
+                      ref={key === "checks" ? checkTab : undefined}
                       type="button"
                       role="tab"
                       aria-selected={tab === key}

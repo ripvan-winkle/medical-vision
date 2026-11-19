@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { App } from "./App";
@@ -119,6 +119,98 @@ it("does not expose the guide to an unauthenticated direct route", async () => {
   );
   expect(await screen.findByText("登录系统")).toBeTruthy();
   expect(screen.queryByRole("heading", { name: "使用指南" })).toBeNull();
+});
+
+it("loads the originating run for the evaluation guide, retries a failure and restores its reading position", async () => {
+  let read = 0;
+  let failGuide!: (response: Response) => void;
+  const guideFailure = new Promise<Response>(resolve => { failGuide = resolve; });
+  const run = {
+    id: "run-a", record_id: "record-a", status: "succeeded",
+    evidence_source: { kind: "sample", label: "样例来源", matches_evidence: true },
+    evidence: {
+      is_synthetic: false, model_version: "run-model", preprocessing_version: "run-preprocessing",
+      items: [{ reference: "E3", label: "积液", score: 0 }],
+    },
+    sample_learning: {
+      source_name: "样例清单", source_entry: "example.png",
+      source_labels: [{ name: "Effusion", meaning: "积液", reference: "E3" }],
+    },
+    stages: [
+      { name: "explanation", status: "succeeded", result: { source: "local_rules" } },
+      { name: "check", status: "succeeded", result: { version: "test-rule", issues: [] } },
+    ],
+  };
+  vi.stubGlobal("fetch", vi.fn((path: string) => {
+    if (path === "/api/auth/me")
+      return ok({ id: "u1", username: "researcher", role: "user", expires_at: "2099-01-01T00:00:00Z" });
+    if (path === "/api/research-runs/run-a") return ++read === 2 ? guideFailure : ok(run);
+    return Promise.resolve(new Response("{}", { status: 404 }));
+  }));
+  const url = "/runs/run-a?records=q%3Dexample";
+  const { container } = render(<MemoryRouter initialEntries={[url]}><App /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole("button", { name: "模型来源" }));
+  const source = await screen.findByRole("dialog", { name: "模型来源" });
+  expect(within(source).getByText("run-model")).toBeTruthy();
+  expect(within(source).getByText("run-preprocessing")).toBeTruthy();
+  fireEvent.click(within(source).getByRole("button", { name: "关闭" }));
+
+  const content = container.querySelector(".app-content")!;
+  content.scrollTop = 240;
+  fireEvent.click(screen.getByRole("button", { name: "评价" }));
+  const evaluation = await screen.findByRole("dialog", { name: "评价证据" });
+  expect(within(evaluation).getByText("输入摘要匹配")).toBeTruthy();
+  expect(within(evaluation).getByText("工程核对无规则提示")).toBeTruthy();
+  expect(within(evaluation).getByText("医学评价证据缺口")).toBeTruthy();
+  fireEvent.click(within(evaluation).getByRole("button", { name: "查看模型与评价指南" }));
+  expect(await screen.findByText("正在读取本次研究的评价依据…")).toBeTruthy();
+  failGuide(new Response("{}", { status: 503 }));
+  fireEvent.click(await screen.findByRole("button", { name: "重试读取评价依据" }));
+  const table = await screen.findByRole("table");
+  expect(within(table).getAllByText("本图分数缺失。")).toHaveLength(4);
+  expect(within(table).getAllByText("本项无可对照原标注。")).toHaveLength(4);
+  const row = within(table).getByRole("row", { name: /积液（E3）/ });
+  expect(within(row).getByText(/源标注含 Effusion/)).toBeTruthy();
+  expect(within(row).getByText(/本图分数 0.0000/)).toBeTruthy();
+  expect(within(table).getAllByText("独立医学评价缺口。")).toHaveLength(5);
+  const back = screen.getByRole("link", { name: "返回原研究" });
+  expect(back.getAttribute("href")).toBe(url);
+  fireEvent.click(back);
+  expect(await screen.findByRole("dialog", { name: "评价证据" })).toBeTruthy();
+  await waitFor(() => expect(content.scrollTop).toBe(240));
+});
+
+it("drops the guide's pending evidence and return link when the account changes", async () => {
+  let owner = "owner-a";
+  let signal: AbortSignal | null | undefined;
+  let complete!: (response: Response) => void;
+  const evaluation = new Promise<Response>(resolve => { complete = resolve; });
+  const fetchMock = vi.fn((path: string, options?: RequestInit) => {
+    if (path === "/api/auth/me") return ok({
+      id: owner, username: owner, role: "user", expires_at: "2099-01-01T00:00:00Z",
+    });
+    if (path === "/api/research-runs/run-a") {
+      signal = options?.signal;
+      return evaluation;
+    }
+    return Promise.resolve(new Response("{}", { status: 404 }));
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  render(<MemoryRouter initialEntries={[{
+    pathname: "/help", hash: "#model-evaluation",
+    state: { researchGuideReturn: { owner, runId: "run-a", search: "", scrollTop: 120 } },
+  }]}><App /></MemoryRouter>);
+  await screen.findByText("正在读取本次研究的评价依据…");
+  owner = "owner-b";
+  fireEvent(window, new StorageEvent("storage", { key: "vision-session-invalidated" }));
+  await screen.findByRole("button", { name: "owner-b的用户菜单" });
+  expect(signal?.aborted).toBe(true);
+  complete(Response.json({
+    id: "run-a", evidence: { model_version: "late-private-model", items: [] }, stages: [],
+  }));
+  await waitFor(() => expect(screen.queryByText(/late-private-model/)).toBeNull());
+  expect(screen.queryByRole("link", { name: "返回原研究" })).toBeNull();
+  expect(fetchMock.mock.calls.filter(([path]) => path === "/api/research-runs/run-a")).toHaveLength(1);
 });
 
 it("keeps guide navigation available at a simulated narrow viewport and exposes record-read retry", async () => {

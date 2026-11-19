@@ -15,7 +15,7 @@ export function RouteButton({
   to: string;
   children: ReactNode;
   type?: "default" | "link" | "text";
-  state?: { reportFrom: string };
+  state?: unknown;
   replace?: boolean;
   ariaLabel?: string;
   size?: "small" | "middle" | "large";

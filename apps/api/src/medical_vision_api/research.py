@@ -477,16 +477,26 @@ def serialize(conn, row):
         .first()
     )
     overview = None
+    evidence_source = None
     if evidence:
-        source_kind = conn.execute(
+        source = conn.execute(
             text("""
-                SELECT i.source_kind FROM vision_image_records r
-                JOIN vision_image_inputs i ON i.id = r.input_id
+                SELECT i.source_kind, i.source_label, i.input_sha256, i.saved_sha256
+                FROM vision_image_records r
+                JOIN vision_image_inputs i ON i.id = r.input_id AND i.owner_id = r.owner_id
                 WHERE r.id = :record
             """),
             {"record": row["record_id"]},
-        ).scalar_one()
-        overview = result_overview(run_id, source_kind, evidence)
+        ).mappings().one()
+        overview = result_overview(run_id, source["source_kind"], evidence)
+        evidence_source = {
+            "kind": source["source_kind"],
+            "label": source["source_label"],
+            "matches_evidence": all(
+                source[key] and source[key] == evidence[key]
+                for key in ("input_sha256", "saved_sha256")
+            ),
+        }
     learning = overview["sample"] if overview else None
     return {
         "id": str(run_id),
@@ -497,6 +507,7 @@ def serialize(conn, row):
         "updated_at": row["updated_at"],
         "stages": [dict(s) for s in stages],
         "evidence": dict(evidence) if evidence else None,
+        **({"evidence_source": evidence_source} if evidence_source else {}),
         **({"result_overview": overview} if overview else {}),
         **({"sample_learning": learning} if learning else {}),
     }

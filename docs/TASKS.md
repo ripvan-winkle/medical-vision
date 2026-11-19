@@ -10,7 +10,8 @@
 - 当前包 v0.30「找回一条研究」已完成 L01–L08 技术验收，待 Owner 签收。普通入口已复验桌面与 390px 的样例搜索、缩略图和最近正式版往返。Owner 补充的 Ant 组件、字号、间距、工作面与整理弹层在 1440／820／390px 纳入测量。旧数据摘要一致，外部模型调用 0 次。[独立验收与本机步骤](acceptance/v0.30/LEAD-REPORT.md) · [执行单](versions/v0.30/development-handoff.md) · [统一前端规格](product/interaction-style-notes.md#统一前端规格2026-11-19-owner-更新)
 - v0.30 四条结果页反馈通过独立复验。桌面和 390px 的问号、总体解读、原稿展开、逐项文案和核对定位已验收，外发 0 次。[结果页本机复验](acceptance/v0.30/RESULT-PAGE-LEAD-REPORT.md)
 - v0.31「带走可追溯的精简报告」完成技术复验。长中文 A4 完整 8 页、精简 2 页，PDF 与 JSON 的正式版及 Check 一致。原生另存已验证，最终候选的独立原生取消留待复验。[验收与本机步骤](acceptance/v0.31/LEAD-REPORT.md)
-- 当前包 v0.32「在结果页看模型与评价」进入开发。胸片坐标及相关叠加后置。v0.33 首次使用者计划原为 3 位，Owner 可安排 1 位，另 2 位待安排。[v0.32](versions/v0.32/development-handoff.md) · [v0.33](versions/v0.33/development-handoff.md)
+- v0.32「在结果页看模型与评价」完成技术复验。统一本机入口的五例 25 项证据与五份固定报告快照一致。模型、工程核对与医学评价分别显示，独立医学评价仍为证据缺口。胸片坐标及相关叠加后置。[验收与本机步骤](acceptance/v0.32/LEAD-REPORT.md)
+- 当前包 v0.33「恢复与第一版总验收」进入开发。首次使用者原计划 3 位，Owner 可安排 1 位，另 2 位待安排。[v0.33](versions/v0.33/development-handoff.md)
 
 - v0.26 应用候选 `16c01e5` 已进入 `origin/dev`。普通入口的 PNG／JPEG 从文件选择器到本机 CV、五项、人工 v1、Check 及固定报告均通过。隔离失败、恢复和合成资料验证已复跑。[Lead 验收](acceptance/v0.26/LEAD-REPORT.md) · [v0.27 执行单](versions/v0.27/development-handoff.md)
 
