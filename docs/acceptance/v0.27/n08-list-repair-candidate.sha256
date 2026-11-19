@@ -1,0 +1,4 @@
+36e4accfaca46c4ff92c91aa3faeea284864d776488c8f1593955696d445afc3  apps/api/src/medical_vision_api/v27_answer_guidance.py
+5f3407db4a9babbd614491f11c74eea4b64a455aff821cf21aef908d1762cdf7  apps/api/tests/test_v27_answer_guidance.py
+a29eb12654f7eafa7b2365a255c0a2a584bd80640caa33e900fbfbacc4cc401e  apps/api/tests/test_v27_local_batch.py
+3b406b93c1215fda16fc4982c706eb1975bbb4294d2fc5dc610ad051374665cb  docs/acceptance/v0.27/DEV-N08-LIST-REPAIR.md

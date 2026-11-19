@@ -27,6 +27,23 @@ NUMBER = re.compile(
 FIXED_LABEL_COUNT = re.compile(
     r"固定[ \t]*5(?=[ \t]*(?:(?:项|个)?[ \t]*(?:输出)?标签|(?:个)?[ \t]*输出项))"
 )
+N08_LIST_MARKER = re.compile(r"(?:\A|(?<=[。\n]))[ \t]*([12])\.(?=\s)")
+
+
+def _without_n08_list_markers(text):
+    markers = list(N08_LIST_MARKER.finditer(text))
+    if [marker[1] for marker in markers] != ["1", "2"]:
+        return text
+    first, second = markers
+    if not re.search(r"\w", text[first.end() : second.start()]) or not re.search(
+        r"\w", text[second.end() :]
+    ):
+        return text
+    return (
+        text[: first.start(1)]
+        + text[first.end() : second.start(1)]
+        + text[second.end() :]
+    )
 
 
 def score_display(item):
@@ -99,6 +116,8 @@ def reply_violation(case, answer, payload):
         numeric_text = numeric_text.replace(
             payload["training_relation"]["model_version"], ""
         )
+    if case == "V19-N08":
+        numeric_text = _without_n08_list_markers(numeric_text)
     numbers = {match.group().strip() for match in NUMBER.finditer(numeric_text)}
     if (
         re.search(

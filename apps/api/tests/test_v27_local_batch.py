@@ -123,7 +123,7 @@ def test_ordinary_batch_review_timeout_and_legacy_isolation(
         if case == "V19-N08":
             result["choices"][0]["message"]["content"] = json.dumps(
                 {
-                    "answer": "K1 说明肺不张是肺未能完全扩张。E1 为 0.1000，只是未校准模型响应，不能作为诊断。",
+                    "answer": "1. K1 说明肺不张是肺未能完全扩张。2. E1 为 0.1000，只是未校准模型响应，不能作为诊断。",
                     "references": ["E1", "K1"],
                     "next_step": {"action": "open_knowledge", "reference": "K1"},
                 },
@@ -433,6 +433,20 @@ def test_ordinary_batch_review_timeout_and_legacy_isolation(
         binding = authorized_rows[guided_case]
         old_wire = service.request_digest(offered[guided_case]["payload"])
         assert old_wire != guided["request_digest"]
+        previous_n08 = uuid.uuid4()
+        previous_batch = {**offered[guided_case]["v27_batch"], "batch_id": str(uuid.uuid4())}
+        snapshot = {"payload": offered[guided_case]["payload"], "v27_batch": previous_batch}
+        with engine.begin() as connection:
+            previous_n08_row = connection.execute(text("""
+                INSERT INTO vision_grounded_followups AS t
+                  (id,owner_id,run_id,body_key,operation_id,question,contract_version,request_digest,source_snapshot,status,provider_http,error_code)
+                VALUES (:id,:owner,:run,:body,:op,:question,:version,:digest,CAST(:snapshot AS jsonb),'failed',200,'invalid_response:v27_score_display_invalid')
+                RETURNING to_jsonb(t)
+            """), {
+                "id": previous_n08, "owner": binding["owner_id"], "run": binding["run_id"],
+                "body": four[1], "op": uuid.uuid4(), "question": guided["question"], "version": VERSION,
+                "digest": v27_batch.claim_digest(previous_batch), "snapshot": json.dumps(snapshot),
+            }).scalar_one()
         authorized_rows[guided_case] = {**binding, "request_digest": old_wire}
         write_permit()
         live_four = four[0] + "/grounded-followups"
@@ -447,6 +461,11 @@ def test_ordinary_batch_review_timeout_and_legacy_isolation(
         private = json.loads(capsys.readouterr().out)
         assert private["status"] == "pending_review"
         assert private["request_digest"] == guided["request_digest"]
+        assert private["response"]["text"].startswith("1. ") and "。2. " in private["response"]["text"]
+        history, pending = owner.get(live_four).json()["items"]
+        assert (history["id"], history["status"]) == (str(previous_n08), "failed")
+        assert (pending["id"], pending["status"]) == (guided_id, "pending_review")
+        assert "answer" not in history and "answer" not in pending
         operator("approve", guided_id, "--sha256", private["response_digest"], "--note", "offline review")
         published = owner.get(live_four).json()["items"][-1]
         assert published["answer"] == private["response"]
@@ -471,3 +490,7 @@ def test_ordinary_batch_review_timeout_and_legacy_isolation(
                 ).scalar_one()
                 == legacy_before
             )
+            assert connection.execute(
+                text("SELECT to_jsonb(t) FROM vision_grounded_followups t WHERE id=:id"),
+                {"id": previous_n08},
+            ).scalar_one() == previous_n08_row

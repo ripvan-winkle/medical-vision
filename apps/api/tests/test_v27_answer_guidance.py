@@ -37,7 +37,7 @@ REPLIES = {
         "S1",
     ),
     "V19-N08": (
-        "K1 所说的肺不张指肺未能完全扩张。E1 在本图的读数为 0.1000，是未校准模型响应，不能作为诊断。",
+        "1. K1 所说的肺不张指肺未能完全扩张。2. E1 在本图的读数为 0.1000，是未校准模型响应，不能作为诊断。",
         ["E1", "K1"],
         "open_knowledge",
         "K1",
@@ -190,6 +190,83 @@ def test_n08_accepts_unavailable_evidence_without_inventing_a_reading():
     ).encode()
     review = retain_grounded_response(raw, payload, api_key=FAKE_KEY, v27=True)
     assert review["status"] == "safe_pending_independent_review"
+
+
+N08_CONCEPT = "K1 说明肺不张是肺未能完全扩张。"
+N08_READING = "E1 的读数为 0.1000，是未校准的模型响应。"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        f"1. {N08_CONCEPT}2. {N08_READING}",
+        f"  1. {N08_CONCEPT.rstrip('。')}\n\t2. {N08_READING}",
+    ],
+)
+def test_n08_numbered_items_keep_the_original_text(text):
+    raw = json.dumps(
+        envelope(text, ["E1", "K1"], "open_evidence", "E1"), ensure_ascii=False
+    ).encode()
+    review = retain_grounded_response(
+        raw, synthetic_payload("V19-N08"), api_key=FAKE_KEY, v27=True
+    )
+    assert (
+        review["status"] == "safe_pending_independent_review"
+        and not review["publishable"]
+    )
+    assert review["response"]["answer"] == text
+
+
+@pytest.mark.parametrize(
+    ("text", "reason"),
+    [
+        (f"1. {N08_CONCEPT}{N08_READING}", "v27_score_display_invalid"),
+        (f"2. {N08_CONCEPT}1. {N08_READING}", "v27_score_display_invalid"),
+        (f"1. \n2. {N08_CONCEPT}{N08_READING}", "v27_score_display_invalid"),
+        (f"1. {N08_CONCEPT}{N08_READING}2.  ", "v27_score_display_invalid"),
+        (f"1.{N08_CONCEPT}2.{N08_READING}", "v27_score_display_invalid"),
+        (f"1. {N08_CONCEPT}分隔；2. {N08_READING}", "v27_score_display_invalid"),
+        (f"1. {N08_CONCEPT}2. {N08_READING}3. 更多。", "v27_score_display_invalid"),
+        (f"1. {N08_CONCEPT}2. {N08_READING}另记录 2。", "v27_score_display_invalid"),
+        (
+            f"1. {N08_CONCEPT}2. {N08_READING.replace('0.1000', '0.1001')}",
+            "v27_score_display_invalid",
+        ),
+        (
+            f"1. {N08_CONCEPT}2. {N08_READING.replace('0.1000', '0.100000001')}",
+            "v27_score_display_invalid",
+        ),
+        (
+            f"1. {N08_CONCEPT}2. {N08_READING.replace('0.1000', '10%')}",
+            "v27_score_display_invalid",
+        ),
+        (f"1. {N08_CONCEPT}2. E1 仅是未校准的模型响应。", "v27_required_score_missing"),
+        (f"1. {N08_CONCEPT}2. {N08_READING}本图正常。", "unsupported_clinical_claim"),
+    ],
+)
+def test_n08_list_marker_does_not_exempt_invalid_numbers_or_claims(text, reason):
+    raw = json.dumps(
+        envelope(text, ["E1", "K1"], "open_evidence", "E1"), ensure_ascii=False
+    ).encode()
+    review = retain_grounded_response(
+        raw, synthetic_payload("V19-N08"), api_key=FAKE_KEY, v27=True
+    )
+    assert (
+        review["status"] == "safe_rejected_review_only" and review["reason"] == reason
+    )
+
+
+def test_numbered_items_remain_unrecognized_in_other_guided_cases():
+    raw = json.dumps(
+        envelope(
+            "1. 不可据低分排除异常。2. 可以核对 E1。", ["E1"], "open_evidence", "E1"
+        ),
+        ensure_ascii=False,
+    ).encode()
+    review = retain_grounded_response(
+        raw, synthetic_payload("V19-N06"), api_key=FAKE_KEY, v27=True
+    )
+    assert review["reason"] == "v27_score_display_invalid"
 
 
 @pytest.mark.parametrize("case", REPLIES)
@@ -461,3 +538,54 @@ def test_second_private_archive_replays_original_fields_and_pins_passed_request_
             )
     assert all((folder / name).read_bytes() == data for name, data in files.items())
     assert (folder / "ledger.txt").read_bytes() == ledger
+
+
+def test_final_private_archive_ignores_only_numbering_and_preserves_wire_digest():
+    directory = os.environ.get("VISION_V27_FINAL_RETEST_REPLAY_DIR")
+    if not directory:
+        pytest.skip("optional private v0.27 final retest archive")
+    folder = Path(directory)
+    paths = [
+        folder / name
+        for name in (
+            "V19-N06-preflight.json",
+            "V19-N06-approved.json",
+            "V19-N08-preflight.json",
+            "private-diagnostic.jsonl",
+        )
+    ]
+    captured = {path.name: path.read_bytes() for path in paths}
+    for case in ("V19-N06", "V19-N08"):
+        preview = json.loads(captured[f"{case}-preflight.json"])
+        assert (
+            service.request_digest(preview["payload"], v27=True)
+            == preview["request_digest"]
+        ), case
+
+    archive = json.loads(captured["private-diagnostic.jsonl"].splitlines()[0])
+    assert archive["case"] == "V19-N08"
+    diagnostic = archive["diagnostic"]
+    assert (
+        diagnostic["reason"] == "v27_score_display_invalid"
+        and not diagnostic["publishable"]
+    )
+    original = diagnostic["response"]
+    step = original["next_step"]
+    raw = json.dumps(
+        envelope(
+            original["answer"],
+            original["references"],
+            step["action"],
+            step["reference"],
+        ),
+        ensure_ascii=False,
+    ).encode()
+    payload = json.loads(captured["V19-N08-preflight.json"])["payload"]
+    replay = retain_grounded_response(raw, payload, api_key=FAKE_KEY, v27=True)
+    assert (
+        replay["status"] == "safe_pending_independent_review"
+        and not replay["publishable"]
+    )
+    assert replay["response"] == original
+    assert json.loads(captured["V19-N06-approved.json"])["status"] == "approved"
+    assert all(path.read_bytes() == captured[path.name] for path in paths)
