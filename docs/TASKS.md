@@ -1,5 +1,9 @@
 # Medical Vision 当前任务
 
+### v0.24 全局产品验收（2026-11-19）
+
+- 应用候选 `cb562d8`。五例本机研究主链有实物，独立核对 25 个分数、10 个导出文件散列，前端回归 277/277。PRD 全范围及原型全功能仍有缺口。下一轮优先讨论整图结果说明、普通上传真实链、真实问答及来源追溯。[逐条 PRD 与收口顺序](acceptance/v0.24/OWNER-GLOBAL-REVIEW.md) · [81 张原型逐图记录](acceptance/v0.24/OWNER-SCREEN-AUDIT.md)
+
 ### P2 样例研究全流程 · v0.18–v0.24
 
 - Owner 已授权按顺序推进至 v0.24。主目录 `dev` 对应 GitHub `origin/dev`，生产分支 `main` 另行发布。日常启动及 Owner 验收统一使用 [README 入口](../README.md#integrated-acceptance)。[PRD 主线](PRD.md#p2-样例研究全流程v018v024) · [七版执行计划](versions/v0.18-v0.24-delivery-plan.md)

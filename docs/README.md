@@ -1,5 +1,7 @@
 # 文档索引
 
+- [v0.24 Owner 总体验收与第一版缺口](acceptance/v0.24/OWNER-GLOBAL-REVIEW.md) · [81 张原型逐图比对](acceptance/v0.24/OWNER-SCREEN-AUDIT.md)
+
 - [产品需求](PRD.md)
 - [P2 样例全流程交付与验收 · v0.18–v0.24](versions/v0.18-v0.24-delivery-plan.md)
 - [v0.9–v0.17 用户整体验收](acceptance/v0.9-v0.17/USER-REVIEW.md)
