@@ -1,3 +1,5 @@
+export type IdentityFailure = (reason: "401" | "503") => void;
+
 export type User = {
   id: string;
   username: string;

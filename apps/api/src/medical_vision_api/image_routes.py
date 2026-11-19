@@ -22,7 +22,7 @@ from .identity import current, require_origin
 from .images import MAX_BYTES, ImageInputError, normalize_image
 from .record_listing import PARAMETERS, query_records, validate_fields
 from .sample_learning import for_registered_sample, for_sample_input
-from .sample_provenance import processing_for_sample
+from .sample_provenance import REGISTERED_SAMPLE_HASHES, processing_for_sample
 
 router = APIRouter(prefix="/api")
 QUOTA_BYTES = 1024 * 1024 * 1024
@@ -177,6 +177,18 @@ def samples(request: Request) -> list[dict]:
 def sample_image(sample_id: str, request: Request) -> Response:
     current(request)
     item = next((x for x in sample_catalog() if x.get("id") == sample_id), None)
+    data = approved_sample_bytes(item)
+    return Response(
+        data,
+        media_type="image/png",
+        headers={
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+def approved_sample_bytes(item: dict | None) -> bytes:
     if not item or item.get("approved") is not True:
         raise HTTPException(404, "样例不可用")
     try:
@@ -188,14 +200,46 @@ def sample_image(sample_id: str, request: Request) -> Response:
             raise ValueError("hash mismatch")
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise HTTPException(404, "样例不可用") from exc
-    return Response(
-        data,
-        media_type="image/png",
-        headers={
-            "Cache-Control": "private, no-store",
-            "X-Content-Type-Options": "nosniff",
-        },
-    )
+    return data
+
+
+@router.get("/samples/{sample_id}/guide")
+def sample_guide(sample_id: str, request: Request) -> dict:
+    user = current(request)
+    hashes = REGISTERED_SAMPLE_HASHES.get(sample_id)
+    if not hashes:
+        raise HTTPException(404, "样例指南不可用")
+    catalog = next(item for item in sample_catalog() if item["id"] == sample_id)
+    available = False
+    if (catalog.get("input_sha256"), catalog.get("sha256")) == hashes:
+        try:
+            approved_sample_bytes(catalog)
+            available = True
+        except HTTPException as exc:
+            if exc.status_code != 404:
+                raise
+    try:
+        with request.app.state.engine.connect() as conn:
+            row = conn.execute(text("""
+                SELECT r.id, run.id AS run_id, run.status, rev.id AS revision_id
+                FROM vision_image_records r
+                JOIN vision_image_inputs i ON i.id=r.input_id AND i.owner_id=r.owner_id
+                LEFT JOIN LATERAL (
+                    SELECT id, status, updated_at FROM vision_research_runs
+                    WHERE record_id=r.id AND owner_id=r.owner_id ORDER BY run_number DESC LIMIT 1
+                ) run ON true
+                LEFT JOIN LATERAL (
+                    SELECT id, saved_at FROM vision_revisions
+                    WHERE run_id=run.id AND owner_id=r.owner_id ORDER BY number DESC LIMIT 1
+                ) rev ON true
+                WHERE r.owner_id=:owner AND NOT r.archived
+                  AND i.source_kind='sample' AND i.input_sha256=:hash
+                ORDER BY GREATEST(r.updated_at,run.updated_at,rev.saved_at) DESC, r.id
+                LIMIT 1
+            """), {"owner": user["id"], "hash": hashes[1]}).mappings().first()
+    except SQLAlchemyError as exc:
+        raise HTTPException(503, "样例研究记录暂不可用") from exc
+    return {"label": catalog.get("label", sample_id), "available": available, "record": dict(row) if row else None}
 
 
 @router.post("/image-inputs")

@@ -142,6 +142,14 @@ export function Workspace({ onIdentityFailure }: Props) {
   const pickerRef = useRef<HTMLButtonElement>(null);
   const restoreFileFocus = useRef(false);
   const nav = useNavigate();
+  const [params] = useSearchParams();
+  const guidedSample = params.get("sample");
+  useEffect(() => {
+    if (!samples.some((sample) => sample.id === guidedSample && sample.available)) return;
+    const button = document.getElementById(`workspace-${guidedSample}`);
+    button?.focus({ preventScroll: true });
+    button?.scrollIntoView?.({ block: "center" });
+  }, [guidedSample, samples]);
   useEffect(() => {
     if (pending || !fileError || !restoreFileFocus.current) return;
     restoreFileFocus.current = false;
@@ -209,9 +217,10 @@ export function Workspace({ onIdentityFailure }: Props) {
         title="影像工作台"
         description="选择一张胸部正位图片，预览并确认后创建记录。选择图片不会运行模型。"
         actions={
-          <RouteButton to="/records" type="default">
-            查看全部记录
-          </RouteButton>
+          <>
+            <RouteButton to="/help">样例使用指南</RouteButton>
+            <RouteButton to="/records" type="default">查看全部记录</RouteButton>
+          </>
         }
       />
       <SurfaceCard
@@ -276,7 +285,7 @@ export function Workspace({ onIdentityFailure }: Props) {
               <SurfaceCard className={`sample-card${selectedSample === sample.id ? " is-selected" : ""}`}
                 style={selectedSample === sample.id ? { background: "var(--color-primary-soft)" } : undefined}
                 bodyStyle={{ padding: "var(--space-4)" }}>
-                <button type="button" className="sample-select" disabled={!sample.available || !!pending}
+                <button id={`workspace-${sample.id}`} type="button" className="sample-select" disabled={!sample.available || !!pending}
                   aria-label={`选择${sample.label}`} aria-pressed={selectedSample === sample.id}
                   onClick={() => { setSelectedSample(sample.id); void choose(sample.id); }} />
                 {sample.available && (

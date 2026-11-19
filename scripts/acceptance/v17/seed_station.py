@@ -40,7 +40,7 @@ with engine.begin() as conn:
         text("SELECT to_regclass('public.vision_schema_version') IS NULL")
     ).scalar_one():
         raise SystemExit("refusing nonempty station")
-    apply_migrations(conn, ROOT / "apps/api/migrations")
+    apply_migrations(conn, Path(os.environ.get("VISION_V17_FIXTURE_MIGRATIONS", ROOT / "apps/api/migrations")))
     for label in ("a", "b", "admin"):
         name = "v17_" + uuid.uuid4().hex[:12]
         password = secrets.token_urlsafe(24)

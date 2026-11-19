@@ -228,9 +228,13 @@ it("does not show a late image from a previously opened check", async () => {
   fireEvent.change(select, { target: { value: "check-1-1" } });
   fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
   await screen.findByText(/状态：失败/);
+  const checkbox = () => screen.getByRole("checkbox", { name: "总体备注" }) as HTMLInputElement;
+  fireEvent.click(checkbox());
+  expect(checkbox().checked).toBe(false);
   fireEvent.change(select, { target: { value: "check-1-2" } });
   fireEvent.click(screen.getByRole("button", { name: "切换报告预览" }));
   await screen.findByText(/状态：已完成/);
+  expect(checkbox().checked).toBe(true);
   const image = await screen.findByAltText("所选报告的保存影像");
   expect(image.getAttribute("src")).toBe("blob:second");
   await act(async () => {

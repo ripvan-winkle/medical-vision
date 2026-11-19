@@ -404,9 +404,9 @@
 /* Shared presentation for compact details and selectable research items. */
 .detail-facts { display: flex; flex-direction: column; gap: 10px; overflow-wrap: anywhere; }
 .detail-fact { display: flex; gap: 8px; align-items: flex-start; color: var(--color-text); font-size: 12px; line-height: 1.5; }
-.detail-fact > span:first-child { min-width: 84px; text-align: left; flex: 0 0 84px; color: var(--color-gray-6); }
+.detail-fact > :is(span:first-child, dt) { min-width: 84px; text-align: left; flex: 0 0 84px; color: var(--color-gray-6); }
 .gray-6-text { color: var(--color-gray-6); }
-.detail-fact > span:last-child { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.detail-fact > :is(span:last-child, dd) { min-width: 0; flex: 1; overflow-wrap: anywhere; margin: 0; }
 .detail-section-title { display: flex; align-items: center; gap: 10px; margin: 12px 0 2px; color: var(--color-text-muted); font-size: 12px; }
 .detail-section-title::after { content: ''; height: 1px; flex: 1; background: var(--color-border); }
 .scope-tags { display: flex; gap: 6px; flex-wrap: wrap; }

@@ -40,6 +40,12 @@ it("opens the private guide through the user menu, reads guidance and follows bo
         expires_at: "2099-01-01T00:00:00Z",
       });
     if (path === "/api/samples") return ok([]);
+    if (path === "/api/samples/sample-1/guide")
+      return ok({
+        label: "样例 1",
+        available: true,
+        record: { id: "record-a", run_id: "run-a", status: "succeeded", revision_id: "revision-1" },
+      });
     if (path.startsWith("/api/image-records?"))
       return ok({ items: [], next_cursor: null });
     return Promise.resolve(new Response("{}", { status: 404 }));
@@ -69,6 +75,10 @@ it("opens the private guide through the user menu, reads guidance and follows bo
   expect(screen.getByText(/分数缺失表示没有该值，不等于零/)).toBeTruthy();
   expect(screen.getByText(/不能证明医学正确/)).toBeTruthy();
   expect(screen.getByText(/普通读取失败/)).toBeTruthy();
+  expect((await screen.findByRole("link", { name: "定位此样例" })).getAttribute("href")).toBe("/?sample=sample-1");
+  expect(screen.getByRole("link", { name: "查看样例结果" }).getAttribute("href")).toBe("/runs/run-a");
+  expect(screen.getByRole("link", { name: "查看样例正式版本历史" }).getAttribute("href")).toBe("/runs/run-a/history");
+  expect(screen.getByRole("link", { name: "选择样例报告的 Check" }).getAttribute("href")).toBe("/runs/run-a/history/revision-1/report");
   const workbench = screen.getByRole("link", { name: "返回影像工作台" });
   const records = screen.getByRole("link", { name: "查看影像记录" });
   expect(workbench.getAttribute("href")).toBe("/");

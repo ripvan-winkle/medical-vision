@@ -1,5 +1,9 @@
 import { SummaryList } from "./SummaryList";
 import { useEffect, useRef, useState } from "react";
+import {
+  exportSnapshot, fullPresentation, presentationKey, readPresentation, reportSections,
+  type ReportPresentation, type ReportSection,
+} from "./report/reportPresentation";
 import "./report/print.css";
 import { useLocation, useNavigate, useParams } from "react-router";
 import { Modal } from "antd";
@@ -95,6 +99,9 @@ function ReportView({
     owner: string;
     data: ReportSnapshot;
   } | null>(null);
+  const [presentation, setPresentation] = useState<{key: string; data: ReportPresentation} | null>(null);
+  const presentationRef = useRef(presentation);
+  presentationRef.current = presentation;
   const [message, setMessage] = useState("");
   const [reload, setReload] = useState(0);
   const [imageRetry, setImageRetry] = useState(0);
@@ -252,6 +259,8 @@ function ReportView({
       )
         throw new Error("binding");
       const data = createReportSnapshot(input);
+      const key = presentationKey(owner,data);
+      setPresentation({key,data:readPresentation(key,data)});
       setReport({ owner, data });
     } catch (e) {
       if (!signal.aborted && generation.current === n) {
@@ -271,13 +280,15 @@ function ReportView({
   }
   async function exportReport(action: "json" | "print") {
     const signal = life.current?.signal,
-      frozen = reportRef.current;
+      frozen = reportRef.current,
+      layout = presentationRef.current;
     if (
       !signal ||
       signal.aborted ||
       !frozen ||
       frozen.owner !== owner ||
-      (action === "print" && imagePending) ||
+      !layout || layout.key !== presentationKey(frozen.owner,frozen.data) ||
+      (action === "print" && showSection("image") && imagePending) ||
       inFlight.current !== null
     )
       return;
@@ -293,7 +304,7 @@ function ReportView({
       if (
         signal.aborted ||
         generation.current !== n ||
-        reportRef.current !== frozen
+        reportRef.current !== frozen || presentationRef.current !== layout
       )
         return;
       if (!access.authorized || access.userId !== owner)
@@ -301,7 +312,7 @@ function ReportView({
       if (action === "print") {
         window.print();
       } else {
-        const blob = new Blob([JSON.stringify(frozen.data, null, 2)], {
+        const blob = new Blob([JSON.stringify(exportSnapshot(frozen.data,layout.data), null, 2)], {
           type: "application/json;charset=utf-8",
         });
         const url = URL.createObjectURL(blob);
@@ -353,6 +364,20 @@ function ReportView({
     visibleImage.state === "loading" ||
     visibleImage.state === "decoding";
   const selectedAttempt = scopedAttempts?.find((x) => x.id === selected);
+  const layout = visible && owner && presentation?.key === presentationKey(owner,visible) ? presentation : null;
+  const shown = visible && layout ? exportSnapshot(visible,layout.data) : null;
+  function showSection(section: ReportSection) {
+    return layout?.data.sections.includes(section) ?? false;
+  }
+  function selectLayout(data: ReportPresentation) {
+    if (!layout || busy || inFlight.current !== null) return;
+    const next = { key:layout.key, data };
+    presentationRef.current = next;
+    setPresentation(next);
+    try { sessionStorage.setItem(next.key, JSON.stringify(data)); } catch { /* Keep current preview. */ }
+  }
+  const shownSummary = visible?.summary?.filter(item => shown?.presentation.summaryItemIds.includes(item.id));
+
   const footer = visible && !blocked && (
     <div className="report-output-actions">
       <Button
@@ -363,7 +388,7 @@ function ReportView({
         下载 JSON
       </Button>
       <Button
-        disabled={busy || imagePending}
+        disabled={busy || (showSection("image") && imagePending)}
         onClick={() => void exportReport("print")}
       >
         打印 / 另存 PDF
@@ -464,7 +489,32 @@ function ReportView({
                 </>
               )}
             </SurfaceCard>
-            {visible && (
+            {visible && layout && shown && (
+              <>
+              <SurfaceCard title="选择预览和 PDF 的内容" className="report-controls">
+                <fieldset className="report-choices">
+                  <legend>展示栏目</legend>
+                  {Object.entries(reportSections).map(([id,label]) => (
+                    <label key={id}>
+                      <input type="checkbox" checked={showSection(id as ReportSection)} disabled={busy}
+                        onChange={event=>selectLayout({...layout.data,sections:event.target.checked
+                          ? [...layout.data.sections,id as ReportSection] : layout.data.sections.filter(section=>section!==id)})} />
+                      {label}
+                    </label>
+                  ))}
+                </fieldset>
+                {!!visible.summary?.length && <fieldset className="report-choices report-summary-choices" disabled={!showSection("summary") || busy}>
+                  <legend>摘要条目</legend>
+                  {visible.summary.map((item,index) => <label key={item.id}>
+                    <input type="checkbox" checked={layout.data.summaryItemIds.includes(item.id)}
+                      onChange={event=>selectLayout({...layout.data,summaryItemIds:event.target.checked
+                        ? [...layout.data.summaryItemIds,item.id] : layout.data.summaryItemIds.filter(id=>id!==item.id)})} />
+                    <span>{index+1}. {item.kind==="answer" ? "问答" : "知识"} · {item.text}</span>
+                  </label>)}
+                </fieldset>}
+                <p>JSON 始终包含完整快照，并附本次展示选择。</p>
+                <Button disabled={busy} onClick={()=>selectLayout(fullPresentation(visible))}>恢复完整展示</Button>
+              </SurfaceCard>
               <div className="report-print-content">
                 <SurfaceCard
                   title={`固定报告 · 人工 v${visible.revision.number}`}
@@ -486,6 +536,9 @@ function ReportView({
                     正文摘要：{visible.binding.contentDigest}；来源摘要：
                     {visible.binding.sourceDigest}。
                   </p>
+                  <p>展示栏目：{shown.presentation.sections.map(id=>reportSections[id]).join("、") || "基本绑定与使用限制"}。
+                  已选摘要 {shown.presentation.summaryItemIds.length} 条。</p>
+                  {showSection("image") && <>
                   {imagePending && <p role="status">正在读取报告影像…</p>}
                   {visibleImage?.state === "unavailable" && (
                     <>
@@ -527,6 +580,8 @@ function ReportView({
                       }
                     />
                   )}
+                  </>}
+                  {showSection("source") && <>
                   <p>
                     来源：{show(visible.source.label)}（
                     {show(visible.source.kind)}
@@ -546,15 +601,16 @@ function ReportView({
                         : "否"}
                     。
                   </p>
+                  </>}
                   <Disclosure
                     key={visible.binding.attemptId}
                     className="report-json-preview"
                     label="查看 JSON"
                   >
-                    <pre>{JSON.stringify(visible, null, 2)}</pre>
+                    <pre>{JSON.stringify(shown, null, 2)}</pre>
                   </Disclosure>
                 </SurfaceCard>
-                {visible.items.map((item) => (
+                {showSection("evidence") && visible.items.map((item) => (
                   <SurfaceCard
                     key={item.reference}
                     title={`${show(item.label)}（${item.reference}）`}
@@ -578,11 +634,11 @@ function ReportView({
                     </p>
                   </SurfaceCard>
                 ))}
-                <SurfaceCard title="总体备注">
+                {showSection("note") && <SurfaceCard title="总体备注">
                   <p style={{ whiteSpace: "pre-wrap" }}>{show(visible.note)}</p>
-                </SurfaceCard>
-                {visible.summary && <SurfaceCard title="本版本研究摘要"><SummaryList items={visible.summary} /></SurfaceCard>}
-                <SurfaceCard title="所选工程核对">
+                </SurfaceCard>}
+                {showSection("summary") && !!shownSummary?.length && <SurfaceCard title="本版本研究摘要"><SummaryList items={shownSummary} /></SurfaceCard>}
+                {showSection("check") && <SurfaceCard title="所选工程核对">
                   <p>
                     尝试 {visible.check?.attempt}；状态：
                     {status[visible.check?.status ?? ""] ?? "未知"}；规则：
@@ -607,12 +663,14 @@ function ReportView({
                     ))
                   )}
                 </SurfaceCard>
+                }
                 <SurfaceCard title="使用限制">
                   {visible.limitations.map((item) => (
                     <p key={item}>{item}</p>
                   ))}
                 </SurfaceCard>
               </div>
+              </>
             )}
           </PageFrame>
         </div>

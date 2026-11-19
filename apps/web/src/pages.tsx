@@ -9,6 +9,7 @@ import {
   type KeyboardEvent,
 } from "react";
 import { Route, Routes, useLocation, useNavigate } from "react-router";
+import { Modal } from "antd";
 import {
   ArrowUpRight,
   BookOpen,
@@ -41,7 +42,7 @@ import { Workspace, Confirm, Records, RecordDetail } from "./Images";
 import { RevisionHistory } from "./RevisionHistory";
 import { Report } from "./Report";
 import { Help } from "./Help";
-import { request, type User } from "./identity";
+import { request, type IdentityFailure, type User } from "./identity";
 import { useDraftMemory } from "./DraftMemory";
 
 type ListedUser = {
@@ -49,6 +50,7 @@ type ListedUser = {
   username: string;
   role: string;
   active: boolean;
+  state?: "active" | "pending" | "disabled";
 };
 export function Login({ onLogin }: { onLogin: (u: User) => void }) {
   const [name, setName] = useState(""),
@@ -342,10 +344,12 @@ export function Shell({
         badges: <StatusTag status="neutral">{user.role}</StatusTag>,
         actions: [
           { key: "help", label: "使用指南" },
+          { key: "settings", label: "账号设置" },
           { key: "logout", label: busy ? "退出中…" : "退出", disabled: busy },
         ],
         onAction: (key) => {
           if (key === "help") guardedNavigate("/help");
+          else if (key === "settings") guardedNavigate("/settings");
           else if (key === "logout" && !busy) void logout();
         },
       }}
@@ -356,7 +360,11 @@ export function Shell({
         </div>
       )}
       <Routes>
-        <Route path="/help" element={<Help />} />
+        <Route path="/help" element={<Help onIdentityFailure={onIdentityFailure} />} />
+        <Route
+          path="/settings"
+          element={<AccountSettings accountId={user.id} onIdentityFailure={onIdentityFailure} />}
+        />
         <Route path="/knowledge" element={<KnowledgeLibrary onIdentityFailure={onIdentityFailure} />} />
         <Route
           path="/"
@@ -395,7 +403,7 @@ export function Shell({
           path="/users"
           element={
             user.role === "admin" ? (
-              <Users onIdentityFailure={onIdentityFailure} />
+              <Users accountId={user.id} onIdentityFailure={onIdentityFailure} />
             ) : (
               <PageFrame kind="management">
                 <PageHeader title="无权访问" />
@@ -418,12 +426,67 @@ export function Shell({
     </AppShell>
   );
 }
-function Users({
+
+function AccountSettings({
+  accountId,
   onIdentityFailure,
 }: {
-  onIdentityFailure: (reason: "401" | "503") => void;
+  accountId: string;
+  onIdentityFailure: IdentityFailure;
+}) {
+  const [account, setAccount] = useState<(User & { status: "active" }) | null>(null);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    void request<User & { status: "active" }>("/api/auth/settings", {
+      signal: controller.signal,
+    }).then((value) => {
+      if (controller.signal.aborted) return;
+      if (value.id !== accountId) onIdentityFailure("401");
+      else setAccount(value);
+    }).catch((error: unknown) => {
+      if (controller.signal.aborted) return;
+      if (error instanceof Error && (error.message === "401" || error.message === "503")) {
+        onIdentityFailure(error.message);
+      } else {
+        setError(true);
+      }
+    });
+    return () => controller.abort();
+  }, [accountId, onIdentityFailure]);
+  return (
+    <PageFrame kind="management">
+      <PageHeader title="账号设置" />
+      <SurfaceCard>
+        {account ? (
+          <dl className="detail-facts">
+            <div className="detail-fact"><dt>用户名</dt><dd>{account.username}</dd></div>
+            <div className="detail-fact"><dt>角色</dt><dd>{account.role === "admin" ? "管理员" : "普通用户"}</dd></div>
+            <div className="detail-fact"><dt>账号状态</dt><dd>{account.status === "active" ? "已启用" : "状态未知"}</dd></div>
+          </dl>
+        ) : error ? (
+          <Alert type="error" showIcon title="账号设置加载失败，请刷新后重试。" />
+        ) : (
+          <p role="status">正在读取账号设置…</p>
+        )}
+      </SurfaceCard>
+    </PageFrame>
+  );
+}
+
+function Users({
+  accountId,
+  onIdentityFailure,
+}: {
+  accountId: string;
+  onIdentityFailure: IdentityFailure;
 }) {
   const lifetime = useRef<AbortController | null>(null);
+  const disabling = useRef(false);
+  const [target, setTarget] = useState<ListedUser | null>(null);
+  const [disableBusy, setDisableBusy] = useState(false);
+  const [disableError, setDisableError] = useState("");
+  const [notice, setNotice] = useState("");
   const [items, setItems] = useState<ListedUser[]>([]),
     [name, setName] = useState(""),
     [role, setRole] = useState("user"),
@@ -490,6 +553,37 @@ function Users({
       if (!signal.aborted) setBusy(false);
     }
   }
+  async function disable() {
+    const signal = lifetime.current?.signal;
+    if (!target || !signal || signal.aborted || disabling.current) return;
+    disabling.current = true;
+    setDisableBusy(true);
+    setDisableError("");
+    setNotice("");
+    try {
+      const result = await request<{ id: string; changed: boolean; revoked_sessions: number }>(
+        `/api/users/${target.id}/disable`, { method: "POST", signal },
+      );
+      if (signal.aborted) return;
+      setItems((previous) => previous.map((item) => item.id === result.id
+        ? { ...item, active: false, state: "disabled" }
+        : item));
+      setCode("");
+      setTarget(null);
+      setNotice(result.changed
+        ? `已停用 ${target.username}，撤销 ${result.revoked_sessions} 个会话。`
+        : `${target.username} 已停用。`);
+    } catch (e) {
+      if (signal.aborted) return;
+      if (e instanceof Error && e.message === "401") onIdentityFailure("401");
+      else if (e instanceof Error && e.message === "503") {
+        setDisableError("暂时无法确认停用结果，请重试或刷新用户列表。");
+      } else setDisableError("停用请求未完成，请核对用户列表和管理员权限。");
+    } finally {
+      disabling.current = false;
+      if (!signal.aborted) setDisableBusy(false);
+    }
+  }
   return (
     <PageFrame kind="management">
       <PageHeader
@@ -532,7 +626,7 @@ function Users({
             type="primary"
             htmlType="submit"
             loading={busy}
-            disabled={busy}
+            disabled={busy || disableBusy}
           >
             {busy ? "处理中…" : "创建或重新签发设置码"}
           </Button>
@@ -553,6 +647,7 @@ function Users({
         icon={<UsersRound size={15} />}
         bodyStyle={{ padding: 0 }}
       >
+        {notice && <div className="table-feedback" role="status">{notice}</div>}
         {loading ? (
           <div className="table-feedback" role="status">
             加载中…
@@ -586,11 +681,44 @@ function Users({
             columns={[
               { title: "用户名", dataIndex: "username" },
               { title: "角色", dataIndex: "role" },
-              { title: "状态", render: (_, item) => item.active ? "已开通" : "待设置" },
+              { title: "状态", render: (_, item) => item.state === "disabled" ? "已停用" : item.active ? "已开通" : "待设置" },
+              {
+                title: "操作",
+                render: (_, item) => item.id !== accountId && item.state !== "disabled" && (
+                  <Button
+                    size="small"
+                    danger
+                    disabled={busy || disableBusy}
+                    aria-label={`停用 ${item.username}`}
+                    onClick={() => {
+                      setDisableError("");
+                      setTarget(item);
+                    }}
+                  >
+                    停用
+                  </Button>
+                ),
+              },
             ]}
           />
         )}
       </SurfaceCard>
+      <Modal
+        title={target ? `停用 ${target.username}` : "停用账号"}
+        open={target !== null}
+        onCancel={() => { if (!disableBusy) setTarget(null); }}
+        footer={(
+          <>
+            <Button disabled={disableBusy} onClick={() => setTarget(null)}>取消</Button>
+            <Button danger type="primary" loading={disableBusy} onClick={() => void disable()}>
+              确认停用
+            </Button>
+          </>
+        )}
+      >
+        <p>停用后该账号将退出所有会话，无法再次登录。已有研究和报告仍归原账号。</p>
+        {disableError && <Alert type="error" showIcon title={disableError} />}
+      </Modal>
     </PageFrame>
   );
 }
