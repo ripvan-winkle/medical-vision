@@ -27,7 +27,7 @@ export PYTHONPATH="$ROOT/apps/api/src"
 cd "$ROOT"
 case "${1:-}" in
   v15|v16) export VISION_V17_LEGACY_FIXTURE=1 ;;
-  ""|v21|v23|v24|v25|v26) ;;
+  ""|v21|v23|v24|v25|v26|v27) ;;
   v22)
     mkdir "$task/migrations-020"
     for migration in "$ROOT"/apps/api/migrations/0{0,1}* "$ROOT"/apps/api/migrations/020_*.sql; do
@@ -50,5 +50,6 @@ case "${1:-}" in
   v24) "$PYTHON" -m pytest apps/api/tests/test_records_v24.py -q --tb=short ;;
   v25) "$PYTHON" -m pytest apps/api/tests/test_records_v25.py -q --tb=short ;;
   v26) "$PYTHON" -m pytest apps/api/tests/test_records_v26.py -q --tb=short ;;
+  v27) "$PYTHON" -m pytest apps/api/tests/test_records_v27.py apps/api/tests/test_v27_local_batch.py apps/api/tests/test_records_v25.py -q --tb=short ;;
   *) "$PYTHON" -m pytest apps/api/tests/test_records_v17.py -q ;;
 esac

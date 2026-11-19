@@ -172,18 +172,22 @@ def configuration():
     return endpoint, values["VISION_EXPLAINER_API_KEY"]
 
 
-def send(payload, *, transport=None, recovery=None, diagnostic_retest=None):
+def send(payload, *, transport=None, recovery=None, diagnostic_retest=None, v27_binding=None):
     raw = encoded(payload)
     digest = hashlib.sha256(raw).hexdigest()
-    if recovery is not None and diagnostic_retest is not None:
+    if sum(binding is not None for binding in (recovery, diagnostic_retest, v27_binding)) > 1:
         raise GroundedError("not_authorized")
-    if not (
-        authorized_diagnostic_retest(digest, diagnostic_retest)
-        if diagnostic_retest is not None
-        else authorized_recovery(digest, recovery)
-        if recovery is not None
-        else authorized_digest(digest)
-    ):
+    if v27_binding is not None:
+        from .v27_batch import permitted
+
+        authorized = permitted(v27_binding, payload, digest)
+    elif diagnostic_retest is not None:
+        authorized = authorized_diagnostic_retest(digest, diagnostic_retest)
+    elif recovery is not None:
+        authorized = authorized_recovery(digest, recovery)
+    else:
+        authorized = authorized_digest(digest)
+    if not authorized:
         raise GroundedError("not_authorized")
     try:
         endpoint, key = configuration()

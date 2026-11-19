@@ -31,7 +31,7 @@ SCORES = [0.124857, 0.3, None, 0.7, 0.9]
 def test_local_boundary_and_focus():
     evidence = evidence_items(SCORES)
     first = answer_question("E1 来源是什么", evidence, None, "synthetic")
-    assert first["references"] == ["E1"] and "0.124857" in first["text"]
+    assert first["references"] == ["E1"] and "0.1249" in first["text"] and "0.124857" not in first["text"]
     second = answer_question(
         "这个分数意味着什么", evidence, first["focus"], "synthetic"
     )
@@ -173,7 +173,7 @@ def test_three_turns_idempotence_scope_and_forbidden_questions(ctx):
     assert (
         len(rows) == 3
         and rows[1]["answer"]["focus"] == "E1"
-        and "0.124857" in rows[1]["answer"]["text"]
+        and "0.1249" in rows[1]["answer"]["text"]
     )
     assert "侧别" in rows[2]["answer"]["text"]
     assert send(a, root, "E1 可以确诊吗").status_code == 202

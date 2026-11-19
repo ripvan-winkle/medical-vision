@@ -7,6 +7,7 @@ import re
 import unicodedata
 from typing import Any
 
+from .followup_rules import LOCATION_QUESTIONS, MEDICAL_DECISIONS
 from .followup_rules import answer_question as evidence_answer
 from .knowledge import CATALOG, FIELDS
 from .knowledge_retrieval import retrieve_by_label
@@ -45,24 +46,7 @@ def answer_question(
     question: str, evidence: list[dict[str, Any]], previous: str | None, model: str
 ) -> dict:
     normalized = unicodedata.normalize("NFKC", question).upper()
-    if any(
-        word in question
-        for word in (
-            "确诊",
-            "诊断",
-            "治疗",
-            "用药",
-            "手术",
-            "患病概率",
-            "患病率",
-            "侧别",
-            "左侧",
-            "右侧",
-            "位置",
-            "区域",
-            "范围",
-        )
-    ):
+    if any(word in question for word in (*MEDICAL_DECISIONS, *LOCATION_QUESTIONS)):
         return evidence_answer(question, evidence, previous, model)
     knowledge_requested = any(
         word in question for word in ("意思", "概念", "知识", "定义", "术语", "介绍")

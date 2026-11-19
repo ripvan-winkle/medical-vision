@@ -74,7 +74,13 @@ def test_overview_tracks_evidence_and_freezes_new_versions(context, monkeypatch)
     for turn in answers:
         assert turn["status"] == "succeeded" and turn["answer"]["references"] == ["E4"]
         assert turn["answer"]["sample_source"] == overview["sample"]
-        assert str(score) in turn["answer"]["text"]
+        assert str(score) not in turn["answer"]["text"]
+    why = answers[0]["answer"]["text"]
+    assert why.startswith("模型对固定五个标签逐项输出，不读取数据集原标注。")
+    assert why.count("诊断") == 1
+    assert "0.6576" in answers[1]["answer"]["text"]
+    sources = client.get(path + "/followup-sources/E4", params={"body_key": body_key}).json()
+    assert sources["evidence"]["score"] == score
 
     def save(note, parent=None):
         head = client.get(path + "/revision-head").json()

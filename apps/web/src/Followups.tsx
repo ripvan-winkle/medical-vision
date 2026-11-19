@@ -17,7 +17,7 @@ type Turn = {
   status: "pending" | "failed" | "succeeded";
   answer: { text: string; references: string[]; sample_source?: SampleLearning } | null;
 };
-type Response = { run_id: string; base: string; label: string; body_key: string; read_only?: boolean; items: Turn[] };
+type Response = { run_id: string; base: string; label: string; body_key: string; read_only?: boolean; sample_questions?: string[]; items: Turn[] };
 type Marker = { key: string; question: string; reference?: string };
 function readMarker(k: string): Marker | null {
   try {
@@ -488,6 +488,7 @@ export function Followups({
                 )}
                 {turn.status === "succeeded" && turn.answer && (
                   <>
+                    <p><strong>回答来源</strong> · 本地规则</p>
                     <p>{turn.answer.text}</p>
                     {turn.answer.references.length > 0 && !turn.answer.text.includes("超出") && <SummaryButton runId={runId} base={base} bodyKey={current?.value?.body_key} kind="answer" turnId={turn.id} onIdentityFailure={onIdentityFailure} />}
                     {turn.answer.references
@@ -517,6 +518,7 @@ export function Followups({
           {!readOnly && <>
           <div className="followups-suggestions" aria-label="建议问题（选择后可修改）">
             {[
+              ...(current.value?.sample_questions ?? []),
               questionTarget ? `${questionTarget} 的分数和来源是什么？` : "E1 的来源是什么？",
               "肺不张是什么意思？",
               "E1 的分数及肺不张的概念是什么？",

@@ -6,6 +6,7 @@ from . import research
 from .cv_adapter import CVUnavailable
 from .main import create_app
 from .sample_provenance import REGISTERED_SAMPLE_HASHES
+from .v27_batch import configured_batch
 
 
 def create_ordinary_app():
@@ -33,4 +34,7 @@ def create_ordinary_app():
         raise CVUnavailable("input_not_approved")
 
     research.run_cv = approved_cv
-    return create_app()
+    app = create_app()
+    if batch_id := configured_batch():
+        app.state.v27_batch_id = batch_id
+    return app

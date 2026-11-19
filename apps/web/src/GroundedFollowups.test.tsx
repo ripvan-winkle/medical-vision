@@ -33,6 +33,32 @@ it("requires explicit preview authorization and a separate send action",async()=
  expect(await screen.findByText(/请求已登记；先重新读取状态/)).toBeTruthy();
  expect(fetcher.mock.calls.filter(x=>x[1].method==='POST')).toHaveLength(2);
 });
+it("sends the previewed v0.27 batch ID and disables a consumed case",async()=>{
+ const batch={batch_id:"v27-batch",case:"V19-N01"};
+ let consumed=false;
+ const fetcher=vi.fn((url:string,options:RequestInit)=>{
+  if(!options.method)return Promise.resolve(new Response(JSON.stringify(empty)));
+  if(url.endsWith("/preview"))return Promise.resolve(new Response(JSON.stringify({
+   body_key:"machine:key",authorized:!consumed,slot_used:consumed,request_digest:"exact-digest",payload:{},v27_batch:batch,
+  })));
+  consumed=true;
+  return Promise.resolve(new Response(JSON.stringify({id:"a",created:true,status:"unknown"})));
+ });
+ vi.stubGlobal("fetch",fetcher);
+ render(view());
+ fireEvent.click(screen.getByText("预检当前问题（不调用模型）"));
+ fireEvent.click(await screen.findByRole("button",{name:"发送已获准的真实请求"}));
+ await screen.findByText(/请求已登记/);
+ const submissions=()=>fetcher.mock.calls.filter(([url,options])=>options.method==="POST"&&!url.endsWith("/preview"));
+ expect(JSON.parse(submissions()[0][1].body as string)).toMatchObject({batch_id:batch.batch_id,request_digest:"exact-digest"});
+ fireEvent.click(screen.getByText("读取真实请求状态（不重发）"));
+ fireEvent.click(screen.getByText("预检当前问题（不调用模型）"));
+ expect(await screen.findByText(/本批次已有本题记录/)).toBeTruthy();
+ const used=screen.getByRole("button",{name:"发送已获准的真实请求"}) as HTMLButtonElement;
+ expect(used.disabled).toBe(true);
+ fireEvent.click(used);
+ expect(submissions()).toHaveLength(1);
+});
 it("shows approved citations but never adds other source identifiers",async()=>{
  vi.stubGlobal("fetch",vi.fn(()=>Promise.resolve(new Response(JSON.stringify({...empty,items:[{id:"a",question:"问题",status:"approved",answer:{text:"已审核材料支持答复",references:["E4","K4"]},sources:{evidence:[{reference:"E4",label:"气胸",score:0,limitation:"未校准"}],sample_source:{reference:"S1",labels:[]},knowledge:[{reference:"K4",excerpt:"准确原文"}]}}]})))));
  render(view());expect(await screen.findByText("已审核材料支持答复")).toBeTruthy();expect(screen.getByText("打开本次引用 E4")).toBeTruthy();expect(screen.getByText("打开本次引用 K4")).toBeTruthy();
@@ -139,7 +165,7 @@ it("keeps rejected answer hidden while opening labelled local frozen sources",as
  const page=render(view());
  expect(await screen.findByText(/以下是本次资料核对，不是模型回答/)).toBeTruthy();
  expect(screen.queryByText("无源模型因果")).toBeNull();
- expect(screen.getByText(/E4 · 气胸 · 原值 0/)).toBeTruthy();
+ expect(screen.getByText(/E4 · 气胸 · 分数 0\.0000/)).toBeTruthy();
  fireEvent.click(screen.getByText("核对冻结模型依据 E4"));
  expect(await screen.findByText("模型：frozen-model")).toBeTruthy();
  page.rerender(<GroundedFollowups runId="other" base="machine" bodyKey="machine:other" question="问题" onIdentityFailure={identity}/>);

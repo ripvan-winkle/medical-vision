@@ -11,10 +11,18 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
+from . import v27_batch
 from .followups import context
 from .identity import current, require_origin
 from .sample_learning import for_sample_input
-from .v19_grounded_contract import CASES, build_payload
+from .v19_grounded_contract import (
+    CASES,
+    SOURCE_CLARIFICATIONS,
+    ContractError,
+    build_payload,
+    case_for_question,
+)
+from .v19_grounded_contract import digest as payload_digest
 from .v19_grounded_service import (
     GroundedError,
     authorized_digest,
@@ -33,13 +41,16 @@ class PreviewBody(BaseModel):
     body_key: str
     question: str = Field(min_length=1, max_length=500)
     schema_repair_source_id: uuid.UUID | None = None
+    batch_id: uuid.UUID | None = None
 
 
 class Submit(PreviewBody):
     request_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
-def prepare(conn, run, owner, base, question, schema_repair_source_id=None):
+def prepare(conn, run, owner, base, question, schema_repair_source_id=None, *, batch_id=None):
+    if batch_id and (base != "machine" or schema_repair_source_id is not None):
+        raise HTTPException(422, "当前批次仅接受机器原稿和冻结问法")
     if base.startswith("draft:"):
         raise HTTPException(422, "草稿正文仅用于本地追问")
     scope = context(conn, run, owner, base)
@@ -53,23 +64,41 @@ def prepare(conn, run, owner, base, question, schema_repair_source_id=None):
         raise HTTPException(422, "本输入没有获准的真实问答测试资料，请使用本地追问")
     previous = None
     source_quality = None
-    # Only a previous approved response in this exact body can be considered.
-    prior = (
-        conn.execute(
-            text(
-                "SELECT question,response FROM (SELECT question,response,owner_id,run_id,body_key,status,created_at,contract_version FROM vision_grounded_followups UNION ALL SELECT question,response,owner_id,run_id,body_key,status,created_at,contract_version FROM vision_grounded_recovery_deliveries UNION ALL SELECT question,response,owner_id,run_id,body_key,status,created_at,contract_version FROM vision_grounded_diagnostic_deliveries) all_attempts WHERE owner_id=:owner AND run_id=:run AND body_key=:key AND status='approved' AND contract_version=:contract AND question=:question ORDER BY created_at LIMIT 1"
-            ),
-            {
-                "owner": owner,
-                "run": run,
-                "key": scope["key"],
-                "question": CASES["V19-N01"]["question"],
-                "contract": CONTRACT,
-            },
+    prior = None
+    case = None
+    if batch_id:
+        try:
+            case = case_for_question(question)
+        except ContractError:
+            raise HTTPException(422, "当前批次只接受冻结问法") from None
+    if case == v27_batch.SECOND:
+        prior = v27_batch.approved_first(conn, batch_id, owner, run, scope["key"])
+    elif batch_id is None and question == CASES[v27_batch.SECOND]["question"]:
+        # Legacy approvals retain their previous scope. V27 entries stay in their batch.
+        prior = (
+            conn.execute(
+                text("""
+                    SELECT question,response FROM (
+                        SELECT question,response,owner_id,run_id,body_key,status,created_at,contract_version
+                        FROM vision_grounded_followups WHERE NOT jsonb_exists(source_snapshot,'v27_batch')
+                        UNION ALL
+                        SELECT question,response,owner_id,run_id,body_key,status,created_at,contract_version
+                        FROM vision_grounded_recovery_deliveries
+                        UNION ALL
+                        SELECT question,response,owner_id,run_id,body_key,status,created_at,contract_version
+                        FROM vision_grounded_diagnostic_deliveries
+                    ) all_attempts WHERE owner_id=:owner AND run_id=:run AND body_key=:key
+                      AND status='approved' AND contract_version=:contract AND question=:question
+                    ORDER BY created_at LIMIT 1
+                """),
+                {
+                    "owner": owner, "run": run, "key": scope["key"],
+                    "question": CASES["V19-N01"]["question"], "contract": CONTRACT,
+                },
+            )
+            .mappings()
+            .first()
         )
-        .mappings()
-        .first()
-    )
     if question == CASES["V19-N02"]["question"] and not prior:
         raise HTTPException(422, "第二轮须等待同一正文首问的独立审核")
     if prior and question == CASES["V19-N02"]["question"]:
@@ -87,9 +116,10 @@ def prepare(conn, run, owner, base, question, schema_repair_source_id=None):
             sample,
             model_version=scope["model"],
             previous=previous,
+            source_clarification=case in SOURCE_CLARIFICATIONS,
         )
         digest = request_digest(payload)
-        if schema_repair_source_id is None and question == CASES["V19-N02"]["question"]:
+        if batch_id is None and schema_repair_source_id is None and question == CASES["V19-N02"]["question"]:
             from .v19_quality_registration import (
                 SOURCE_CLARIFICATION_PROOF,
                 registration,
@@ -172,6 +202,14 @@ def prepare(conn, run, owner, base, question, schema_repair_source_id=None):
             knowledge_sources.append(entries[0])
     except (OSError, ValueError, KeyError, TypeError):
         raise HTTPException(503, "精确知识原文的出处版本暂不可核对") from None
+    batch = None
+    if batch_id:
+        batch = {
+            "batch_id": batch_id, "case": case, "owner_id": str(owner), "run_id": str(run),
+            "body_key": scope["key"], "request_digest": digest, "payload_digest": payload_digest(payload),
+        }
+        if case == v27_batch.SECOND:
+            batch.update(first_attempt_id=str(prior["id"]), first_response_digest=prior["response_digest"])
     return (
         scope,
         {
@@ -180,6 +218,7 @@ def prepare(conn, run, owner, base, question, schema_repair_source_id=None):
             "knowledge_sources": knowledge_sources,
             **({"schema_repair_source": repair_source} if repair_source else {}),
             **({"quality_fix": source_quality} if source_quality else {}),
+            **({"v27_batch": batch} if batch else {}),
         },
         digest,
     )
@@ -218,6 +257,8 @@ def view(row):
                 "case",
             )
         }
+    if batch := row["source_snapshot"].get("v27_batch"):
+        result["v27_batch"] = {key: batch[key] for key in ("batch_id", "case", "request_digest")}
     if row.get("supersedes_attempt_id"):
         result.update(
             supersedes_attempt_id=str(row["supersedes_attempt_id"]),
@@ -291,6 +332,7 @@ def read(run_id: uuid.UUID, request: Request, base: str = "machine"):
 def preview(run_id: uuid.UUID, body: PreviewBody, request: Request):
     require_origin(request)
     user = current(request)
+    batch_id = getattr(request.app.state, "v27_batch_id", None)
     try:
         with request.app.state.engine.connect() as conn:
             scope, sources, digest = prepare(
@@ -300,7 +342,20 @@ def preview(run_id: uuid.UUID, body: PreviewBody, request: Request):
                 body.base,
                 body.question,
                 body.schema_repair_source_id,
+                batch_id=batch_id,
             )
+            if batch_id and scope["key"] != body.body_key:
+                raise HTTPException(409, "正文身份已变化")
+            if batch_id:
+                batch = sources["v27_batch"]
+                taken = v27_batch.claimed(conn, batch_id, batch["case"]) is not None
+                held = not taken and v27_batch.wire_held(conn, digest)
+                return {
+                    "request_digest": digest, "body_key": scope["key"],
+                    "authorized": not (taken or held) and v27_batch.permitted(batch, sources["payload"], digest),
+                    "slot_used": taken, "wire_held": held,
+                    "payload": sources["payload"], "v27_batch": batch, "source": "local_preflight_only",
+                }
             diagnostic = diagnostic_preview(
                 conn, user["id"], run_id, scope["key"], digest, sources
             )
@@ -344,8 +399,8 @@ def preview(run_id: uuid.UUID, body: PreviewBody, request: Request):
         raise HTTPException(503, "真实服务测试尚未配置") from None
 
 
-def complete(engine, attempt, payload, recovery=None, diagnostic_retest=None):
-    if recovery is not None and diagnostic_retest is not None:
+def complete(engine, attempt, payload, recovery=None, diagnostic_retest=None, *, batch=None):
+    if sum(binding is not None for binding in (recovery, diagnostic_retest, batch)) > 1:
         raise ValueError("exclusive delivery kind required")
     table = (
         "vision_grounded_recovery_deliveries"
@@ -357,7 +412,9 @@ def complete(engine, attempt, payload, recovery=None, diagnostic_retest=None):
     private_evidence = None
     try:
         sent = (
-            send(payload, diagnostic_retest=diagnostic_retest)
+            send(payload, v27_binding=batch)
+            if batch is not None
+            else send(payload, diagnostic_retest=diagnostic_retest)
             if diagnostic_retest is not None
             else send(payload, recovery=recovery)
             if recovery
@@ -431,8 +488,11 @@ def submit(
     background: BackgroundTasks,
     operation: Annotated[uuid.UUID, Header(alias="Idempotency-Key")],
 ):
-    if not getattr(request.app.state, "allow_v19_trials", False):
+    batch_id = getattr(request.app.state, "v27_batch_id", None)
+    if not batch_id and not getattr(request.app.state, "allow_v19_trials", False):
         raise HTTPException(403, "本运行环境未开放真实问答试验")
+    if (str(body.batch_id) if body.batch_id else None) != batch_id:
+        raise HTTPException(409, "当前批次已变化，请重新预检")
     require_origin(request)
     user = current(request)
     try:
@@ -444,28 +504,34 @@ def submit(
                 body.base,
                 body.question,
                 body.schema_repair_source_id,
+                batch_id=batch_id,
             )
             if scope["key"] != body.body_key:
                 raise HTTPException(409, "正文身份已变化")
             if body.request_digest != digest:
                 raise HTTPException(409, "预检内容已变化，请重新预检")
             # Authorization is checked before any claim or data write.
-            from .v19_schema_repair import bound_registration
-
-            repair = (
-                bound_registration(user["id"], run_id, scope["key"], digest, sources)
-                if body.schema_repair_source_id
-                else None
-            )
-            quality = (
-                None
-                if body.schema_repair_source_id
-                else quality_registration(
-                    conn, user["id"], run_id, scope["key"], digest, sources
+            batch = sources.get("v27_batch")
+            repair = quality = None
+            if batch:
+                if not v27_batch.permitted(batch, sources["payload"], digest):
+                    raise HTTPException(403, "当前批次未许可这一精确请求；本地追问仍可用")
+                conn.execute(
+                    text("SELECT pg_advisory_xact_lock(hashtextextended(:slot,0))"),
+                    {"slot": f"v27:{batch_id}:{batch['case']}"},
                 )
-            )
-            if not (quality or repair) or not authorized_digest(digest):
-                raise HTTPException(403, "此请求尚未获出站放行；请使用本地追问")
+                claim = v27_batch.claimed(conn, batch_id, batch["case"])
+                if claim and claim["source_snapshot"]["v27_batch"] != batch:
+                    raise HTTPException(409, "本题在此批次已有记录，不会重复发送")
+            else:
+                from .v19_schema_repair import bound_registration
+
+                if body.schema_repair_source_id:
+                    repair = bound_registration(user["id"], run_id, scope["key"], digest, sources)
+                else:
+                    quality = quality_registration(conn, user["id"], run_id, scope["key"], digest, sources)
+                if not (quality or repair) or not authorized_digest(digest):
+                    raise HTTPException(403, "此请求尚未获出站放行；请使用本地追问")
             if repair:
                 from .v19_schema_repair import lock_source
 
@@ -474,22 +540,27 @@ def submit(
                 text("SELECT pg_advisory_xact_lock(hashtextextended(:digest,0))"),
                 {"digest": digest},
             )
-            prior = (
+            claim_digest = v27_batch.claim_digest(batch) if batch else digest
+            matches = (
                 conn.execute(
                     text(
                         "SELECT * FROM vision_grounded_followups WHERE request_digest=:digest OR (owner_id=:owner AND operation_id=:op)"
                     ),
-                    {"digest": digest, "owner": user["id"], "op": operation},
+                    {"digest": claim_digest, "owner": user["id"], "op": operation},
                 )
                 .mappings()
-                .first()
+                .all()
             )
+            if batch and len(matches) > 1:
+                raise HTTPException(409, "请求身份冲突，不会重复发送")
+            prior = matches[0] if matches else None
             if prior:
                 if (
                     prior["owner_id"] != user["id"]
                     or prior["run_id"] != run_id
                     or prior["body_key"] != scope["key"]
-                    or prior["request_digest"] != digest
+                    or prior["request_digest"] != claim_digest
+                    or prior["source_snapshot"].get("v27_batch") != batch
                 ):
                     raise HTTPException(409, "此请求已登记或操作身份冲突，不会重复发送")
                 return {
@@ -497,12 +568,14 @@ def submit(
                     "created": False,
                     "status": prior["status"],
                 }
+            if batch and v27_batch.wire_held(conn, digest):
+                raise HTTPException(409, "同一请求仍在处理、待审或结果未知，不会重复发送")
             if repair:
                 from .v19_schema_repair import ensure_unused
 
                 ensure_unused(conn, repair)
                 sources = {**sources, "schema_repair": repair}
-            else:
+            elif quality:
                 sources = {**sources, "quality_fix": quality}
             attempt = uuid.uuid4()
             conn.execute(
@@ -517,13 +590,11 @@ def submit(
                     "op": operation,
                     "question": body.question,
                     "contract": CONTRACT,
-                    "digest": digest,
+                    "digest": claim_digest,
                     "snapshot": json.dumps(sources, ensure_ascii=False),
                 },
             )
-        background.add_task(
-            complete, request.app.state.engine, attempt, sources["payload"]
-        )
+        background.add_task(complete, request.app.state.engine, attempt, sources["payload"], batch=batch)
         return {"id": str(attempt), "created": True, "status": "inflight"}
     except IntegrityError:
         raise HTTPException(409, "此请求已登记，不会重复发送") from None
@@ -554,7 +625,7 @@ def recovery_preview(conn, owner, run, body_key, digest, sources):
     permit = (
         conn.execute(
             text(
-                "SELECT p.* FROM vision_grounded_recovery_permits p JOIN vision_grounded_followups a ON a.id=p.supersedes_attempt_id WHERE a.owner_id=:owner AND a.run_id=:run AND a.body_key=:key AND a.request_digest=:digest AND a.status='unknown'"
+                "SELECT p.* FROM vision_grounded_recovery_permits p JOIN vision_grounded_followups a ON a.id=p.supersedes_attempt_id WHERE a.owner_id=:owner AND a.run_id=:run AND a.body_key=:key AND a.request_digest=:digest AND a.status='unknown' AND NOT jsonb_exists(a.source_snapshot,'v27_batch')"
             ),
             {"owner": owner, "run": run, "key": body_key, "digest": digest},
         )
@@ -604,6 +675,7 @@ def claim_recovery(conn, owner, run, scope, sources, digest, permit_id, operatio
     )
     if (
         old["status"] != "unknown"
+        or "v27_batch" in old["source_snapshot"]
         or old["owner_id"] != owner
         or old["run_id"] != run
         or old["body_key"] != scope["key"]

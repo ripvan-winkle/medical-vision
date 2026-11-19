@@ -16,11 +16,15 @@ from .followup_knowledge import answer_question
 from .identity import COOKIE, current, require_origin
 from .identity import digest as session_digest
 from .knowledge_retrieval import retrieve_by_label
-from .result_overview import result_overview
 from .review_drafts import owned_base, owned_record
 from .revisions import source_snapshot
 from .run_contract import evidence_items
-from .sample_learning import for_sample_input
+from .sample_followups import (
+    answer_annotation_question,
+    answer_sample_question,
+    sample_for_body,
+    sample_questions,
+)
 
 router = APIRouter(prefix="/api")
 
@@ -107,10 +111,7 @@ def source_bundle(scope, reference):
     item = next((x for x in scope["evidence"] if x["reference"] == reference), None)
     if item is None:
         raise HTTPException(404, "证据项不存在")
-    snapshot = scope["source_snapshot"]
-    sample = None
-    if snapshot.get("is_synthetic") is False:
-        sample = for_sample_input(snapshot.get("source_kind"), snapshot.get("input_sha256"))
+    sample = sample_for_body(scope)
     return {
         "body_key": scope["key"],
         "label": scope["label"],
@@ -179,15 +180,22 @@ def generate(
     executor,
 ):
     try:
+        sample = sample_for_body(snapshot)
+        sample_answer = answer_sample_question(question, snapshot, sample) if sample else None
         references = set(re.findall(r"\bE[1-5]\b", question.upper()))
         body_texts = snapshot.get("body_texts", {})
-        if ("正文" in question and ("原文" in question or "写了什么" in question)
-            and len(references) == 1 and (reference := next(iter(references))) in body_texts):
+        asks_for_body = (
+            "正文" in question and ("原文" in question or "写了什么" in question)
+            and len(references) == 1 and (reference := next(iter(references))) in body_texts
+        )
+        if asks_for_body:
             value = {
                 "text": f"所选正文（{snapshot['label']}）：{body_texts[reference]}",
                 "references": [reference],
                 "focus": reference,
             }
+        elif sample_answer is not None:
+            value = sample_answer
         else:
             value = executor(question, snapshot["evidence"], previous, snapshot["model"])
         if not isinstance(value, dict) or set(value) not in (
@@ -218,18 +226,14 @@ def generate(
             or value["focus"] not in (None, *evidence_refs)
         ):
             raise ValueError("invalid local references")
-        if value["focus"] in evidence_refs and any(word in question for word in ("原标注", "依据", "来源")):
-            source = snapshot["source_snapshot"]
-            overview = source.get("result_overview") or result_overview(
-                run_id, source.get("source_kind"), {**source, "items": snapshot["evidence"]},
-            )
-            if overview and overview["sample"]:
-                annotation = next(sentence["text"] for sentence in overview["sentences"] if sentence["id"] == "annotation")
-                value["sample_source"] = overview["sample"]
-                value["text"] += (
-                    f" {annotation} 原标注来自数据集；本次模型分数来自该影像的固定五项输出，"
-                    "本次推理不读入原标注，两者也不能相互证实。"
-                )
+        if sample_answer is not None:
+            value["sample_source"] = sample
+        elif sample and value["focus"] in evidence_refs and any(word in question for word in ("原标注", "依据", "来源")):
+            value["sample_source"] = sample
+            if not asks_for_body and not knowledge_refs:
+                item = next(item for item in snapshot["evidence"] if item["reference"] == value["focus"])
+                if answer := answer_annotation_question(question, sample, item):
+                    value["text"] = answer
         with engine.begin() as conn:
             lock(conn, owner, run_id, body_key)
             active = conn.execute(
@@ -357,6 +361,7 @@ def list_turns(run_id: uuid.UUID, request: Request, base: str = "machine", histo
                 "body_key": scope["key"],
                 "label": scope["label"],
                 "read_only": history_view or scope.get("read_only", False),
+                "sample_questions": sample_questions(scope),
                 "items": [view_turn(x) for x in rows],
             }
     except SQLAlchemyError as exc:

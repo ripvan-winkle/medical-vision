@@ -153,6 +153,7 @@ def create_app(
 
     app = FastAPI(lifespan=lifespan)
     app.state.allow_v19_trials = allow_v19_trials is True
+    app.state.v27_batch_id = None
     app.state.explanation_service = explanation_service
 
     @app.middleware("http")
@@ -162,6 +163,7 @@ def create_app(
             and not app.state.allow_v19_trials
             and "/grounded-followups" in request.url.path
             and not request.url.path.endswith("/preview")
+            and not (app.state.v27_batch_id and request.url.path.endswith("/grounded-followups"))
         ):
             return JSONResponse(
                 {"detail": "本运行环境未开放真实问答试验"},

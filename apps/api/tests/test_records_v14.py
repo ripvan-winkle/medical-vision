@@ -35,7 +35,7 @@ assert PORT in (15611,15631)
 def test_local_boundary_and_focus():
     evidence = evidence_items(SCORES)
     first = answer_question("E1 来源是什么", evidence, None, "synthetic")
-    assert first["references"] == ["E1"] and "0.124857" in first["text"]
+    assert first["references"] == ["E1"] and "0.1249" in first["text"] and "0.124857" not in first["text"]
     second = answer_question(
         "这个分数意味着什么", evidence, first["focus"], "synthetic"
     )
