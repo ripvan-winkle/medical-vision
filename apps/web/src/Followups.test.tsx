@@ -53,6 +53,7 @@ it("suggestion is editable, explicit submission creates one local turn", async (
       return json({
         run_id: "run-1",
         base: "machine",
+        body_key: "machine:test",
         label: "机器原稿",
         items: posts
           ? [
@@ -129,6 +130,7 @@ it("restores the selected saved version after remount", async () => {
       return json({
         run_id: "run-1",
         base,
+        body_key: `${base}:test`,
         label: base === "v1" ? "已保存版本 v1" : "机器原稿",
         items: [],
       });
@@ -164,6 +166,7 @@ it("keeps the same operation identity when an acknowledgement is lost", async ()
       return json({
         run_id: "run-1",
         base: "machine",
+        body_key: "machine:test",
         label: "机器原稿",
         items: accepted
           ? [
@@ -206,6 +209,7 @@ it("keeps unsent text across shared entry changes and opens the conversation on 
       return json({
         run_id: "run-1",
         base: "machine",
+        body_key: "machine:test",
         label: "机器原稿",
         items: [],
       });
@@ -399,6 +403,7 @@ it("does not apply a late submission receipt after switching body identity", asy
       return json({
         run_id: "run-1",
         base,
+        body_key: `${base}:test`,
         label: base === "v1" ? "已保存版本 v1" : "机器原稿",
         items: [],
       });

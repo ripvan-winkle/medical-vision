@@ -1,6 +1,7 @@
 """Integrated v0.21 registry, ownership and draft conversation regressions."""
 
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 from test_records_v17 import ORIGIN, context, contract, key, login, report  # noqa: F401
 
 from medical_vision_api.knowledge_library import register
@@ -86,6 +87,17 @@ def test_library_and_immutable_draft_conversations(context):  # noqa: F811
     body2 = choices["current"]["key"]
     assert body2.startswith(f"draft:{draft2}:") and body2 != body1
     assert choices["history"] == [{"key":body1,"revision":draft1}]
+    conversations = {item["base"]: item for item in choices["conversations"]}
+    assert set(conversations) == {"machine", v1, v2, body1}
+    assert conversations[body1]["body_key"] == body1 and conversations[body1]["turns"] == 2
+    assert conversations[v1]["label"] == "已保存版本 v1"
+    assert conversations["machine"]["body_key"] == "machine:" + head["source_digest"]
+    formal_listing = a.get(root+"/followups", params={"base":v1, "history_view":True}).json()
+    assert formal_listing["read_only"] and formal_listing["items"] == [first_formal]
+    assert formal_listing["body_key"] == conversations[v1]["body_key"]
+    assert a.post(root+"/followups",headers=key(),json={
+        "base":"machine", "body_key":conversations[v1]["body_key"], "question":question,
+    }).status_code == 409
     history = a.get(root+"/followups",params={"base":body1}).json()
     assert history["read_only"] and history["items"][0] == first_turn
     assert "合成草稿二。" in ask(a,root,body2,question,body2)["answer"]["text"]
@@ -95,6 +107,7 @@ def test_library_and_immutable_draft_conversations(context):  # noqa: F811
     assert b.get(snapshot_path,params={"base":body1}).status_code == 404
     assert a.get(snapshot_path,params={"base":body2}).status_code == 404
     assert a.get(b_root+"/followup-bases").status_code == 404
+    assert b.get(root+"/followup-bases").status_code == 404
     assert b.get(root+"/followups",params={"base":body1}).status_code == 404
 
     def add(target, data):
@@ -121,6 +134,22 @@ def test_library_and_immutable_draft_conversations(context):  # noqa: F811
         return response.json()["revision"]["id"]
 
     old = save(v2,[old_turn, old_book])
+    old_check_path = f"{root}/revisions/{old}/check"
+    old_pending = a.get(old_check_path).json()["check"]
+    assert old_pending["status"] == "queued"
+    with engine.begin() as conn:
+        conn.execute(text("""
+            UPDATE vision_revision_checks
+            SET status='failed'
+            WHERE id=:id
+        """), {"id": old_pending["id"]})
+        conn.execute(text("""
+            INSERT INTO vision_check_runtime
+                (attempt_id,execution_token,lease_until,hard_deadline,started_at,finished_at,error_code)
+            VALUES (:id,gen_random_uuid(),now(),now(),now(),now(),'local_failure')
+        """), {"id": old_pending["id"]})
+    old_failed = a.get(old_check_path).json()["check"]
+    assert old_failed["id"] == old_pending["id"] and old_failed["status"] == "failed"
     old_report = report(a,root,old)
     with engine.begin() as conn:
         new_version = register(conn, library_entry("v2"))
@@ -134,6 +163,9 @@ def test_library_and_immutable_draft_conversations(context):  # noqa: F811
     assert a.post(first_path).json()["excerpt"]["text"] == "隔离资料原文 v1"
     new_book = add(root,{**transfer,"display_sha256":new_version})
     new = save(old,[old_turn, new_book])
+    new_check = a.get(f"{root}/revisions/{new}/check").json()["check"]
+    assert new_check["id"] != old_failed["id"] and new_check["status"] == "queued"
+    assert a.get(old_check_path).json()["check"] == old_failed
     assert report(a,root,old) == old_report
     assert old_report["revision"]["content"]["summary"][1]["knowledge_refs"][0]["entry"]["excerpt"]["text"] == "隔离资料原文 v1"
     assert report(a,root,new)["revision"]["content"]["summary"][1]["knowledge_refs"][0]["entry"]["excerpt"]["text"] == "隔离资料原文 v2"

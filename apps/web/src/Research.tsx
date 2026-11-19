@@ -12,13 +12,14 @@ import { Followups } from "./Followups";
 import { TrialExplanations } from "./TrialExplanations";
 import { request } from "./identity";
 import { Viewer } from "./Images";
-import { RunImageViewer } from "./RunImageViewer";
+import { RunImageViewer, type RegionResponse } from "./RunImageViewer";
 import { ResultOverviewCard, type OverviewQuestion, type ResultOverview } from "./ResultOverview";
 import { RouteButton } from "./RouteButton";
 import { canonicalLabels, ScoreExplanation, type ReviewOriginal } from "./Review";
 import { RunGroups } from "./RunGroups";
 import { RevisionShortcuts } from "./RevisionShortcuts";
 import { ConnectedReview } from "./ConnectedReview";
+import { splitSentences } from "./SentenceReview";
 import { useDraftMemory } from "./DraftMemory";
 import { SampleLearningDetails, sourceLabelComparison, type SampleLearning } from "./SampleLearning";
 import {
@@ -36,6 +37,19 @@ import {
 type Props = { onIdentityFailure: (reason: "401" | "503") => void };
 type EvidenceItem = { reference: string; label: string; score: number | null };
 type Explanation = EvidenceItem & { text: string };
+type CheckIssue = {
+  code: string;
+  reference: string;
+  sentence_target?: { number: number; text: string; body_sha256: string };
+};
+type CheckLocation = {
+  reference: string;
+  body: string | undefined;
+  sentence?: { raw: string; start: number; end: number };
+  number?: number;
+  message?: string;
+};
+const editingNotice = "正在编辑未同步草稿";
 type Stage = {
   name: string;
   status: string;
@@ -277,7 +291,9 @@ function RunResultForId({
     [selectedKnowledgeCatalog, setSelectedKnowledgeCatalog] = useState<
       string | null
     >(null),
-    [located, setLocated] = useState<string | null>(null),
+    [located, setLocated] = useState<CheckLocation | null>(null),
+    [tentative, setTentative] = useState(false),
+    [quickFollowup, setQuickFollowup] = useState(false),
     [draftStatus, setDraftStatus] = useState("草稿状态核对中"),
     [formalStatus, setFormalStatus] = useState("正式版本状态核对中");
   const life = useRef<AbortController | null>(null);
@@ -286,6 +302,30 @@ function RunResultForId({
   const generation = useRef(0);
   const evidenceNodes = useRef(new Map<string, HTMLDivElement>());
   const explanationNodes = useRef(new Map<string, HTMLDivElement>());
+  const activeLocation = useRef(0);
+  const [regionStatus, setRegionStatus] = useState<{ location: CheckLocation; text: string } | null>(null);
+  const regionRun = run?.id, regionRecord = run?.record_id;
+  const inputSha = run?.evidence?.input_sha256, savedSha = run?.evidence?.saved_sha256;
+  useEffect(() => {
+    if (!located || !regionRun) return;
+    const controller = new AbortController();
+    void request<RegionResponse>(`/api/research-runs/${regionRun}/image-regions`, { signal: controller.signal })
+      .then(value => {
+        if (controller.signal.aborted) return;
+        if (value.run_id !== regionRun || value.record_id !== regionRecord) throw Error("scope");
+        const catalog = value.catalog;
+        if (catalog && (catalog.input_sha256 !== inputSha || catalog.saved_sha256 !== savedSha)) throw Error("source");
+        const count = catalog?.boxes.filter(box => box.reference === located.reference).length ?? 0;
+        setRegionStatus({ location: located, text: count && catalog
+          ? `${catalog.source.kind === "synthetic" ? "合成测试" : "已核实"}区域 ${count} 处 · ${catalog.source.title}`
+          : "本项无可用区域依据" });
+      }).catch(error => {
+        if (controller.signal.aborted) return;
+        if (error instanceof Error && error.message === "401") onIdentityFailure("401");
+        else setRegionStatus({ location: located, text: "区域资料暂不可读" });
+      });
+    return () => controller.abort();
+  }, [located, regionRun, regionRecord, inputSha, savedSha, onIdentityFailure]);
   const reviewNode = useRef<HTMLDivElement>(null);
   const citationReturn = useRef<{ sample?: HTMLElement; evidence?: HTMLElement }>({});
   useEffect(() => {
@@ -433,11 +473,17 @@ function RunResultForId({
             ? "本地测试替身"
             : "来源未标记";
   const issues = run?.stages.find((s) => s.name === "check")?.result?.issues as
-    { code: string; reference: string }[] | undefined;
+    CheckIssue[] | undefined;
+  const gaps = evidenceItems.filter(item => item.score === null);
+  const gapIssues = (issues ?? []).filter(issue => ["missing_reference", "missing_text"].includes(issue.code));
+  const actions = (issues ?? []).filter(issue => !gapIssues.includes(issue));
+  const showQuickFollowup = Boolean(reviewOriginals && ["explanation", "checks", "review"].includes(tab));
   const selected = evidenceItems.find(
     (item) => item.reference === selectedEvidence,
   );
   const checkStage = run?.stages.find((s) => s.name === "check");
+  const draftNotice = tentative ? editingNotice : run && memory?.drafts.get(run.id)?.dirty
+    ? "人工草稿未同步" : undefined;
   const failedStage = run?.stages.find(
     (s) => s.status === "failed" || s.status === "interrupted",
   );
@@ -455,20 +501,41 @@ function RunResultForId({
     showProgress && run?.status !== "failed" && run?.status !== "interrupted";
   const activeRun = run?.status === "queued" || run?.status === "running";
   const partialEvidence = Boolean(activeRun && run?.evidence);
-  function locateExplanation(reference: string) {
-    if (
-      !explanation?.some(
-        (item) => item.reference === reference && canLocate(item),
-      )
-    )
-      return;
-    setLocated(reference);
+  async function locateExplanation(issue: CheckIssue) {
+    const { reference, sentence_target: target } = issue;
+    const candidates = explanation?.filter(candidate => candidate.reference === reference);
+    const item = candidates?.length === 1 ? candidates[0] : undefined;
+    const attempt = ++activeLocation.current;
+    const body = typeof item?.text === "string" ? item.text : undefined;
+    const result: CheckLocation = { reference, body };
+    if (!target) {
+      result.message = "旧核对回执仅记录了证据项，只能定位到本项。";
+    } else {
+      const sentence = body && Number.isSafeInteger(target.number)
+        ? splitSentences(body)[target.number - 1] : undefined;
+      let matches = false;
+      if (body && sentence?.raw.trim() === target.text && globalThis.crypto?.subtle) {
+        try {
+          const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body));
+          matches = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("") === target.body_sha256;
+        } catch {
+          result.message = "暂无法校验核对回执的正文，可继续查看本项依据。";
+        }
+      }
+      if (matches && sentence) {
+        result.sentence = sentence;
+        result.number = target.number;
+      } else {
+        result.message ??= "核对回执的正文或句序与当前原稿不匹配，无法定位原句。";
+      }
+    }
+    if (attempt !== activeLocation.current) return;
+    setLocated(result);
     setTab("explanation");
-    requestAnimationFrame(() =>
-      explanationNodes.current
-        .get(reference)
-        ?.scrollIntoView({ block: "center" }),
-    );
+    requestAnimationFrame(() => {
+      const node = explanationNodes.current.get(reference);
+      (node?.querySelector("mark") ?? node)?.scrollIntoView?.({ block: "center" });
+    });
   }
   return (
     <PageFrame kind="workspace">
@@ -549,7 +616,8 @@ function RunResultForId({
               </span>
               {reviewOriginals && (
                 <span>
-                  {draftStatus}；{formalStatus}
+                  {tentative ? editingNotice : draftStatus}
+                  {tab !== "review" && <> · {formalStatus}</>}
                 </span>
               )}
             </div>
@@ -793,6 +861,7 @@ function RunResultForId({
                     title="逐项解释"
                     description="查看本项机器原稿及对应证据。"
                   >
+                    {draftNotice && <p role="status">{draftNotice}。下方显示机器原稿。</p>}
                     <Disclosure label="机器原稿的使用范围">
                       <p>机器文字基于结构化分数，未经人工核实。请结合证据核对原稿中没有依据的部位表述。工程核对通过不代表正文已验证。</p>
                     </Disclosure>
@@ -809,10 +878,15 @@ function RunResultForId({
                           )}
                         </p>
                         {sharedOriginal && <p><strong>五项原稿的共同说明</strong> {sharedOriginal}</p>}
-                        {explanation.map((x, index) => (
+                        {explanation.map((x, index) => {
+                          const evidence = evidenceItems.find(item => item.reference === x.reference);
+                          const location = located?.reference === x.reference && evidence &&
+                            explanation.filter(item => item.reference === x.reference).length === 1 ? located : null;
+                          const sentence = location?.body === x.text ? location?.sentence : undefined;
+                          return (
                           <div
                             className={
-                              located === x.reference ? "research-located" : ""
+                              location && !sentence ? "research-located" : ""
                             }
                             key={`${x.reference}-${index}`}
                             ref={(node) => {
@@ -825,7 +899,11 @@ function RunResultForId({
                               <strong>
                                 {x.label}（{x.reference}）
                               </strong>
-                              ：{sharedOriginal ? x.score?.toFixed(4) : x.text}{" "}
+                              ：{sentence ? <span className="research-sentence-text">
+                                {x.text.slice(0, sentence.start + sentence.raw.length - sentence.raw.trimStart().length)}
+                                <mark aria-label={`待核对第 ${location?.number} 句`}>{sentence.raw.trim()}</mark>
+                                {sentence.raw.slice(sentence.raw.trimEnd().length)}{x.text.slice(sentence.end)}
+                              </span> : sharedOriginal ? x.score?.toFixed(4) ?? "缺失" : x.text}{" "}
                               {canLocate(x) ? (
                                 <Button
                                   aria-label={`定位${x.label}的证据（${x.reference}）`}
@@ -841,19 +919,31 @@ function RunResultForId({
                                 </Typography.Text>
                               )}
                             </p>
-                            {located === x.reference && canLocate(x) && (
-                              <p>
-                                匹配依据：{x.reference} ·{" "}
-                                {x.score === null ? "缺失" : x.score.toFixed(4)}
-                              </p>
+                            {location && evidence && (
+                              <section className="research-sentence-evidence" aria-label="定位依据">
+                                {location.message && <p role="status">{location.message}</p>}
+                                {!location.message && !sentence && <p role="status">当前机器原稿已变化，原句定位已失效。</p>}
+                                <p>匹配依据：{evidence.reference} · {evidence.score === null ? "缺失" : evidence.score.toFixed(4)}</p>
+                                <p>Evidence 原始分数：{evidence.score === null ? "缺失" : String(evidence.score)}</p>
+                                <p>{regionStatus && regionStatus.location === location ? regionStatus.text : "正在核对区域资料"} · 本次运行未提供侧别信息</p>
+                                <p>运行 {run.id} · 机器原稿 · 证据快照 {run.evidence?.created_at || "时间未提供"} · {run.evidence?.model_version || "模型未提供"}</p>
+                                {!canLocate(x) && <Button size="small" onClick={() => setSelectedEvidence(evidence.reference)}>查看现有依据</Button>}
+                              </section>
                             )}
                           </div>
-                        ))}
+                          );
+                        })}
                       </>
                     ) : (
                       <Typography.Text type="secondary">
                         解释尚不可用，已完成的证据会保留。
                       </Typography.Text>
+                    )}
+                    {located && explanation?.filter(x => x.reference === located.reference).length !== 1 && (
+                      <p role="status">当前解释无法匹配该核对项。
+                        {evidenceItems.some(item => item.reference === located.reference) &&
+                          <Button size="small" onClick={() => setSelectedEvidence(located.reference)}>查看现有依据</Button>}
+                      </p>
                     )}
                   </SurfaceCard>
                   {run.evidence && (
@@ -888,25 +978,44 @@ function RunResultForId({
                       </StatusTag>
                       <span>仅适用于本次运行的机器原稿。正式版本检查另行执行。</span>
                     </div>
+                    {draftNotice && <p role="status">{draftNotice}。下方回执仍对应机器原稿。</p>}
+                    <h3>证据缺口</h3>
+                    {gaps.length || gapIssues.length ? (
+                      <ul className="run-check-list">
+                        {gaps.map(item => <li key={`score-${item.reference}`}>
+                          <span>{item.label} · {item.reference} · 缺少模型分数</span>
+                          <Button size="small" onClick={() => setSelectedEvidence(item.reference)}>查看依据</Button>
+                        </li>)}
+                        {gapIssues.map((issue, index) => <li key={index}>
+                          <span>{issue.reference} · {issue.code === "missing_text" ? "缺少解释正文" : "缺少解释引用"}</span>
+                          {evidenceItems.some(item => item.reference === issue.reference) &&
+                            <Button size="small" onClick={() => setSelectedEvidence(issue.reference)}>查看依据</Button>}
+                        </li>)}
+                      </ul>
+                    ) : <p>本次记录未列出证据缺项。</p>}
+                    <h3>核对动作</h3>
                     {checkStage?.status !== "succeeded" ? (
                       <p>{checkStage?.status === "failed" ? "运行级工程核对失败，未产生可用结论。" : "尚未完成工程核对。"}</p>
-                    ) : issues?.length ? (
+                    ) : actions.length ? (
                       <ul className="run-check-list">
-                        {issues.map((issue, index) => (
+                        {actions.map((issue, index) => (
                           <li key={`${issue.code}-${index}`}>
                             <div>
                               <StatusTag status="warning">待人工核对</StatusTag>
                               <strong>{canonicalLabels[issue.reference] || issue.reference} · {issue.reference}</strong>
-                              <p>{issue.code === "numeric_text_review" ? "解释正文含数字，请人工核对其含义与证据" : issue.code}</p>
+                              <p>{issue.code === "numeric_text_review" ? "解释正文含数字，请人工核对其含义与证据" : issue.code}
+                                {issue.sentence_target ? ` · 第 ${issue.sentence_target.number} 句` : ""}</p>
                             </div>
-                            {explanation?.some(item => item.reference === issue.reference && canLocate(item)) && (
-                              <Button size="small" onClick={() => locateExplanation(issue.reference)}>定位解释</Button>
+                            {evidenceItems.some(item => item.reference === issue.reference) && (
+                              <Button size="small" onClick={() => void locateExplanation(issue)}>
+                                {issue.sentence_target ? "定位句子" : "定位解释"}
+                              </Button>
                             )}
                           </li>
                         ))}
                       </ul>
                     ) : (
-                      <p>{issues ? "已定义的引用与数值检查未发现冲突。" : "核对结果不可用。"}</p>
+                      <p>{issues ? "本次没有待处理的核对动作。" : "核对结果不可用。"}</p>
                     )}
                     <p className="run-check-note">工程核对不能判断医学正确性，原稿的检查结果不适用于人工稿。</p>
                   </section>
@@ -936,6 +1045,7 @@ function RunResultForId({
                         onRefreshOriginal={() => setRevision((x) => x + 1)}
                         onDraftStatusChange={setDraftStatus}
                         onFormalStatusChange={setFormalStatus}
+                        onTentativeChange={setTentative}
                         onRequestAttention={() => {
                           setReviewOpen(true);
                           setTab("review");
@@ -947,20 +1057,31 @@ function RunResultForId({
                 <div
                   role={tab === "followups" ? "tabpanel" : undefined}
                   aria-label={tab === "followups" ? "追问" : "常驻追问"}
+                  className={showQuickFollowup ? `research-followup-dock${quickFollowup ? " is-open" : ""}` : undefined}
+                  hidden={!showQuickFollowup && tab !== "followups"}
                 >
+                  {showQuickFollowup && <div className="research-followup-toggle">
+                    <Button aria-expanded={quickFollowup} aria-controls="research-followup-panel" onClick={() => setQuickFollowup(value => !value)}>
+                      {quickFollowup ? "收起常驻追问" : "常驻追问"}
+                    </Button>
+                  </div>}
+                  <div id="research-followup-panel" hidden={tab !== "followups" && !(showQuickFollowup && quickFollowup)}>
                   <Followups
-                    key={`${run.id}:${memory?.owner ?? "anonymous"}`}
+                    key={`${run.id}:${memory?.owner ?? "anonymous"}:${memory?.epoch ?? 0}`}
                     runId={run.id}
                     ready={!!reviewOriginals}
                     onEvidence={setSelectedEvidence}
                     onIdentityFailure={onIdentityFailure}
-                    conversationOpen={tab === "followups"}
+                    conversationOpen={tab === "followups" || (showQuickFollowup && quickFollowup)}
+                    compact={showQuickFollowup}
+                    editingNotice={draftNotice}
                     questionTarget={questionTarget}
                     overviewQuestion={overviewQuestion}
                     clearOverviewQuestion={() => setOverviewQuestion(null)}
                     draftStatus={draftStatus}
-                    onSent={() => setTab("followups")}
+                    formalStatus={formalStatus}
                   />
+                  </div>
                 </div>
               </div>
             )}

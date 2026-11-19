@@ -18,6 +18,7 @@ type Marker = {
 type Props = {
   runId: string;
   revisionId: string;
+  revisionNumber?: number;
   onIdentityFailure: (reason: "401" | "503") => void;
 };
 const markerKey = (run: string, revision: string) =>
@@ -47,7 +48,7 @@ function write(run: string, revision: string, marker: Marker | null) {
   }
 }
 
-export function RevisionCheck({ runId, revisionId, onIdentityFailure }: Props) {
+export function RevisionCheck({ runId, revisionId, revisionNumber, onIdentityFailure }: Props) {
   const { owner, active, epoch, track } = useDraftMemory()!;
   const [check, setCheck] = useState<Check | null>(null);
   const [status, setStatus] = useState<
@@ -326,6 +327,7 @@ export function RevisionCheck({ runId, revisionId, onIdentityFailure }: Props) {
             : "info"
         }
         showIcon
+        description={revisionNumber === undefined ? undefined : `核对对象：本次运行的正式版本 v${revisionNumber}。`}
         title={
           status === "loading"
             ? "正在读取版本工程检查…"

@@ -43,6 +43,7 @@ type Props = {
   onRefreshOriginal: () => void;
   onCurrentRunChanged: () => void;
   draftBusy: boolean;
+  sentencePending?: boolean;
   sourceVerified: boolean;
   onHistorySaved: (content: DraftContent, operationId: string) => void;
   onStatusChange?: (status: string) => void;
@@ -80,6 +81,7 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
       onRefreshOriginal,
       onCurrentRunChanged,
       draftBusy,
+      sentencePending,
       sourceVerified,
       onHistorySaved,
       onStatusChange,
@@ -332,6 +334,7 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
       }
     }
     function save(forHistory = false, reanalyze = false): string | null {
+      if (sentencePending) return "请先应用或取消正在编辑的句子。";
       if (!owner || !active || !head || state !== "ready" || readSaveMarker(runId) || inFlight.current)
         return "正式保存尚未就绪，请先处理正在进行或结果未知的操作。";
       if (!verified.current || !/^[a-f0-9]{64}$/.test(current.current.base) || head.source_digest !== current.current.base)
@@ -451,7 +454,7 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
           <div className="review-summary-actions">
             <Button
               type="primary"
-              disabled={state !== "ready" || Boolean(needsAdoption) || !sourceReady}
+              disabled={sentencePending || state !== "ready" || Boolean(needsAdoption) || !sourceReady}
               onClick={() => save()}
             >
               保存版本
@@ -474,6 +477,10 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
                 : "info"
             }
             showIcon
+            description={state === "ready" && message && head?.latest &&
+              !message.includes(`人工 v${head.latest.number} `) &&
+              !message.includes(`人工 v${head.latest.number}。`)
+              ? `最新正式版本：人工 v${head.latest.number}。` : undefined}
             title={
               state === "loading"
                 ? "正在核对正式版本…"
@@ -490,14 +497,15 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
             }
           />
           {draftStatus}
+          {sentencePending && <p role="status">请先应用或取消正在编辑的句子，再同步或正式保存。</p>}
         </div>
         {state === "unavailable" && message && <p role="status">{message}</p>}
-        {head?.latest && <p>最新正式版本：人工 v{head.latest.number}。</p>}
         {head?.latest && (
           <RevisionCheck
             key={head.latest.id}
             runId={runId}
             revisionId={head.latest.id}
+            revisionNumber={head.latest.number}
             onIdentityFailure={onIdentityFailure}
           />
         )}
@@ -506,7 +514,7 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
             <p role="alert">
               机器原稿或证据已变化，当前输入已保留；请重新核对后再保存。
             </p>
-            <Button onClick={onRefreshOriginal}>重新核对机器原稿</Button>
+            <Button disabled={sentencePending} onClick={onRefreshOriginal}>重新核对机器原稿</Button>
           </>
         )}
         {needsAdoption && (
@@ -524,7 +532,7 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
             <p>总体备注：{head?.content?.note || "无"}</p>
             <Button
               disabled={
-                !sourceReady ||
+                sentencePending || !sourceReady ||
                 draftBusy ||
                 !["ready", "conflict"].includes(state)
               }
@@ -543,7 +551,7 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
           </>
         )}
         {state === "conflict" && sourceReady && !needsAdoption && (
-          <Button onClick={onRefreshOriginal}>重新核对机器原稿</Button>
+          <Button disabled={sentencePending} onClick={onRefreshOriginal}>重新核对机器原稿</Button>
         )}
         {state === "unknown" && (
           <>

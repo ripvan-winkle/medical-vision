@@ -1,3 +1,4 @@
+import hashlib
 import math
 
 import pytest
@@ -65,3 +66,18 @@ def test_explanation_prose_numbers_are_flagged_for_review():
         "E4",
         "E5",
     }
+
+
+def test_numeric_targets_bind_to_the_frozen_body_and_sentence_number():
+    items = evidence_items([0.12, 0.2, None, 0.6576123, 0.9])
+    body = "  《保留这段描述。》\r\n保留这段描述，分数 0.6576。\n保留这段描述。"
+    explanations = [{**item, "text": body if item["reference"] == "E4" else "无额外数值。"} for item in items]
+    assert check_explanations(items, explanations) == [{
+        "code": "numeric_text_review",
+        "reference": "E4",
+        "sentence_target": {
+            "number": 2,
+            "text": "保留这段描述，分数 0.6576。",
+            "body_sha256": hashlib.sha256(body.encode()).hexdigest(),
+        },
+    }]

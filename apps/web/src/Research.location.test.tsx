@@ -208,6 +208,7 @@ it("locates a check issue in the matching explanation and exposes its evidence",
       screen.getByRole("tab", { name: "解释" }).getAttribute("aria-selected"),
     ).toBe("true");
     expect(screen.getByText("匹配依据：E2 · 缺失")).toBeTruthy();
+    expect(screen.getByText(/旧核对回执仅记录了证据项/)).toBeTruthy();
     fireEvent.click(
       screen.getByRole("button", { name: "定位心影增大的证据（E2）" }),
     );
@@ -215,6 +216,50 @@ it("locates a check issue in the matching explanation and exposes its evidence",
   } finally {
     Element.prototype.scrollIntoView = original;
   }
+});
+
+it("highlights only the exact second sentence and reads the snapshot score even when the prose score differs", async () => {
+  const item = { reference: "E4", label: "气胸", score: 0.6576123 };
+  const snapshot = "保留这段描述。\r\n保留这段描述，分数 0.6576。";
+  const exact = {
+    number: 2, text: "保留这段描述，分数 0.6576。",
+    body_sha256: "1ac6cc4074ca69f3276f597c8262a99e52212a1c40eb0aa3c4684b5929ece8aa",
+  };
+  const stale = { ...exact, body_sha256: "0".repeat(64) };
+  vi.stubGlobal("crypto", { subtle: {
+    digest: async (_algorithm: string, data: Uint8Array) => {
+      expect(new TextDecoder().decode(data)).toBe(snapshot);
+      return new Uint8Array(exact.body_sha256.match(/../g)!.map(byte => parseInt(byte, 16)));
+    },
+  } });
+  const run = result("a", [{ ...item, score: 0.2, text: snapshot }], [...evidence, item]);
+  Object.assign(run.stages[1].result, { issues: [
+    { code: "numeric_text_review", reference: "E4", sentence_target: exact },
+    { code: "numeric_text_review", reference: "E4", sentence_target: stale },
+  ] });
+  const fetchMock = vi.fn(async (path: string) => new Response(JSON.stringify(
+    path.endsWith("/image-regions") ? { run_id: "a", record_id: "record-a", catalog: null } : run,
+  )));
+  vi.stubGlobal("fetch", fetchMock);
+  render(view());
+  fireEvent.click(await screen.findByRole("tab", { name: "待核对" }));
+  expect(screen.getByText("心影增大 · E2 · 缺少模型分数")).toBeTruthy();
+  fireEvent.click(screen.getAllByRole("button", { name: "定位句子" })[0]);
+  const mark = await screen.findByLabelText("待核对第 2 句");
+  expect(mark.textContent).toBe(exact.text);
+  expect(document.querySelectorAll("mark")).toHaveLength(1);
+  expect(mark.parentElement?.textContent).toBe(snapshot);
+  expect(screen.getByText("匹配依据：E4 · 0.6576")).toBeTruthy();
+  expect(screen.getByText("Evidence 原始分数：0.6576123")).toBeTruthy();
+  await screen.findByText(/本项无可用区域依据/);
+  expect(screen.getByRole("button", { name: "查看现有依据" })).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("tab", { name: "待核对" }));
+  fireEvent.click(screen.getAllByRole("button", { name: "定位句子" })[1]);
+  await screen.findByText(/与当前原稿不匹配/);
+  expect(document.querySelector("mark")).toBeNull();
+  expect(screen.getByRole("button", { name: "查看现有依据" })).toBeTruthy();
+  expect(fetchMock.mock.calls.every(([path]) => !path.includes("/retry"))).toBe(true);
 });
 
 it("keeps zero, missing output and an unlisted source label distinct when knowledge fails", async () => {

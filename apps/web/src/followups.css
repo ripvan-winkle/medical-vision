@@ -34,6 +34,51 @@
   border-top: 1px solid var(--color-border);
 }
 .followups-composer > .ant-input-textarea { flex: 1; min-width: 0; }
+.research-followup-dock {
+  position: fixed;
+  inset-inline-end: 12px;
+  inset-block-end: max(12px, env(safe-area-inset-bottom));
+  z-index: 10;
+  min-width: 0;
+  max-width: calc(100% - 24px);
+  background: var(--color-bg, white);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+}
+.research-followup-dock.is-open { width: min(480px, calc(100% - 24px)); }
+.research-workspace:has(.research-followup-dock) { padding-bottom: 60px; }
+.research-workspace:has(.research-followup-dock.is-open) {
+  padding-bottom: calc(min(58dvh, 480px) + 60px + env(safe-area-inset-bottom));
+}
+.research-followup-toggle {
+  display: flex;
+  justify-content: flex-end;
+  padding: 6px 8px;
+}
+.research-followup-dock .followups {
+  max-height: min(58dvh, 480px);
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.followups-compact-composer {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--color-bg, white);
+  padding: 4px 0;
+}
+.followups-compact-composer > p { margin: 0; }
+.research-sentence-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.research-sentence-text mark { background: #fff1b8; color: var(--color-text); }
+.research-sentence-evidence {
+  background: var(--color-bg-subtle);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 8px 12px;
+  overflow-wrap: anywhere;
+}
+.research-sentence-evidence p { margin: 4px 0; }
 .followups-source-drawer .ant-drawer-content-wrapper {
   transition: none !important;
 }

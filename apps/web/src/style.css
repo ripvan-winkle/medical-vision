@@ -537,7 +537,7 @@
 .evidence-actions .ant-btn { flex-shrink: 0; }
 .research-tab-card,
 .research-tab-card > [role="tabpanel"] > .surface-card,
-.research-tab-card > [aria-label="常驻追问"] > .surface-card {
+.research-tab-card > [role="tabpanel"] .followups {
   border: 0 !important;
   box-shadow: none !important;
 }

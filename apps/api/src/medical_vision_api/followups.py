@@ -331,7 +331,47 @@ def list_bases(run_id: uuid.UUID, request: Request):
     try:
         with request.app.state.engine.begin() as conn:
             record = owned_record(conn, run_id, owner)
-            return {"run_id": str(run_id), **draft_followup_bases.choices(conn, run_id, owner, record)}
+            choices = draft_followup_bases.choices(conn, run_id, owner, record)
+            rows = conn.execute(text("""
+                SELECT body_key,count(*) FROM vision_followup_turns
+                WHERE owner_id=:owner AND run_id=:run AND NOT deleted AND superseded_by IS NULL
+                GROUP BY body_key
+            """), {"owner": owner, "run": run_id})
+            counts = {body_key: count for body_key, count in rows}
+            conversations = []
+            if counts:
+                machine_key = None
+                if any(key.startswith("machine:") for key in counts):
+                    try:
+                        _, source_digest = owned_base(conn, run_id, owner)
+                        machine_key = "machine:" + source_digest
+                    except HTTPException as exc:
+                        if exc.status_code != 409:
+                            raise
+                if machine_key in counts:
+                    conversations.append({
+                        "base": "machine", "body_key": machine_key,
+                        "label": "机器原稿", "turns": counts[machine_key],
+                    })
+                drafts = ([choices["current"]] if choices["current"] else []) + choices["history"]
+                for item in drafts:
+                    if item["key"] in counts:
+                        conversations.append({
+                            "base": item["key"], "body_key": item["key"],
+                            "label": f"同步草稿 · #{item['revision']}", "turns": counts[item["key"]],
+                        })
+                revisions = conn.execute(text("""
+                    SELECT id,number,content_digest,source_digest FROM vision_revisions
+                    WHERE owner_id=:owner AND run_id=:run ORDER BY number DESC
+                """), {"owner": owner, "run": run_id})
+                for revision, number, content, source in revisions:
+                    body_key = f"revision:{revision}:{content}:{source}"
+                    if body_key in counts:
+                        conversations.append({
+                            "base": str(revision), "body_key": body_key,
+                            "label": f"已保存版本 v{number}", "turns": counts[body_key],
+                        })
+            return {"run_id": str(run_id), **choices, "conversations": conversations}
     except SQLAlchemyError as exc:
         raise HTTPException(503, "正文列表暂不可用") from exc
 

@@ -26,6 +26,7 @@ type Props = {
   onRequestAttention?: () => void;
   onDraftStatusChange?: (status: string) => void;
   onFormalStatusChange?: (status: string) => void;
+  onTentativeChange?: (changed: boolean) => void;
 };
 type ServerDraft = {
   base_token: string;
@@ -92,8 +93,16 @@ function DraftReview({
   onRequestAttention,
   onDraftStatusChange,
   onFormalStatusChange,
+  onTentativeChange,
 }: Props) {
   const memory = useDraftMemory()!;
+  const [tentative, setTentative] = useState(false);
+  const tentativeRef = useRef(false);
+  const reportTentative = useCallback((changed: boolean) => {
+    tentativeRef.current = changed;
+    setTentative(changed);
+    onTentativeChange?.(changed);
+  }, [onTentativeChange]);
   const sourceKey = JSON.stringify(originals);
   const stableOriginals = useMemo(
     () => JSON.parse(sourceKey) as ReviewOriginal[],
@@ -525,6 +534,7 @@ function DraftReview({
       return true;
     }
     if (
+      tentativeRef.current ||
       current.dirty ||
       current.revision ||
       current.pending ||
@@ -572,6 +582,7 @@ function DraftReview({
       !current ||
       current.owner !== owner ||
       !same(current.content, content) ||
+      tentativeRef.current ||
       current.pending ||
       busy.current ||
       readMarker(runId)
@@ -598,6 +609,7 @@ function DraftReview({
       !current ||
       current.owner !== owner ||
       !originalsCurrent ||
+      tentativeRef.current ||
       latest?.base !== current.base ||
       busy.current ||
       current.pending ||
@@ -741,6 +753,7 @@ function DraftReview({
     const current = entryRef.current;
     if (
       !current ||
+      tentativeRef.current ||
       !active ||
       busy.current ||
       !originalsCurrent ||
@@ -761,6 +774,7 @@ function DraftReview({
     const current = entryRef.current;
     if (
       !current ||
+      tentativeRef.current ||
       !originalsCurrent ||
       latest?.base !== current.base ||
       current.dirty ||
@@ -773,12 +787,12 @@ function DraftReview({
     setResetKey((n) => n + 1);
   }
   function queryAgain() {
-    if (life.current && !life.current.signal.aborted)
+    if (!tentativeRef.current && life.current && !life.current.signal.aborted)
       void reload(life.current.signal);
   }
   function rebase() {
     const current = entryRef.current;
-    if (!current || !latest || !originalsCurrent || !active ||
+    if (!current || !latest || !originalsCurrent || !active || tentativeRef.current ||
         (current.continuation && (current.base!==latest.base ||
           current.continuation.sourceId!==latest.draft?.continuation_source_id))) return;
     generation.current++;
@@ -794,7 +808,7 @@ function DraftReview({
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
       const current = drafts.get(runId);
-      if (current?.dirty || readMarker(runId)) {
+      if (tentativeRef.current || current?.dirty || readMarker(runId)) {
         event.preventDefault();
         event.returnValue = "";
       }
@@ -891,6 +905,7 @@ function DraftReview({
       initial={entry.content}
       sentenceBasis={comparisonId ? (comparison?.scope === comparisonScope ? comparison.value : null) : undefined}
       onChange={changed}
+      onTentativeChange={reportTentative}
       onLocate={onLocate}
       syncPanel={
         <div className="draft-status">
@@ -934,6 +949,7 @@ function DraftReview({
             onRefreshOriginal={onRefreshOriginal}
             onCurrentRunChanged={queryAgain}
             draftBusy={busy.current}
+            sentencePending={tentative}
             sourceVerified={originalsCurrent && latest?.base === entry.base}
             onHistorySaved={historySaved}
             captureSaveProof={captureSaveProof}
@@ -965,9 +981,10 @@ function DraftReview({
                 当前草稿可能包含未保存或已同步内容。保存后继续，或明确放弃当前草稿；其他标签的新草稿不会被覆盖。
               </p>
               {historyError && <p role="alert">{historyError}</p>}
+              {tentative && <p role="status">当前有尚未应用的句子。请先留在此处并应用修改，再保存后离开。</p>}
               <Button
                 disabled={
-                  historyBusy || Boolean(discardStatus) ||
+                  tentative || historyBusy || Boolean(discardStatus) ||
                   busy.current ||
                   Boolean(readMarker(runId)) ||
                   Boolean(readSaveMarker(runId))
@@ -1020,7 +1037,7 @@ function DraftReview({
             </div>
           )}
           {(mode === "dirty" || mode === "rejected") && (
-            <Button disabled={historyBusy} onClick={sync}>
+              <Button disabled={historyBusy || tentative} onClick={sync}>
               同步草稿
             </Button>
           )}

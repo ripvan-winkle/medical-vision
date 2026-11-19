@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useCallback, useRef, useState, type ReactNode } from "react";
 import { DownOutlined } from "@ant-design/icons";
 import { Alert, Button, Input, SurfaceCard } from "./ui-contract/components";
 import type { DraftContent } from "./DraftMemory";
@@ -26,6 +26,7 @@ type Props = {
   onLocate: (reference: string) => void;
   initial?: DraftContent;
   onChange?: (content: DraftContent) => void;
+  onTentativeChange?: (changed: boolean) => void;
   syncPanel?: ReactNode;
   sentenceBasis?: { label: string; texts: Record<string, string> } | null;
   readOnly?: boolean;
@@ -55,6 +56,7 @@ export function Review({
   onLocate,
   initial,
   onChange,
+  onTentativeChange,
   syncPanel,
   sentenceBasis,
   readOnly = false,
@@ -73,6 +75,11 @@ export function Review({
   );
   const [note, setNote] = useState(initial?.note ?? "");
   const [sentenceItem, setSentenceItem] = useState<string | null>(null);
+  const [tentative, setTentative] = useState(false);
+  const reportTentative = useCallback((changed: boolean) => {
+    setTentative(changed);
+    onTentativeChange?.(changed);
+  }, [onTentativeChange]);
   const itemsRef = useRef(items);
   const noteRef = useRef(note);
   const reasonNodes = useRef(new Map<string, HTMLTextAreaElement>());
@@ -153,6 +160,7 @@ export function Review({
                 size="small"
                 aria-label={`按句对照并编辑${original.label}`}
                 aria-expanded={sentenceItem === original.reference}
+                disabled={tentative}
                 onClick={() => setSentenceItem(sentenceItem === original.reference ? null : original.reference)}
               >按句对照</Button>}
             </div>
@@ -222,6 +230,7 @@ export function Review({
                     ? { label: "机器原稿", text: original.text }
                     : sentenceBasis && { label: sentenceBasis.label, text: sentenceBasis.texts[original.reference] ?? "" }}
                   onLocate={() => onLocate(original.reference)}
+                  onTentativeChange={reportTentative}
                   onApply={(before, after) => {
                     if (itemsRef.current[original.reference].text !== before) return false;
                     update(original.reference, { text: after });

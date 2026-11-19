@@ -16,7 +16,7 @@ type Catalog = Size & {
   source: { kind: "reviewed" | "synthetic"; title: string; version: string; locator: string; asset_sha256: string };
   boxes: Box[];
 };
-type RegionResponse = { run_id: string; record_id: string; catalog: Catalog | null };
+export type RegionResponse = { run_id: string; record_id: string; catalog: Catalog | null };
 type ImageAsset = { url: string; sha: string; scope: string };
 type RegionState = { scope: string; value: RegionResponse | null; failed: boolean };
 type Props = {

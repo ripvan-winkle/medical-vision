@@ -6,6 +6,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { useEffect } from "react";
 import { MemoryRouter } from "react-router";
@@ -34,6 +35,7 @@ function Host() {
       <button onClick={() => memory.suspend()}>暂停身份</button>
       <button onClick={() => memory.authorize("owner-a")}>同号重验</button>
       <button onClick={() => memory.authorize("owner-b")}>异号重验</button>
+      <button onClick={() => memory.guardNavigation({ to: "/other" })}>离开测试入口</button>
       <ConnectedReview
         runId="run-a"
         originals={originals}
@@ -117,6 +119,40 @@ it("persists only the delta and restores a synchronized draft after remount", as
     ((await screen.findByLabelText("肺不张的人工解释")) as HTMLTextAreaElement)
       .value,
   ).toBe("人工修改");
+});
+
+it("keeps an unapplied sentence on navigation cancel and preserves other draft changes", async () => {
+  const fetchMock = vi.fn((path: string) => {
+    if (path.endsWith("/draft")) return response({ base, draft: null });
+    if (path.endsWith("/revision-head")) return response({ source_digest: base, latest: null });
+    if (path.endsWith("/run-a")) return source();
+    return response({}, 404);
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  mount();
+  const open = await screen.findByRole("button", { name: "按句对照并编辑气胸" });
+  fireEvent.click(open);
+  fireEvent.click(screen.getByRole("button", { name: "选择第 1 句" }));
+  const input = screen.getByLabelText("当前句子") as HTMLTextAreaElement;
+  fireEvent.change(input, { target: { value: "改" + input.value } });
+  expect((screen.getByRole("button", { name: "按句对照并编辑肺不张" }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole("button", { name: "保存版本" }) as HTMLButtonElement).disabled).toBe(true);
+  const unload = new Event("beforeunload", { cancelable: true });
+  expect(window.dispatchEvent(unload)).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "离开测试入口" }));
+  const dialog = screen.getByRole("dialog", { name: "离开前处理草稿" });
+  expect((within(dialog).getByRole("button", { name: "保存后继续" }) as HTMLButtonElement).disabled).toBe(true);
+  expect(within(dialog).getByRole("button", { name: "放弃草稿并继续" })).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole("button", { name: /取\s*消/ }));
+  expect(input.value).toBe("改原稿3");
+  const reason = screen.getByLabelText(/肺不张的理由/) as HTMLTextAreaElement;
+  fireEvent.change(reason, { target: { value: "须继续保留的独立改动" } });
+  fireEvent.click(screen.getByRole("button", { name: "取消句子编辑" }));
+  expect(reason.value).toBe("须继续保留的独立改动");
+  expect(screen.getByRole("button", { name: "同步草稿" })).toBeTruthy();
+  expect((screen.getByRole("button", { name: "按句对照并编辑肺不张" }) as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "选择第 1 句" }));
+  expect((screen.getByLabelText("当前句子") as HTMLTextAreaElement).value).toBe("原稿3");
 });
 
 it("keeps the original key and frozen payload after an unknown response", async () => {

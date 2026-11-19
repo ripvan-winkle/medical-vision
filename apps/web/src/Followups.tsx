@@ -4,7 +4,7 @@ import { Send } from "lucide-react";
 import { useDraftMemory } from "./DraftMemory";
 import { SummaryButton } from "./SummaryButton";
 import { request } from "./identity";
-import { Alert, Button, Input, Select, SurfaceCard } from "./ui-contract/components";
+import { Alert, Button, Disclosure, Input, Select, SurfaceCard } from "./ui-contract/components";
 import "./followups.css";
 import { FollowupSources } from "./FollowupSources";
 import { GroundedFollowups } from "./GroundedFollowups";
@@ -18,6 +18,13 @@ type Turn = {
   answer: { text: string; references: string[]; sample_source?: SampleLearning } | null;
 };
 type Response = { run_id: string; base: string; label: string; body_key: string; read_only?: boolean; sample_questions?: string[]; items: Turn[] };
+type Conversation = { base: string; body_key: string; label: string; turns: number };
+type Bases = {
+  run_id: string;
+  current: { key: string; revision: number } | null;
+  history: { key: string; revision: number }[];
+  conversations?: Conversation[];
+};
 type Marker = { key: string; question: string; reference?: string };
 function readMarker(k: string): Marker | null {
   try {
@@ -44,10 +51,13 @@ export function Followups({
   onEvidence,
   onIdentityFailure,
   conversationOpen = true,
+  compact = false,
+  editingNotice,
   questionTarget,
   overviewQuestion,
   clearOverviewQuestion,
   draftStatus,
+  formalStatus,
   onSent,
 }: {
   runId: string;
@@ -55,10 +65,13 @@ export function Followups({
   onEvidence: (r: string) => void;
   onIdentityFailure: (r: "401" | "503") => void;
   conversationOpen?: boolean;
+  compact?: boolean;
+  editingNotice?: string;
   questionTarget?: string | null;
   overviewQuestion?: OverviewQuestion | null;
   clearOverviewQuestion?: () => void;
   draftStatus?: string;
+  formalStatus?: string;
   onSent?: () => void;
 }) {
   const memory = useDraftMemory(),
@@ -113,15 +126,17 @@ export function Followups({
       failed: boolean;
     } | null>(null);
   const [historyMode, setHistoryMode] = useState(false);
+  const [historySelection, setHistorySelection] = useState<{ from: string; key: string } | null>(null);
+  const [historyReference, setHistoryReference] = useState<string | null>(null);
   const [draftChoices, setDraftChoices] = useState<{
     scope: string;
-    data: {current: {key:string; revision:number} | null; history: {key:string; revision:number}[]} | null;
+    data: Bases | null;
   }>();
   const draftScope = JSON.stringify([owner, epoch, runId, draftStatus, reload]);
   useEffect(() => {
     if (!memory || !active || !ready || !conversationOpen) return;
     const controller = new AbortController();
-    void request<{run_id:string;current:{key:string;revision:number}|null;history:{key:string;revision:number}[]}>(
+    void request<Bases>(
       `/api/research-runs/${runId}/followup-bases`, {signal:controller.signal},
     ).then(value => {
       if (controller.signal.aborted) return;
@@ -134,7 +149,7 @@ export function Followups({
     });
     return () => controller.abort();
   }, [!!memory,active,ready,conversationOpen,runId,draftScope,onIdentityFailure]);
-  const scope = JSON.stringify([owner, epoch, runId, base, historyMode]),
+  const scope = JSON.stringify([owner, epoch, runId, base, historyMode, historySelection?.key]),
     markerKey = `vision-followup:${owner}:${runId}:${base}`,
     root = `/api/research-runs/${runId}/followups`,
     action = useRef<AbortController | null>(null);
@@ -183,7 +198,7 @@ export function Followups({
       }
     })();
     return () => c.abort();
-  }, [active, ready, owner, epoch, runId, onIdentityFailure]);
+  }, [active, ready, owner, epoch, runId, formalStatus, onIdentityFailure]);
   useEffect(() => {
     if (!active || !ready) return;
     const c = new AbortController();
@@ -196,10 +211,12 @@ export function Followups({
         if (
           value.run_id !== runId ||
           value.base !== base ||
+          (historySelection && value.body_key !== historySelection.key) ||
           !Array.isArray(value.items)
         )
           throw Error("invalid");
         setState({ scope, status: "ready", value });
+        if (historyMode) return;
         const marker = readMarker(markerKey);
         if (marker && value.items.some((x) => x.operation_id === marker.key)) {
           writeMarker(markerKey, null);
@@ -223,6 +240,7 @@ export function Followups({
     runId,
     base,
     historyMode,
+    historySelection,
     reload,
     root,
     markerKey,
@@ -232,13 +250,37 @@ export function Followups({
     items = current?.value?.items ?? [],
     pending = items.some((x) => x.status === "pending");
   const choices = draftChoices?.scope === draftScope ? draftChoices.data : undefined;
+  const otherConversations = choices?.conversations?.filter(
+    item => item.body_key !== current?.value?.body_key,
+  );
   const draftBase = base.startsWith("draft:");
   const dirty = Boolean(memory?.drafts.get(runId)?.dirty);
-  const readOnly = historyMode || current?.value?.read_only || (draftBase && (choices?.current?.key !== base || dirty));
+  const readOnly = historyMode || current?.value?.read_only || (draftBase && (choices?.current?.key !== base || dirty || Boolean(editingNotice)));
+  function chooseBase(value: string) {
+    clearOverviewQuestion?.();
+    setBase(value);
+    setHistoryMode(false);
+    setHistorySelection(null);
+    setHistoryReference(null);
+    try { sessionStorage.setItem(basisKey, value); } catch { /* Current session retains the choice. */ }
+    setNotice("");
+    setQuestion("");
+  }
+  function openHistory(item: Conversation) {
+    clearOverviewQuestion?.();
+    setHistorySelection({ from: historySelection?.from ?? base, key: item.body_key });
+    setHistoryReference(null);
+    setHistoryMode(true);
+    setBase(item.base);
+    setQuestion("");
+    setNotice("");
+  }
   useEffect(() => {
     if (!overviewQuestion) return;
     setBase("machine");
     setHistoryMode(false);
+    setHistorySelection(null);
+    setHistoryReference(null);
     try { sessionStorage.setItem(basisKey, "machine"); } catch { /* Current session retains the choice. */ }
   }, [basisKey, overviewQuestion]);
   useEffect(() => {
@@ -284,7 +326,8 @@ export function Followups({
   }
   function send() {
     const q = question.trim();
-    if (readOnly || !q || q.length > 500 || pending || busy === scope) return;
+    const bodyKey = current?.value?.body_key;
+    if (readOnly || !bodyKey || !q || q.length > 500 || pending || busy === scope) return;
     const saved = readMarker(markerKey);
     if (saved && saved.question !== q) {
       setNotice("上一操作回执未确认，请先用原问题确认。");
@@ -300,7 +343,7 @@ export function Followups({
     void perform(root, {
       base, question: q,
       ...(marker.reference ? { reference: marker.reference } : {}),
-      ...(draftBase || marker.reference ? { body_key: current?.value?.body_key } : {}),
+      body_key: bodyKey,
     }, marker.key);
   }
   async function openSource(turn: string, reference: string) {
@@ -367,11 +410,29 @@ export function Followups({
         <p>原稿或证据尚未就绪，暂不能追问。</p>
       </SurfaceCard>
     );
+  const composer = <form className="followups-composer" onSubmit={event => { event.preventDefault(); send(); }}>
+    <Input.TextArea
+      id="followup-question"
+      aria-label="输入问题"
+      placeholder={questionTarget ? `提问：${questionTarget} 的分数、依据或措辞…` : "提问：这次运行的输出、依据或措辞…"}
+      value={question}
+      maxLength={500}
+      onChange={event => setQuestion(event.target.value)}
+      autoSize={{ minRows: 1, maxRows: 4 }}
+      showCount
+    />
+    <Button type="primary" htmlType="submit" icon={<Send size={14} />}
+      disabled={!question.trim() || pending || busy === scope}
+    >
+      发送问题
+    </Button>
+  </form>;
   return (
     <SurfaceCard
       className="followups"
       title="证据追问"
-      description="问题仅在本项目内处理；未保存草稿不会作为依据。"
+      description={compact ? undefined : "可选择同步草稿、机器原稿或正式版本作为依据。"}
+      style={compact ? { overflow: "auto" } : undefined}
     >
       <div className="followups-context">
         <label htmlFor="followup-base">正文依据</label>
@@ -391,24 +452,17 @@ export function Followups({
               ? versions.items.map(item => ({ value: item.id, label: `已保存版本 v${item.number}` }))
               : []),
           ]}
-          onChange={value => {
-            clearOverviewQuestion?.();
-            setBase(value);
-            setHistoryMode(false);
-            try {
-              sessionStorage.setItem(basisKey, value);
-            } catch {
-              /* storage unavailable */
-            }
-            setNotice("");
-            setQuestion("");
-          }}
+          onChange={chooseBase}
         />
-        <span>仅基于所选正文与本次运行的证据。模型分数未经校准。</span>
-        {conversationOpen && <Button onClick={()=>setHistoryMode(value=>!value)}>
+        {!compact && <span>仅基于所选正文与本次运行的证据。模型分数未经校准。</span>}
+        {conversationOpen && <Button onClick={() => {
+          if (historyMode) chooseBase(historySelection?.from ?? base);
+          else setHistoryMode(true);
+        }}>
           {historyMode ? "返回追问" : "只读查看会话"}
         </Button>}
       </div>
+      {editingNotice && <p role="status">{editingNotice}。追问依据仍以本区显示的正文为准。</p>}
       {conversationOpen && base === "machine" && overviewQuestion && (
         <p>来自本次结果说明 · {overviewQuestion.reference} · {overviewQuestion.quote}</p>
       )}
@@ -434,16 +488,28 @@ export function Followups({
       )}
       {current?.status === "ready" && (
         <>
-          <p>
-            当前依据：{current.value?.label}
-          </p>
+          <div className={compact ? "followups-compact-composer" : undefined}>
+            <p>当前依据：{current.value?.label}{historyMode || current.value?.read_only ? "（只读）" : ""}</p>
+            {compact && !readOnly && <>{notice && <p role="alert">{notice}</p>}{composer}</>}
+          </div>
+          {conversationOpen && otherConversations && (
+            <Disclosure label={`本次运行的其他正文对话（${otherConversations.length}）`}>
+              {otherConversations.length ? otherConversations.map(item => (
+                <p key={item.body_key}>
+                  <Button size="small" onClick={() => openHistory(item)}>
+                    只读查看 {item.label} · {item.turns} 问
+                  </Button>
+                </p>
+              )) : <p>其他正文暂无可回访对话。</p>}
+            </Disclosure>
+          )}
           {conversationOpen && current.value?.body_key && (
             <FollowupSources
-              key={`${scope}:${current.value.body_key}:${questionTarget}`}
+              key={`${scope}:${current.value.body_key}:${historyReference ?? questionTarget}`}
               runId={runId}
               base={base}
               bodyKey={current.value.body_key}
-              target={questionTarget}
+              target={historyReference ?? questionTarget}
               onIdentityFailure={onIdentityFailure}
             />
           )}
@@ -470,7 +536,7 @@ export function Followups({
                       onClick={() =>
                         void perform(
                           `${root}/${turn.id}/retry`,
-                          { base },
+                          { base, body_key: current.value?.body_key },
                           crypto.randomUUID(),
                         )
                       }
@@ -494,7 +560,12 @@ export function Followups({
                     {turn.answer.references
                       .filter((x) => /^E[1-5]$/.test(x))
                       .map((x) => (
-                        <Button key={x} onClick={() => onEvidence(x)}>
+                        <Button key={x} onClick={() => {
+                          if (historyMode || current.value?.read_only) {
+                            setHistoryReference(x);
+                            document.querySelector(".followup-sources")?.scrollIntoView({ block: "nearest" });
+                          } else onEvidence(x);
+                        }}>
                           查看 {x} 依据
                         </Button>
                       ))}
@@ -530,27 +601,10 @@ export function Followups({
               </Button>
             ))}
           </div>
-          {notice && <p role="alert">{notice}</p>}
-          <form className="followups-composer" onSubmit={event => { event.preventDefault(); send(); }}>
-            <Input.TextArea
-              id="followup-question"
-              aria-label="输入问题"
-              placeholder={questionTarget ? `提问：${questionTarget} 的分数、依据或措辞…` : "提问：这次运行的输出、依据或措辞…"}
-              value={question}
-              maxLength={500}
-              onChange={event => setQuestion(event.target.value)}
-              autoSize={{ minRows: 1, maxRows: 4 }}
-              showCount
-            />
-            <Button type="primary" htmlType="submit" icon={<Send size={14} />}
-              disabled={!question.trim() || pending || busy === scope}
-            >
-              发送问题
-            </Button>
-          </form>
+          {!compact && <>{notice && <p role="alert">{notice}</p>}{composer}</>}
           </>}
           <Button onClick={() => setReload((x) => x + 1)}>重新读取会话</Button>
-          {!readOnly && !draftBase && conversationOpen && current.value?.body_key && (
+          {!compact && !readOnly && !draftBase && conversationOpen && current.value?.body_key && (
             <GroundedFollowups
               key={`${scope}:${current.value.body_key}`}
               runId={runId}

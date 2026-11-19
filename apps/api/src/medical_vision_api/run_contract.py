@@ -1,11 +1,17 @@
 """Research evidence and deliberately narrow explanation/check contract."""
 
+import hashlib
 import math
 import re
 import unicodedata
 from typing import Any
 
 LABELS = ("肺不张", "心影增大", "积液", "气胸", "肿块")
+SENTENCE_END = re.compile(
+    r"(?:[。！？!?；;]+|\.{3,}|…+|\.(?=$|[\s”’」』）)】》〉\]])|\r\n|[\r\n])"
+    r"[”’」』）)】》〉\]]*[ \t]*(?:(?:\r\n|[\r\n])[ \t]*)*"
+)
+PROSE_NUMBER = re.compile(r"[0-9零〇一二三四五六七八九十百千万两壹贰叁肆伍陆柒捌玖拾佰仟]")
 CONCEPTS = (
     "肺组织部分或全部含气减少。",
     "心脏轮廓在影像上显得增大。",
@@ -39,9 +45,21 @@ def explanation_request(items: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def prose_sentences(prose: str):
+    # Match the editor's sentence boundaries. Store ordinals, not Python offsets.
+    start = 0
+    for boundary in SENTENCE_END.finditer(prose):
+        sentence = prose[start:boundary.end()].strip()
+        if sentence:
+            yield sentence
+        start = boundary.end()
+    if sentence := prose[start:].strip():
+        yield sentence
+
+
 def check_explanations(
     items: list[dict[str, Any]], explanations: list[dict[str, Any]]
-) -> list[dict[str, str]]:
+) -> list[dict[str, Any]]:
     expected = {item["reference"]: item for item in items}
     seen = set()
     issues = []
@@ -59,11 +77,17 @@ def check_explanations(
         if isinstance(score, bool) or score != expected[ref]["score"]:
             issues.append({"code": "score_mismatch", "reference": ref})
         prose = entry.get("text")
-        if isinstance(prose, str) and re.search(
-            r"[0-9零〇一二三四五六七八九十百千万两壹贰叁肆伍陆柒捌玖拾佰仟]",
-            unicodedata.normalize("NFKC", prose),
-        ):
-            issues.append({"code": "numeric_text_review", "reference": ref})
+        if isinstance(prose, str):
+            body_sha256 = hashlib.sha256(prose.encode()).hexdigest()
+            for number, sentence in enumerate(prose_sentences(prose), 1):
+                if PROSE_NUMBER.search(unicodedata.normalize("NFKC", sentence)):
+                    issues.append({
+                        "code": "numeric_text_review",
+                        "reference": ref,
+                        "sentence_target": {
+                            "number": number, "text": sentence, "body_sha256": body_sha256,
+                        },
+                    })
         if not isinstance(entry.get("text"), str) or not entry["text"].strip():
             issues.append({"code": "missing_text", "reference": ref})
     for ref in expected.keys() - seen:

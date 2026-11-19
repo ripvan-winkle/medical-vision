@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Alert, Button, Disclosure, Input } from "./ui-contract/components";
 import "./sentence-review.css";
 
@@ -8,7 +8,7 @@ type Change = { before: Sentence[]; after: Sentence[] };
 export function splitSentences(text: string): Sentence[] {
   // Consume ending punctuation, closing quotes and separators without losing bytes.
   // A period between digits or within a word does not split that sentence.
-  const boundary = /(?:[。！？!?；;]+|[.]{3,}|[…]+|[.](?=$|[\s”’」』）)】\]])|\r\n|[\r\n])[”’」』）)】\]]*[ \t]*(?:(?:\r\n|[\r\n])[ \t]*)*/gu;
+  const boundary = /(?:[。！？!?；;]+|[.]{3,}|[…]+|[.](?=$|[\s”’」』）)】》〉\]])|\r\n|[\r\n])[”’」』）)】》〉\]]*[ \t]*(?:(?:\r\n|[\r\n])[ \t]*)*/gu;
   const sentences: Sentence[] = [];
   let start = 0;
   function append(end: number) {
@@ -90,7 +90,7 @@ export function SentenceDifferences({ before, after, basis }: { before: string; 
 }
 
 export function SentenceEditor({
-  basis, current, label, reference, machineText, onLocate, onApply,
+  basis, current, label, reference, machineText, onLocate, onApply, onTentativeChange,
 }: {
   basis: { text: string; label: string } | null;
   current: string;
@@ -99,6 +99,7 @@ export function SentenceEditor({
   reference: string;
   onLocate: () => void;
   onApply: (before: string, after: string) => boolean;
+  onTentativeChange?: (changed: boolean) => void;
 }) {
   const [editing, setEditing] = useState<{ index: number; body: string; original: string } | null>(null);
   const [value, setValue] = useState("");
@@ -108,7 +109,11 @@ export function SentenceEditor({
   const selected = editing && editing.body === current ? parts[editing.index] : null;
   const selectedChange = selected && changes.find(change => change.after.includes(selected));
   const originalText = selectedChange ? selectedChange.before.map(x => x.raw).join("").trim() : selected?.raw.trim();
-  const hasTentativeChanges = Boolean(editing && selected && value !== editing.original);
+  const hasTentativeChanges = Boolean(editing && value.trim() !== editing.original);
+  useEffect(() => {
+    onTentativeChange?.(hasTentativeChanges);
+  }, [hasTentativeChanges, onTentativeChange]);
+  useEffect(() => () => onTentativeChange?.(false), [onTentativeChange]);
   function choose(index: number) {
     const original = parts[index].raw.trim();
     setEditing({ index, body: current, original });
