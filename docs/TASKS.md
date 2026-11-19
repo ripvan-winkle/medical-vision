@@ -1,11 +1,14 @@
 # Medical Vision 当前任务
 
-### v0.34 技术验收与 v0.37 数据盘点
+### v0.34–v0.40 逐版技术交付
 
-2026-11-19，Owner 已确认[版本规划及逐版验收条件](versions/v0.34-v0.40-result-and-calibration.md)。本轮两项分别交付。
+2026-11-19，依 [版本规划及逐版验收条件](versions/v0.34-v0.40-result-and-calibration.md)推进至 v0.40。Owner 本机验收并行。本轮真实服务验证和校准数据条件分别保留结论。
 
 | 负责人 | 当前任务 | 交付与收口 |
 | --- | --- | --- |
+| Lead 收口 | v0.40 按零项通过路径交付研究评价。统一入口实跑样例 4，确认评价、追问、固定报告和旧快照保持原分。 | [研究分数验收及本机回访](acceptance/v0.40/LEAD-REPORT.md)。PDF 3 页都有正文，五项原值及固定报告身份与 JSON 一致。 |
+| Lead 完成逐项评估 | v0.39 复核 E1、E2、E4、E5 的参考口径、来源与患者独立性。含 E3 在内实际可展示校准频率 0/5。 | [五项细分结论](acceptance/v0.39/LABEL-REVIEW.md)。 |
+| Lead 完成准入判定 | v0.38 复算数据快照，E3 的开发、最终测试各 0 名合格患者，按协议暂缓拟合。 | [E3 放行条件和缺口](acceptance/v0.38/DATA-GATE.md)。 |
 | Lead 技术复验通过，实服验证留有待项 | v0.36 两模式隔离联调通过，普通库已备份升至 024。百炼实发 2 次，两份正文被证据校验拦下，续问未发。回修后逐字回放保持拦截，合规短正文通过。 | [本机验收和配置](acceptance/v0.36/LEAD-REPORT.md) · [百炼实测记录](acceptance/v0.36/LIVE-ACCEPTANCE.md)。medical-llm 专用身份与资料范围待落实。 |
 | Lead 独立复验通过，Owner 并行验收 | v0.35 按胸片聚合聊天、三处划词引用、错误身份和正文拦截、同步草稿、重试、分页和旧报告均通过。普通库备份后升至 023。 | [执行单和 V35-01–04](versions/v0.35/development-handoff.md) · [Dev 交付](acceptance/v0.35/DEV-REPORT.md) · [Lead 复验及本机步骤](acceptance/v0.35/LEAD-REPORT.md)。 |
 | Lead 独立复验通过，Owner 并行验收 | v0.34 三页界面、五例选择规则、句旁回证、草稿与部分复核、旧版与对应 Check 的绑定均通过技术复验。 | [Dev 交付和受控回修证据](acceptance/v0.34/DEV-REPORT.md) · [Lead 验收及本机步骤](acceptance/v0.34/LEAD-REPORT.md)。
