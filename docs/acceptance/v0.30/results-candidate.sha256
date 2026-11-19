@@ -1,0 +1,9 @@
+19f734808be0d6ce60b6ce28fc1c6b48615fd9d6c4dc19c4eeb8edfe40ac6c32  apps/web/src/LocalExplanation.test.tsx
+dea582de717b73ea3ec696c32ae136692e7b7d92d4a07552b779959956555de8  apps/web/src/LocalExplanation.tsx
+3a0634c2f1eebb55efaf90a8affd4f9bdb19e13d92158858e5f83cc88ecd5a89  apps/web/src/Research.location.test.tsx
+60efdebe3a068c6220c1395df72c3f6c42093c5023566a00b886b1acdbe8b2ce  apps/web/src/Research.numeric.test.tsx
+d28c25ad241ad1212cad967434915f7c9f5e9a6b33c3a8dbf2d394a732e4ebe7  apps/web/src/Research.test.tsx
+4928b489529ad7a954b7a776299b331e6e9582fab2da0ccdd46adbb41029b93b  apps/web/src/Research.tsx
+0eb1bf023c74c361e811d3f746594da84ff0bc1901172945125778aa2daef189  apps/web/src/research-reading.css
+3696bc8555f4fb427eec328a4262875d3fbef5a95f58cea57b0aa5331aa1566e  apps/web/src/ui-contract/components/Disclosure.tsx
+cebef25fa61e9c2ebdfc1289042039da34e1c7e8392fd75f9568742ea466a88f  docs/acceptance/v0.30/RESULTS-DEV-REPORT.md

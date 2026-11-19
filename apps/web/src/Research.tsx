@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
-import { Drawer } from "antd";
-import { LoadingOutlined } from "@ant-design/icons";
+import { Drawer, Tooltip } from "antd";
+import { LoadingOutlined, QuestionCircleOutlined } from "@ant-design/icons";
 import { Check, Maximize } from "lucide-react";
 import { BackIconButton } from "./BackIconButton";
 import { KnowledgeDrawer } from "./KnowledgeDrawer";
@@ -23,6 +23,7 @@ import { ConnectedReview } from "./ConnectedReview";
 import { splitSentences } from "./SentenceReview";
 import { useDraftMemory } from "./DraftMemory";
 import { SampleLearningDetails, sourceLabelComparison, type SampleLearning } from "./SampleLearning";
+import "./research-reading.css";
 import {
   Alert,
   Button,
@@ -83,6 +84,70 @@ const concepts = [
   "胸膜腔内出现气体。",
   "肺部局灶性占位，性质需结合其他信息判断。",
 ];
+
+function ResultHelp({ label, children, active, setActive }: {
+  label: string;
+  children: ReactNode;
+  active: string | null;
+  setActive: Dispatch<SetStateAction<string | null>>;
+}) {
+  const id = useId();
+  const trigger = useRef<HTMLSpanElement>(null);
+  const clickedOpen = useRef(false);
+  const open = active === id;
+  function setOpen(visible: boolean) {
+    if (!visible) clickedOpen.current = false;
+    setActive(current => visible ? id : current === id ? null : current);
+  }
+  useEffect(() => {
+    if (!open) {
+      clickedOpen.current = false;
+      return;
+    }
+    function dismiss(event: MouseEvent) {
+      if (event.target instanceof Node && !trigger.current?.contains(event.target))
+        setActive(current => current === id ? null : current);
+    }
+    document.addEventListener("click", dismiss, true);
+    return () => document.removeEventListener("click", dismiss, true);
+  }, [id, open, setActive]);
+  return <Tooltip title={<div id={id} className="research-help-content">{children}</div>} open={open} trigger={[]}>
+    <span className="research-help-trigger" ref={trigger}>
+      <Button className="research-result-help" type="text" size="small" aria-label={label}
+        aria-describedby={open ? id : undefined}
+        icon={<QuestionCircleOutlined />}
+        onPointerEnter={event => { if (event.pointerType === "mouse") setOpen(true); }}
+        onPointerLeave={event => { if (event.pointerType === "mouse") setOpen(false); }}
+        onClick={() => {
+          clickedOpen.current = !clickedOpen.current;
+          setOpen(clickedOpen.current);
+        }}
+        onFocus={() => setOpen(true)} onBlur={() => setOpen(false)}
+        onKeyDown={event => { if (event.key === "Escape") setOpen(false); }} />
+    </span>
+  </Tooltip>;
+}
+
+function OverallReading({ evidence, waiting }: { evidence: EvidenceItem[]; waiting: boolean }) {
+  const readings = Object.entries(canonicalLabels).map(([reference, label]) => {
+    const matches = evidence.filter(item => item.reference === reference && item.label === label);
+    const value = matches.length === 1 ? matches[0].score : null;
+    const score = typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1 ? value : null;
+    return { label, score };
+  });
+  const available = readings.filter(item => item.score !== null).length;
+  const missing = readings.filter(item => item.score === null).map(item => item.label);
+  return <SurfaceCard className="research-reading-card" bodyStyle={{ padding: "var(--space-4)" }}>
+    <h2 className="research-reading-heading">总体解读</h2>
+    {!evidence.length ? <p>{waiting ? "正在等待模型输出。" : "目前没有可用于解读的模型分数。"}</p> : <>
+      <p>这份说明来自本地证据。五项里有 {available} 项有分数。
+        {missing.length > 0 && `${missing.join("、")}没有可用分数，不能按零分看待。`}
+        {readings.some(item => item.score === 0) && "已给出的分数中有数值零。"}</p>
+      <p>对同一模型的同一标签，分数越高，表示模型的响应越强。想核对某一项，可点该项的「查看依据」，查看原始分数和来源。</p>
+      <p className="research-reading-limit">分数未经校准，不能当作患病概率，也不能用来排除疾病。仅凭这些分数无法作出诊断、判断位置或侧别，也不能比较不同项目的严重程度。</p>
+    </>}
+  </SurfaceCard>;
+}
 const labels: Record<string, string> = {
   prepare: "输入检查",
   cv: "研究模型",
@@ -297,6 +362,8 @@ function RunResultForId({
       string | null
     >(null),
     [located, setLocated] = useState<CheckLocation | null>(null),
+    [machineExpanded, setMachineExpanded] = useState(false),
+    [activeHelp, setActiveHelp] = useState<string | null>(null),
     [tentative, setTentative] = useState(false),
     [quickFollowup, setQuickFollowup] = useState(false),
     [draftStatus, setDraftStatus] = useState("草稿状态核对中"),
@@ -536,14 +603,15 @@ function RunResultForId({
     }
     if (attempt !== activeLocation.current) return;
     setLocated(result);
+    setMachineExpanded(true);
     setTab("explanation");
     requestAnimationFrame(() => {
-      const node = explanationNodes.current.get(reference);
+      const node = explanationNodes.current.get(reference) ?? document.getElementById("research-location-fallback");
       (node?.querySelector("mark") ?? node)?.scrollIntoView?.({ block: "center" });
     });
   }
   return (
-    <PageFrame kind="workspace">
+    <PageFrame kind="workspace" className="research-reading-page">
       <div className="research-workspace">
         <PageHeader
           title={run?.run_number ? `研究运行结果 · 第 ${run.run_number} 次` : "研究运行结果"}
@@ -699,14 +767,18 @@ function RunResultForId({
                 )}
                 {(!displayProgress || partialEvidence) && (
                   <>
-                    <h2>固定五项结果</h2>
+                    <div className="research-evidence-heading">
+                      <h2>固定五项结果</h2>
+                      <ResultHelp label="如何读分数" active={activeHelp} setActive={setActiveHelp}>
+                        <p>分数默认保留四位。同一模型的同一标签，分数越高表示模型响应越强。</p>
+                        <ScoreExplanation />
+                      </ResultHelp>
+                    </div>
                     {partialEvidence && (
                       <p role="status">{explanation
                         ? "五项结果和解释已可查看，工程核对仍在进行。"
                         : "五项证据已可查看，逐项解释尚未完成。"}</p>
                     )}
-                    <p>分数默认保留四位。同一模型的同一标签，分数越高表示模型响应越强。</p>
-                    <Disclosure label="如何读分数"><ScoreExplanation /></Disclosure>
                     {learning && <p><strong>本例学习问题</strong> {learning.question}</p>}
                     {Object.entries(canonicalLabels).map(
                       ([reference, label]) => {
@@ -728,6 +800,9 @@ function RunResultForId({
                             <div className="evidence-summary">
                               <strong>{label}</strong>
                               <span>{reference}</span>
+                              <ResultHelp label={`了解${label}（${reference}）`} active={activeHelp} setActive={setActiveHelp}>
+                                {concepts[Number(reference.slice(1)) - 1]}
+                              </ResultHelp>
                             </div>
                             <strong className="evidence-score">
                               {item
@@ -742,7 +817,6 @@ function RunResultForId({
                             </strong>
                             <div className="evidence-detail-row evidence-learning-row">
                               <div className="evidence-concept">
-                                <div>{concepts[Number(reference.slice(1)) - 1]}</div>
                                 {item?.score === null && <div>模型未提供本项分数。</div>}
                                 {item?.score === 0 && <div>本次模型输出为数值零。</div>}
                                 {learning && item && (
@@ -862,14 +936,12 @@ function RunResultForId({
                   role="tabpanel"
                   aria-label="解释"
                 >
-                  <SurfaceCard
-                    title="逐项解释"
-                    description="查看本项机器原稿及对应证据。"
-                  >
-                    {draftNotice && <p role="status">{draftNotice}。下方显示机器原稿。</p>}
-                    <Disclosure label="机器原稿的使用范围">
+                  <OverallReading evidence={evidenceItems} waiting={activeRun} />
+                  {draftNotice && <p role="status">{draftNotice}。解读仍依据本次模型输出。</p>}
+                  <Disclosure label="查看机器原稿与来源" open={machineExpanded} onOpenChange={setMachineExpanded}
+                    className="research-machine-originals">
+                    <div className="research-original-text">
                       <p>机器文字基于结构化分数，未经人工核实。请结合证据核对原稿中没有依据的部位表述。工程核对通过不代表正文已验证。</p>
-                    </Disclosure>
                     {explanation ? (
                       <>
                         <p>
@@ -945,20 +1017,21 @@ function RunResultForId({
                       </Typography.Text>
                     )}
                     {located && explanation?.filter(x => x.reference === located.reference).length !== 1 && (
-                      <p role="status">当前解释无法匹配该核对项。
+                      <p id="research-location-fallback" role="status">当前解释无法匹配该核对项。
                         {evidenceItems.some(item => item.reference === located.reference) &&
                           <Button size="small" onClick={() => setSelectedEvidence(located.reference)}>查看现有依据</Button>}
                       </p>
                     )}
-                  </SurfaceCard>
-                  {run.evidence && (
+                    </div>
+                    {run.evidence && (
                     <TrialExplanations
                       runId={run.id}
                       evidence={run.evidence.items}
                       onEvidence={setSelectedEvidence}
                       onIdentityFailure={onIdentityFailure}
                     />
-                  )}
+                    )}
+                  </Disclosure>
                   {run.evidence && (
                     <LocalExplanation
                       runId={run.id}

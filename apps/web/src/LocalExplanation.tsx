@@ -5,8 +5,8 @@ import { Alert, Button, SurfaceCard } from "./ui-contract/components";
 type Item = {
   focus: string;
   label: string;
+  score: number | null;
   display_score: string;
-  evidence_text: string;
   knowledge_text: string;
   knowledge_status: "matched" | "no_match" | "read_failed";
   knowledge_refs: { knowledge_id: string; catalog_sha256: string }[];
@@ -67,7 +67,10 @@ export function LocalExplanation({
               item &&
               item.focus === `E${index + 1}` &&
               typeof item.label === "string" &&
-              typeof item.evidence_text === "string" &&
+              (item.score === null ? item.display_score === "缺失"
+                : typeof item.score === "number" && Number.isFinite(item.score) &&
+                  item.score >= 0 && item.score <= 1 &&
+                  typeof item.display_score === "string" && /^\d\.\d{4}$/.test(item.display_score)) &&
               typeof item.knowledge_text === "string" &&
               ["matched", "no_match", "read_failed"].includes(
                 item.knowledge_status,
@@ -104,27 +107,31 @@ export function LocalExplanation({
   };
   return (
     <SurfaceCard
-      title="本地替身解释"
-      description="仅用于本地研究流程验证，不是外部模型结果；不会改写已保存的机器原稿或报告。"
+      className="research-local-reading"
+      title={<h2 className="research-reading-heading">逐项本地说明</h2>}
+      description="用本地规则阅读各项分数，另附可查的通用知识。"
+      bodyStyle={{ padding: "var(--space-4)" }}
     >
       {!current || current.status === "loading" ? (
-        <p role="status">正在读取本地替身解释…</p>
+        <p role="status">正在读取逐项说明…</p>
       ) : null}
       {current?.status === "failed" && (
         <Alert
           type="warning"
           showIcon
-          title="本地替身解释读取失败，已有证据仍可查看。"
+          title="逐项说明暂时无法读取，仍可查看已记录的证据。"
         />
       )}
       {current?.status === "ready" &&
         current.items?.map((item) => (
-          <div key={item.focus}>
+          <div className="research-local-item" key={item.focus}>
             <p>
               <strong>
                 {item.label}（{item.focus}）
               </strong>{" "}
-              · 本图证据：{item.evidence_text}
+              {item.score === null ? "这次没有给出分数。"
+                : item.score === 0 ? `这次给出的分数是 ${item.display_score}，为数值零。`
+                : `这次给出的分数是 ${item.display_score}。`}
             </p>
             <p>
               {item.knowledge_text}{" "}

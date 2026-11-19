@@ -130,11 +130,11 @@ it("shows fixed evidence including missing values and warns about synthetic outp
       </Routes>
     </MemoryRouter>,
   );
-  expect(await screen.findByText(/0\.1235/)).toBeTruthy();
+  expect(await screen.findByText("0.1235")).toBeTruthy();
   expect(within(screen.getByLabelText("心影增大的证据 E2")).getByText("缺失")).toBeTruthy();
   expect(screen.getByText(/合成测试替身结果/)).toBeTruthy();
   fireEvent.click(
-    screen.getByLabelText("肺不张的证据 E1").querySelector("button")!,
+    within(screen.getByLabelText("肺不张的证据 E1")).getByRole("button", { name: "查看依据" }),
   );
   expect(
     await screen.findByText(/证据快照时间：2026-11-16T12:34:56/),
@@ -270,7 +270,7 @@ it.each([
       </MemoryRouter>,
     );
     expect(await screen.findByText(text => text.includes(message))).toBeTruthy();
-    expect(screen.getByText(/0\.1235/)).toBeTruthy();
+    expect(screen.getByText("0.1235")).toBeTruthy();
     expect(screen.getByRole("button", { name: "重试未完成阶段" })).toBeTruthy();
   },
 );

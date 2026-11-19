@@ -8,6 +8,8 @@
 - v0.28「读知识时继续问」已由 Owner 签收，应用候选 `b4cb6ee`。知识抽屉、独立问答、个人历史、摘要及失败恢复通过 K01–K08。普通样例站备份后升至 022，从统一入口复验桌面、390px 和 v0.27 原两轮。外部模型调用 0 次。[v0.28 复盘](versions/v0.28-retrospective.md) · [验收与本机步骤](acceptance/v0.28/LEAD-REPORT.md)
 - v0.29「从待核对句写成个人版本」已由 Owner 签收，应用候选 `aad9c99`。J01–J08 覆盖句级回证、草稿身份、常驻追问和历史、正式保存及恢复。普通库仍为 022，旧问答、摘要、版本和报告读回一致，外部模型调用 0 次。[v0.29 复盘](versions/v0.29-retrospective.md) · [独立验收与本机步骤](acceptance/v0.29/LEAD-REPORT.md)
 - 当前包 v0.30「找回一条研究」已完成 L01–L08 技术验收，待 Owner 签收。普通入口已复验桌面与 390px 的样例搜索、缩略图和最近正式版往返。Owner 补充的 Ant 组件、字号、间距、工作面与整理弹层在 1440／820／390px 纳入测量。旧数据摘要一致，外部模型调用 0 次。[独立验收与本机步骤](acceptance/v0.30/LEAD-REPORT.md) · [执行单](versions/v0.30/development-handoff.md) · [统一前端规格](product/interaction-style-notes.md#统一前端规格2026-11-19-owner-更新)
+- v0.30 四条结果页反馈通过独立复验。桌面和 390px 的问号、总体解读、原稿展开、逐项文案和核对定位已验收，外发 0 次。[结果页本机复验](acceptance/v0.30/RESULT-PAGE-LEAD-REPORT.md)
+- 当前包 v0.31「带走可追溯的精简报告」准备实施。v0.32 变更为模型与评价，胸片坐标及相关叠加后置。v0.33 首次使用者计划原为 3 位，Owner 可安排 1 位，另 2 位待安排。[v0.31](versions/v0.31/development-handoff.md) · [v0.32](versions/v0.32/development-handoff.md) · [v0.33](versions/v0.33/development-handoff.md)
 
 - v0.26 应用候选 `16c01e5` 已进入 `origin/dev`。普通入口的 PNG／JPEG 从文件选择器到本机 CV、五项、人工 v1、Check 及固定报告均通过。隔离失败、恢复和合成资料验证已复跑。[Lead 验收](acceptance/v0.26/LEAD-REPORT.md) · [v0.27 执行单](versions/v0.27/development-handoff.md)
 

@@ -39,9 +39,10 @@ const response = (run: string, text: string) =>
       items: Array.from({ length: 5 }, (_, i) => ({
         focus: `E${i + 1}`,
         label: `标签${i + 1}`,
+        score: 0.1234,
         display_score: "0.1234",
-        evidence_text: text,
-        knowledge_text: "通用知识",
+        evidence_text: "本 Run 内部原始说明",
+        knowledge_text: text,
         knowledge_status: "matched",
         knowledge_refs: [
           { knowledge_id: `K${i + 1}`, catalog_sha256: "a".repeat(64) },
@@ -73,7 +74,7 @@ it("does not allow an earlier Run response to replace a new Run", async () => {
       onIdentityFailure={identityFailure}
     />,
   );
-  expect(screen.getByText("正在读取本地替身解释…")).toBeTruthy();
+  expect(screen.getByText("正在读取逐项说明…")).toBeTruthy();
   view.rerender(
     <LocalExplanation
       runId="new"
@@ -121,7 +122,7 @@ it("rejects stale responses when account identity changes", async () => {
       <Harness />
     </DraftMemoryProvider>,
   );
-  expect(screen.getByText("正在读取本地替身解释…")).toBeTruthy();
+  expect(screen.getByText("正在读取逐项说明…")).toBeTruthy();
   fireEvent.click(screen.getByText("切换"));
   expect((await screen.findAllByText(/SECOND/)).length).toBe(5);
   release(response("same", "FIRST"));
@@ -160,9 +161,13 @@ it("shows knowledge absence and read failure while keeping evidence", async () =
   data.items[0].knowledge_status = "no_match";
   data.items[0].knowledge_text = "通用知识集没有与此标签匹配的资料。";
   data.items[0].knowledge_refs = [];
+  data.items[0].score = null;
+  data.items[0].display_score = "缺失";
   data.items[1].knowledge_status = "read_failed";
   data.items[1].knowledge_text = "通用知识读取失败，暂时无法提供来源。";
   data.items[1].knowledge_refs = [];
+  data.items[1].score = 0;
+  data.items[1].display_score = "0.0000";
   vi.stubGlobal(
     "fetch",
     vi.fn().mockResolvedValue(new Response(JSON.stringify(data))),
@@ -176,6 +181,9 @@ it("shows knowledge absence and read failure while keeping evidence", async () =
   );
   expect(await screen.findByText(/没有与此标签匹配/)).toBeTruthy();
   expect(screen.getByText(/通用知识读取失败/)).toBeTruthy();
-  expect(screen.getAllByText(/EVIDENCE/)).toHaveLength(5);
+  expect(screen.getByText(/这次没有给出分数/)).toBeTruthy();
+  expect(screen.getByText(/0\.0000，为数值零/)).toBeTruthy();
+  expect(screen.getAllByText(/这次给出的分数是 0\.1234/)).toHaveLength(3);
+  expect(screen.queryByText(/本 Run/)).toBeNull();
   expect(screen.getByText("重试本地解释")).toBeTruthy();
 });

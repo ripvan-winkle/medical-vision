@@ -60,6 +60,11 @@ function view() {
   );
 }
 
+async function openOriginals() {
+  const disclosure = await screen.findByRole("button", { name: "查看机器原稿与来源" });
+  fireEvent.click(disclosure);
+}
+
 it("uses a keyboard to focus the matching evidence, including a missing score", async () => {
   const items = evidence.map((item) => ({ ...item, text: "合成解释" }));
   vi.stubGlobal(
@@ -69,6 +74,7 @@ it("uses a keyboard to focus the matching evidence, including a missing score", 
     ),
   );
   render(view());
+  await openOriginals();
   const button = await screen.findByRole("button", {
     name: "定位心影增大的证据（E2）",
   });
@@ -99,6 +105,7 @@ it("does not offer incorrect targets for duplicate, unknown, missing or mismatch
     ),
   );
   render(view());
+  await openOriginals();
   expect(await screen.findAllByText("引用无法定位")).toHaveLength(5);
   expect(screen.queryByRole("button", { name: /定位.*证据/ })).toBeNull();
 });
@@ -112,6 +119,7 @@ it("does not locate a reference with a mismatched score", async () => {
     ),
   );
   render(view());
+  await openOriginals();
   expect(await screen.findByText("引用无法定位")).toBeTruthy();
   expect(screen.queryByRole("button", { name: /定位.*证据/ })).toBeNull();
 });
@@ -134,6 +142,7 @@ it("does not locate an ambiguous duplicated evidence reference", async () => {
     ),
   );
   render(view());
+  await openOriginals();
   expect(await screen.findByText("引用无法定位")).toBeTruthy();
   expect(screen.queryByRole("button", { name: /定位.*证据/ })).toBeNull();
 });
@@ -173,6 +182,7 @@ it("locates the current run after switching runs even if an old response arrives
     </MemoryRouter>,
   );
   fireEvent.click(screen.getByRole("button", { name: "切换运行" }));
+  await openOriginals();
   const button = await screen.findByRole("button", {
     name: "定位心影增大的证据（E2）",
   });
@@ -246,6 +256,7 @@ it("highlights only the exact second sentence and reads the snapshot score even 
   expect(screen.getByText("心影增大 · E2 · 缺少模型分数")).toBeTruthy();
   fireEvent.click(screen.getAllByRole("button", { name: "定位句子" })[0]);
   const mark = await screen.findByLabelText("待核对第 2 句");
+  expect(screen.getByRole("button", { name: "查看机器原稿与来源" }).getAttribute("aria-expanded")).toBe("true");
   expect(mark.textContent).toBe(exact.text);
   expect(document.querySelectorAll("mark")).toHaveLength(1);
   expect(mark.parentElement?.textContent).toBe(snapshot);
@@ -308,7 +319,49 @@ it("shows shared local wording once while preserving each original evidence link
   vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response(JSON.stringify(run)))));
   render(view());
   const panel = within(await screen.findByRole("tabpanel", { name: "解释" }));
+  expect(panel.getByRole("heading", { name: "总体解读" })).toBeTruthy();
+  expect(panel.getByRole("button", { name: "查看机器原稿与来源" }).getAttribute("aria-expanded")).toBe("false");
+  await openOriginals();
   expect(panel.getAllByText(text)).toHaveLength(1);
   expect(panel.getAllByRole("button", { name: /^定位.+的证据/ })).toHaveLength(5);
   expect(panel.getByText(/0\.4000/)).toBeTruthy();
+});
+
+it("reads availability from local evidence and provides exclusive score and concept hints", async () => {
+  vi.stubGlobal("ResizeObserver", class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  });
+  const items = [
+    { reference: "E1", label: "肺不张", score: 0 },
+    { reference: "E2", label: "心影增大", score: 0.8 },
+    { reference: "E3", label: "积液", score: null },
+    { reference: "E4", label: "气胸", score: 0.3 },
+    { reference: "E5", label: "肿块", score: 0.2 },
+  ];
+  const fetchMock = vi.fn<(path: string, options?: RequestInit) => Promise<Response>>(() =>
+    Promise.resolve(Response.json(result("a", items.map(item => ({ ...item, text: "单独保存的原稿" })), items))));
+  vi.stubGlobal("fetch", fetchMock);
+  render(view());
+  const overview = (await screen.findByRole("heading", { name: "总体解读" })).closest("section")!;
+  expect(overview.textContent).toContain("五项里有 4 项有分数");
+  expect(overview.textContent).toContain("积液没有可用分数");
+  expect(overview.textContent).toContain("有数值零");
+  expect(overview.textContent).toContain("来自本地证据");
+  expect(overview.textContent).not.toMatch(/0\.8000|单独保存的原稿/);
+  const score = screen.getByRole("button", { name: "如何读分数" });
+  const concept = screen.getByRole("button", { name: "了解肺不张（E1）" });
+  fireEvent.focus(score);
+  expect(await screen.findByText(/分数不表示病情严重程度/)).toBeTruthy();
+  fireEvent.click(concept);
+  await screen.findByText("肺组织部分或全部含气减少。");
+  expect(score.hasAttribute("aria-describedby")).toBe(false);
+  expect(concept.hasAttribute("aria-describedby")).toBe(true);
+  fireEvent.click(concept);
+  expect(concept.hasAttribute("aria-describedby")).toBe(false);
+  fireEvent.click(concept);
+  fireEvent.click(overview);
+  expect(concept.hasAttribute("aria-describedby")).toBe(false);
+  expect(fetchMock.mock.calls.every(([, options]) => !options?.method || options.method === "GET")).toBe(true);
 });
