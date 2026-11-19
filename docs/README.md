@@ -1,6 +1,7 @@
 # 文档索引
 
 - [第一版缺口修复 · v0.25–v0.33 与 P15 首包验收](versions/v0.25-v0.33-gap-closure.md)
+- [v0.30 执行单 · 找回一条研究](versions/v0.30/development-handoff.md)
 
 - [v0.24 Owner 总体验收与第一版缺口](acceptance/v0.24/OWNER-GLOBAL-REVIEW.md) · [81 张原型逐图比对](acceptance/v0.24/OWNER-SCREEN-AUDIT.md)
 
