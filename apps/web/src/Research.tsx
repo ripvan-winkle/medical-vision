@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import { Drawer } from "antd";
 import { LoadingOutlined } from "@ant-design/icons";
-import { Check } from "lucide-react";
+import { Check, Maximize } from "lucide-react";
 import { BackIconButton } from "./BackIconButton";
 import { KnowledgeDrawer } from "./KnowledgeDrawer";
 import type { LibraryReturn } from "./KnowledgeLibrary";
@@ -12,6 +12,7 @@ import { Followups } from "./Followups";
 import { TrialExplanations } from "./TrialExplanations";
 import { request } from "./identity";
 import { Viewer } from "./Images";
+import { RunImageViewer } from "./RunImageViewer";
 import { RouteButton } from "./RouteButton";
 import { canonicalLabels, ScoreExplanation, type ReviewOriginal } from "./Review";
 import { RunGroups } from "./RunGroups";
@@ -265,6 +266,7 @@ function RunResultForId({
     [selectedEvidence, setSelectedEvidence] = useState<string | null>(() =>
       libraryReturn?.reference && !libraryReturn.entry && canonicalLabels[libraryReturn.reference] ? libraryReturn.reference : null,
     ),
+    [originalOpen, setOriginalOpen] = useState(false),
     [sampleComparison, setSampleComparison] = useState<string | null>(null),
     [questionTarget, setQuestionTarget] = useState<string | null>(null),
     [selectedKnowledge, setSelectedKnowledge] = useState<string | null>(null),
@@ -536,7 +538,10 @@ function RunResultForId({
               />
             )}
             <div className="confirm-layout research-main">
-              <Viewer src={`/api/image-records/${run.record_id}/image`} />
+              <div className="run-inline-image">
+                <Viewer src={`/api/image-records/${run.record_id}/image`} />
+                <Button icon={<Maximize size={16} />} onClick={() => setOriginalOpen(true)}>全屏查看原图</Button>
+              </div>
               <section
                 className="research-five"
                 aria-label={displayProgress ? "本次新分析" : "固定五项证据"}
@@ -954,6 +959,7 @@ function RunResultForId({
               className="research-detail-drawer"
               placement="right"
               open={selectedEvidence !== null}
+              keyboard={!originalOpen}
               onClose={() => setSelectedEvidence(null)}
               size="min(480px, 100vw)"
             >
@@ -971,7 +977,7 @@ function RunResultForId({
                   </div>
                   <h3 className="detail-section-title">区域与侧别</h3>
                   <div className="detail-facts">
-                    <div className="detail-fact"><span>区域</span><span>本次运行未提供区域依据</span></div>
+                    <Button type="link" onClick={() => setOriginalOpen(true)}>在原图查看当前发现</Button>
                     <div className="detail-fact"><span>侧别</span><span>本次运行未提供侧别信息</span></div>
                     <div className="detail-fact"><span>响应图</span><span>本次未评价</span></div>
                   </div>
@@ -993,6 +999,17 @@ function RunResultForId({
                 </div>
               )}
             </Drawer>
+            {originalOpen && memory && (
+              <RunImageViewer
+                runId={run.id}
+                recordId={run.record_id}
+                inputSha={run.evidence?.input_sha256}
+                savedSha={run.evidence?.saved_sha256}
+                selected={selected?.reference}
+                onClose={() => setOriginalOpen(false)}
+                onIdentityFailure={onIdentityFailure}
+              />
+            )}
           </>
         )}
       </div>

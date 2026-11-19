@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from typing import Annotated, Any
 
 import httpx
-from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -24,6 +24,7 @@ from .explainer import (
     explain,
 )
 from .identity import current, require_origin
+from .image_regions import regions_for_image
 from .image_routes import private_file
 from .production_capacity import admit, execution_slot
 from .review_drafts import reanalysis_draft_stamp
@@ -678,6 +679,59 @@ def show(run_id: uuid.UUID, request: Request):
             return serialize(conn, get_owned(conn, run_id, user["id"]))
     except SQLAlchemyError as exc:
         raise HTTPException(503, "运行服务暂不可用") from exc
+
+
+def run_image_binding(run_id: uuid.UUID, request: Request):
+    user = current(request)
+    try:
+        with request.app.state.engine.connect() as conn:
+            row = conn.execute(text("""
+                SELECT rec.id AS record_id, i.storage_key, i.width, i.height, i.source_kind,
+                    i.input_sha256, i.saved_sha256, e.input_sha256 AS evidence_input,
+                    e.saved_sha256 AS evidence_saved, e.is_synthetic, e.items AS evidence_items
+                FROM vision_research_runs r
+                JOIN vision_image_records rec ON rec.id=r.record_id AND rec.owner_id=r.owner_id
+                JOIN vision_image_inputs i ON i.id=rec.input_id AND i.owner_id=r.owner_id
+                LEFT JOIN vision_research_evidence e ON e.run_id=r.id
+                WHERE r.id=:run AND r.owner_id=:owner
+            """), {"run": run_id, "owner": user["id"]}).mappings().first()
+            if row is None:
+                raise HTTPException(404, "运行不存在或无权访问")
+            return row
+    except SQLAlchemyError as exc:
+        raise HTTPException(503, "影像服务暂不可用") from exc
+
+
+@router.get("/research-runs/{run_id}/original")
+def run_original(run_id: uuid.UUID, request: Request) -> Response:
+    row = run_image_binding(run_id, request)
+    if row["evidence_saved"] is not None and (
+        row["evidence_saved"] != row["saved_sha256"] or row["evidence_input"] != row["input_sha256"]
+    ):
+        raise HTTPException(409, "运行证据与保存影像不匹配")
+    try:
+        image = private_file(row["storage_key"]).read_bytes()
+    except OSError as exc:
+        raise HTTPException(404, "图片不可用") from exc
+    if hashlib.sha256(image).hexdigest() != row["saved_sha256"]:
+        raise HTTPException(404, "图片不可用")
+    return Response(image, media_type="image/png", headers={
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+        "X-Vision-Run": str(run_id),
+        "X-Vision-Record": str(row["record_id"]),
+        "X-Vision-Image-SHA256": row["saved_sha256"],
+    })
+
+
+@router.get("/research-runs/{run_id}/image-regions")
+def run_regions(run_id: uuid.UUID, request: Request) -> dict:
+    row = run_image_binding(run_id, request)
+    return {
+        "run_id": str(run_id),
+        "record_id": str(row["record_id"]),
+        "catalog": regions_for_image(row, local=os.environ.get("VISION_LOCAL_HTTP") == "1"),
+    }
 
 
 @router.post("/research-runs/{run_id}/retry")

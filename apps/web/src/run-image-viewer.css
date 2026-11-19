@@ -1,0 +1,134 @@
+.run-original-dialog {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: var(--color-bg);
+  color: var(--color-text);
+}
+
+.run-original-dialog::backdrop {
+  background: var(--color-slate-900);
+}
+
+.run-original-panel {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  height: 100%;
+  min-width: 0;
+  padding: var(--space-3);
+  gap: var(--space-2);
+}
+
+.run-original-header,
+.run-original-tools,
+.run-original-region-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.run-original-header {
+  justify-content: space-between;
+}
+
+.run-original-header h2 {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.run-original-tools output {
+  min-width: 3rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.run-original-viewport {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  min-width: 0;
+  border-radius: var(--radius-lg);
+  touch-action: none;
+  background: var(--color-slate-900);
+  color: white;
+}
+
+.run-original-viewport:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.run-original-viewport .ant-alert {
+  max-width: calc(100% - var(--space-5));
+}
+
+.run-original-plane {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  pointer-events: none;
+  user-select: none;
+}
+
+.run-original-plane img,
+.run-original-overlay {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.run-original-details {
+  overflow: auto;
+  max-height: 30dvh;
+  overflow-wrap: anywhere;
+  font-size: 0.875rem;
+}
+
+.run-original-details p {
+  margin: var(--space-1) 0;
+}
+
+.run-original-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: var(--space-2) 0;
+  padding: 0;
+  list-style: none;
+}
+
+.run-original-legend li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.run-original-legend svg {
+  flex: none;
+  padding: 2px 3px;
+  border-radius: var(--radius-sm);
+  background: var(--color-slate-900);
+}
+
+.run-inline-image {
+  display: grid;
+  min-width: 0;
+  justify-items: start;
+  gap: var(--space-2);
+}
+
+.run-inline-image .viewer-box {
+  width: 100%;
+}
