@@ -414,14 +414,19 @@ def _validate_payload(payload: Any) -> None:
         raise ContractError("payload_not_authorized") from exc
 
 
-def build_body(payload: dict) -> dict:
+def build_body(payload: dict, *, v27: bool = False) -> dict:
     _validate_payload(payload)
+    system = SYSTEM
+    if v27:
+        from .v27_answer_guidance import instructions
+
+        system += instructions(case_for_question(payload["question"]), payload)
     return {
         "model": MODEL,
         "enable_thinking": False,
         "response_format": {"type": "json_object"},
         "messages": [
-            {"role": "system", "content": SYSTEM},
+            {"role": "system", "content": system},
             {
                 "role": "user",
                 "content": json.dumps(
@@ -446,9 +451,9 @@ def _strict_json(raw):
     return json.loads(raw, object_pairs_hook=unique_pairs)
 
 
-def verify_body(raw: bytes, payload: dict) -> None:
+def verify_body(raw: bytes, payload: dict, *, v27: bool = False) -> None:
     try:
-        if canonical(_strict_json(raw)) != canonical(build_body(payload)):
+        if canonical(_strict_json(raw)) != canonical(build_body(payload, v27=v27)):
             raise ValueError
     except (ValueError, TypeError, UnicodeError) as exc:
         raise ContractError("serialized_payload_not_authorized") from exc

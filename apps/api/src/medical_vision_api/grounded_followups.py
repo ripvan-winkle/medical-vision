@@ -30,6 +30,7 @@ from .v19_grounded_service import (
     request_digest,
     send,
 )
+from .v27_answer_guidance import instructions
 
 router = APIRouter(prefix="/api")
 CONTRACT = "vision-v19-grounded-followup-v4"
@@ -118,7 +119,7 @@ def prepare(conn, run, owner, base, question, schema_repair_source_id=None, *, b
             previous=previous,
             source_clarification=case in SOURCE_CLARIFICATIONS,
         )
-        digest = request_digest(payload)
+        digest = request_digest(payload, v27=True) if batch_id else request_digest(payload)
         if batch_id is None and schema_repair_source_id is None and question == CASES["V19-N02"]["question"]:
             from .v19_quality_registration import (
                 SOURCE_CLARIFICATION_PROOF,
@@ -350,11 +351,13 @@ def preview(run_id: uuid.UUID, body: PreviewBody, request: Request):
                 batch = sources["v27_batch"]
                 taken = v27_batch.claimed(conn, batch_id, batch["case"]) is not None
                 held = not taken and v27_batch.wire_held(conn, digest)
+                guidance = instructions(batch["case"], sources["payload"])
                 return {
                     "request_digest": digest, "body_key": scope["key"],
                     "authorized": not (taken or held) and v27_batch.permitted(batch, sources["payload"], digest),
                     "slot_used": taken, "wire_held": held,
                     "payload": sources["payload"], "v27_batch": batch, "source": "local_preflight_only",
+                    **({"output_guidance": guidance} if guidance else {}),
                 }
             diagnostic = diagnostic_preview(
                 conn, user["id"], run_id, scope["key"], digest, sources

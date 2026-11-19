@@ -4,7 +4,7 @@
 
 - v0.25「打开样例就能理解本次结果」通过 V25-01–04 独立技术复验。五例、25 项 Evidence、两张图各两轮本地续问、两个视口、新 v2 完整报告及实际下载通过，五份旧快照保持。隔离复跑第二次 Run、缺项、解释失败与 Check 失败保存通过。[独立复验与可回访步骤](acceptance/v0.25/LEAD-REPORT.md) · [缺口基线](acceptance/v0.24/OWNER-GLOBAL-REVIEW.md)
 - 2026-11-19，Lead 和 Dev 已从主目录 `dev` 的 `12663c3acd5b0f9f178741a71877d5440de91113` 领取 V25-01–04。Lead 从统一入口核对了样例 1 的 E4 与原始标注，并只读留存五例的 Run、25 项分数和旧报告基准。候选与复验见本节验收记录。[统一执行单](versions/v0.25/development-handoff.md)
-- 当前包 v0.27「连续追问的来源与质量」，从 `aac1cbe8a0764c34173c3a5822485dfed335e8ad` 签发。本地十题、普通站独立复验和隔离权限、人工审核、失败及防重通过，批准将本地交付归档到 `dev`。当期真实调用 0 次，十题均未测，整版签收待 Owner 批次许可与实测，v0.28 尚未开工。[Lead 复验](acceptance/v0.27/LEAD-REPORT.md) · [批次操作](acceptance/v0.27/BATCH-OPERATOR.md) · [v0.27 执行单](versions/v0.27/development-handoff.md) · [逐版计划](versions/v0.25-v0.33-gap-closure.md)
+- 当前包 v0.27「连续追问的来源与质量」。本地功能与隔离防重交付已归档为 `21cf2cd`。Owner 已批准首批固定十题，实际 10 次，未重试。普通站真实两轮和 N03、N04 通过，首批共 4/10。六题回修已通过独立离线复验，真实入口关闭，整版签收待当期六题真实复验，v0.28 尚未开工。[真实十题与回修验收](acceptance/v0.27/LIVE-ACCEPTANCE.md) · [本地复验](acceptance/v0.27/LEAD-REPORT.md) · [v0.27 执行单](versions/v0.27/development-handoff.md) · [逐版计划](versions/v0.25-v0.33-gap-closure.md)
 
 - v0.26 应用候选 `16c01e5` 已进入 `origin/dev`。普通入口的 PNG／JPEG 从文件选择器到本机 CV、五项、人工 v1、Check 及固定报告均通过。隔离失败、恢复和合成资料验证已复跑。[Lead 验收](acceptance/v0.26/LEAD-REPORT.md) · [v0.27 执行单](versions/v0.27/development-handoff.md)
 

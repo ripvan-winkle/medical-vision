@@ -93,7 +93,12 @@ def test_ordinary_batch_review_timeout_and_legacy_isolation(
             if spec["question"] == payload["question"]
         )
         binding = offered[case]["v27_batch"]
-        assert request.content == service.encoded(offered[case]["payload"])
+        assert request.content == service.encoded(offered[case]["payload"], v27=True)
+        assert service.request_digest(payload, v27=True) == offered[case]["request_digest"]
+        if case == "V19-N08":
+            assert json.loads(request.content)["messages"][0]["content"].endswith(offered[case]["output_guidance"])
+        else:
+            assert "output_guidance" not in offered[case]
         assert payload.get("source_clarification") == SOURCE_CLARIFICATIONS.get(case)
         for private in (
             batch,
@@ -114,6 +119,15 @@ def test_ordinary_batch_review_timeout_and_legacy_isolation(
                     "references": ["S1"],
                     "next_step": {"action": "open_sample_labels", "reference": "S1"},
                 }
+            )
+        if case == "V19-N08":
+            result["choices"][0]["message"]["content"] = json.dumps(
+                {
+                    "answer": "E1 的模型分数是 0.1000，K1 可核对肺不张定义原文。",
+                    "references": ["E1", "K1"],
+                    "next_step": {"action": "open_knowledge", "reference": "K1"},
+                },
+                ensure_ascii=False,
             )
         return httpx.Response(200, json=result)
 
@@ -413,7 +427,32 @@ def test_ordinary_batch_review_timeout_and_legacy_isolation(
             == "rejected"
         )
         assert "answer" not in owner.get(live_two).json()["items"][-1]
-        assert sent == [first_case, second_case, "V19-N03", "V19-N04"]
+        four = create_run("sample-4")
+        guided_case = "V19-N08"
+        guided = allow(four, guided_case)
+        binding = authorized_rows[guided_case]
+        old_wire = service.request_digest(offered[guided_case]["payload"])
+        assert old_wire != guided["request_digest"]
+        authorized_rows[guided_case] = {**binding, "request_digest": old_wire}
+        write_permit()
+        live_four = four[0] + "/grounded-followups"
+        assert owner.post(live_four, json=guided, headers=key()).status_code == 403
+        authorized_rows[guided_case] = binding
+        write_permit()
+        assert owner.post(live_four, json={**guided, "request_digest": old_wire}, headers=key()).status_code == 409
+        call = owner.post(live_four, json=guided, headers=key())
+        assert call.status_code == 202
+        guided_id = call.json()["id"]
+        operator("show", guided_id)
+        private = json.loads(capsys.readouterr().out)
+        assert private["status"] == "pending_review"
+        assert private["request_digest"] == guided["request_digest"]
+        operator("approve", guided_id, "--sha256", private["response_digest"], "--note", "offline review")
+        published = owner.get(live_four).json()["items"][-1]
+        assert published["answer"] == private["response"]
+        assert published["sources"]["evidence"][0]["score"] == 0.1
+
+        assert sent == [first_case, second_case, "V19-N03", "V19-N04", guided_case]
         manifest.unlink()
         with pytest.raises(service.GroundedError) as revoked:
             service.send(
@@ -421,7 +460,7 @@ def test_ordinary_batch_review_timeout_and_legacy_isolation(
                 transport=mock,
                 v27_binding=offered[first_case]["v27_batch"],
             )
-        assert revoked.value.code == "not_authorized" and len(sent) == 4
+        assert revoked.value.code == "not_authorized" and len(sent) == 5
         with engine.begin() as connection:
             assert (
                 connection.execute(

@@ -115,7 +115,7 @@ def capture(raw, code, *, api_key=None):
     return result
 
 
-def retain_grounded_response(raw, payload, *, api_key):
+def retain_grounded_response(raw, payload, *, api_key, v27=False):
     """Private v4 three-field review only; no raw envelope or automatic approval."""
     from .v19_grounded_contract import ContractError, validate_output
 
@@ -194,7 +194,12 @@ def retain_grounded_response(raw, payload, *, api_key):
         return {**record, "reason": "private_parse_or_encoding_invalid"}
     code = None
     try:
-        validate_output(envelope, payload)
+        answer = validate_output(envelope, payload)
+        if v27:
+            from .v19_grounded_contract import case_for_question
+            from .v27_answer_guidance import reply_violation
+
+            code = reply_violation(case_for_question(payload["question"]), answer, payload)
     except ContractError as exc:
         candidate = exc.args[0] if len(exc.args) == 1 else None
         codes = VALIDATION_CODES | {

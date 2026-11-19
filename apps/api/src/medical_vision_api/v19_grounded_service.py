@@ -15,10 +15,12 @@ from .explainer import ExplainerError, validate_url
 from .v19_grounded_contract import (
     ContractError,
     build_body,
+    case_for_question,
     validate_output,
     verify_body,
 )
 from .v19_private_diagnostics import capture, retain_grounded_response
+from .v27_answer_guidance import CASE_GUIDANCE
 
 
 class GroundedError(Exception):
@@ -73,16 +75,16 @@ def private_json(path):
     return json.loads(p.read_text())
 
 
-def encoded(payload):
+def encoded(payload, *, v27=False):
     raw = json.dumps(
-        build_body(payload), ensure_ascii=False, separators=(",", ":")
+        build_body(payload, v27=v27), ensure_ascii=False, separators=(",", ":")
     ).encode()
-    verify_body(raw, payload)
+    verify_body(raw, payload, v27=v27)
     return raw
 
 
-def request_digest(payload):
-    return hashlib.sha256(encoded(payload)).hexdigest()
+def request_digest(payload, *, v27=False):
+    return hashlib.sha256(encoded(payload, v27=v27)).hexdigest()
 
 
 def authorized_digest(value):
@@ -173,7 +175,8 @@ def configuration():
 
 
 def send(payload, *, transport=None, recovery=None, diagnostic_retest=None, v27_binding=None):
-    raw = encoded(payload)
+    v27 = v27_binding is not None
+    raw = encoded(payload, v27=True) if v27 else encoded(payload)
     digest = hashlib.sha256(raw).hexdigest()
     if sum(binding is not None for binding in (recovery, diagnostic_retest, v27_binding)) > 1:
         raise GroundedError("not_authorized")
@@ -211,8 +214,9 @@ def send(payload, *, transport=None, recovery=None, diagnostic_retest=None, v27_
     log_request_id(response.headers)
     if response.status_code != 200:
         raise GroundedError("provider_error", response.status_code)
-    if "source_clarification" in payload:
-        evidence = retain_grounded_response(response.content, payload, api_key=key)
+    guided = v27 and case_for_question(payload["question"]) in CASE_GUIDANCE
+    if "source_clarification" in payload or guided:
+        evidence = retain_grounded_response(response.content, payload, api_key=key, v27=guided)
         if evidence["status"] != "safe_pending_independent_review":
             raise GroundedError(
                 "invalid_response", response.status_code, evidence["reason"], evidence
