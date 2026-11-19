@@ -6,6 +6,8 @@
 - 2026-11-19，Lead 和 Dev 已从主目录 `dev` 的 `12663c3acd5b0f9f178741a71877d5440de91113` 领取 V25-01–04。Lead 从统一入口核对了样例 1 的 E4 与原始标注，并只读留存五例的 Run、25 项分数和旧报告基准。候选与复验见本节验收记录。[统一执行单](versions/v0.25/development-handoff.md)
 - 当前包为 v0.26 普通上传全链，Lead 已在 `7d79ba3adbf5fee88f9d92d637c86ae382c4b336` 签发，Dev 实现及隔离自测。Lead 将在统一入口独立验一张获准 PNG 和一张获准影像的本地 JPEG 副本。v0.27–v0.33 按总计划逐包推进。[v0.26 执行与验收](versions/v0.26/development-handoff.md) · [逐版计划](versions/v0.25-v0.33-gap-closure.md)
 
+- v0.26 应用候选 `16c01e5` 已进入 `origin/dev`。普通入口的 PNG／JPEG 从文件选择器到本机 CV、五项、人工 v1、Check 及固定报告均通过。隔离失败、恢复和合成资料验证已复跑。[Lead 验收](acceptance/v0.26/LEAD-REPORT.md) · [v0.27 执行单](versions/v0.27/development-handoff.md)
+
 ### v0.24 全局产品验收（2026-11-19）
 
 - 应用候选 `cb562d8`。五例本机研究主链有实物，独立核对 25 个分数、10 个导出文件散列，前端回归 277/277。PRD 全范围及原型全功能仍有缺口。下一轮优先讨论整图结果说明、普通上传真实链、真实问答及来源追溯。[逐条 PRD 与收口顺序](acceptance/v0.24/OWNER-GLOBAL-REVIEW.md) · [81 张原型逐图记录](acceptance/v0.24/OWNER-SCREEN-AUDIT.md)
