@@ -301,7 +301,11 @@ it("keeps zero, missing output and an unlisted source label distinct when knowle
   expect(zero.getByText("本次模型输出为数值零。")).toBeTruthy();
   expect(missing.getByText("缺失")).toBeTruthy();
   expect(missing.getByText("模型未提供本项分数。")).toBeTruthy();
-  expect(zero.getByText("原资料未标本项，可能存在漏标。")).toBeTruthy();
+  expect(zero.queryByText("原资料未标本项，可能存在漏标。")).toBeNull();
+  await userEvent.click(zero.getByRole("button", { name: "对照肺不张的原标注" }));
+  const comparison = await screen.findByRole("dialog", { name: "对照样例原标注" });
+  expect(within(comparison).getByText(/原资料未标本项，可能存在漏标。/)).toBeTruthy();
+  await userEvent.click(within(comparison).getByRole("button", { name: /close|关闭/i }));
 
   await userEvent.click(zero.getByRole("button", { name: "查看肺不张的通用知识" }));
   expect(await screen.findByText("知识读取失败。")).toBeTruthy();

@@ -223,7 +223,7 @@ export function Workspace({ onIdentityFailure }: Props) {
     <PageFrame kind="workspace" className="image-workspace">
       <PageHeader
         title="影像工作台"
-        description="选择一张胸部正位图片，预览并确认后创建记录。选择图片不会运行模型。"
+        description="选择一张胸部正位图片，预览并确认后创建记录。选择图片不会运行模型。仅供研究与学习，不构成诊断。"
         actions={
           <>
             <RouteButton to="/help">样例使用指南</RouteButton>
@@ -232,9 +232,9 @@ export function Workspace({ onIdentityFailure }: Props) {
         }
       />
       <SurfaceCard
-        title="上传自己的图片"
+        title="上传图片"
         description="PNG / JPEG · 单张 · 最大 10 MiB"
-        bodyStyle={{ paddingBlockStart: "calc(var(--space-5) - 15px)", display: "grid", gap: "var(--space-4)" }}
+        bodyStyle={{ paddingBlockStart: 0, display: "grid", gap: "var(--space-4)" }}
       >
         <UploadZone
           label="选择影像文件"
@@ -353,11 +353,6 @@ export function Workspace({ onIdentityFailure }: Props) {
           />
         )}
       </Modal>
-      <Alert
-        type="warning"
-        showIcon
-        title="仅供研究与学习，不构成诊断。输入在本地处理，不调用模型。"
-      />
       <RecentStudies onIdentityFailure={onIdentityFailure} />
     </PageFrame>
   );

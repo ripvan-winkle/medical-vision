@@ -68,11 +68,12 @@ const concepts = [
   "肺部局灶性占位，性质需结合其他信息判断。",
 ];
 
-function ResultHelp({ label, children, active, setActive }: {
+function ResultHelp({ label, children, active, setActive, iconSize }: {
   label: string;
   children: ReactNode;
   active: string | null;
   setActive: Dispatch<SetStateAction<string | null>>;
+  iconSize?: number;
 }) {
   const id = useId();
   const trigger = useRef<HTMLSpanElement>(null);
@@ -98,7 +99,7 @@ function ResultHelp({ label, children, active, setActive }: {
     <span className="research-help-trigger" ref={trigger}>
       <Button className="research-result-help" type="text" size="small" aria-label={label}
         aria-describedby={open ? id : undefined}
-        icon={<QuestionCircleOutlined />}
+        icon={<QuestionCircleOutlined style={iconSize ? { fontSize: iconSize } : undefined} />}
         onPointerEnter={event => { if (event.pointerType === "mouse") setOpen(true); }}
         onPointerLeave={event => { if (event.pointerType === "mouse") setOpen(false); }}
         onClick={() => {
@@ -800,7 +801,7 @@ function RunResultForId({
                   <>
                     <div className="research-evidence-heading">
                       <h2>固定五项结果</h2>
-                      <ResultHelp label="如何读分数" active={activeHelp} setActive={setActiveHelp}>
+                      <ResultHelp label="如何读分数" iconSize={14} active={activeHelp} setActive={setActiveHelp}>
                         <p>分数默认保留四位。同一模型的同一标签，分数越高表示模型响应越强。</p>
                         <ScoreExplanation />
                       </ResultHelp>
@@ -847,13 +848,11 @@ function RunResultForId({
                                     : "等待"}
                             </strong>
                             <div className="evidence-detail-row evidence-learning-row">
-                              <div className="evidence-concept">
-                                {item?.score === null && <div>模型未提供本项分数。</div>}
-                                {item?.score === 0 && <div>本次模型输出为数值零。</div>}
-                                {learning && item && (
-                                  <div>{sourceLabelComparison(learning, reference)}。</div>
-                                )}
-                              </div>
+                              {(item?.score === null || item?.score === 0) && (
+                                <div className="evidence-concept">
+                                  {item.score === null ? "模型未提供本项分数。" : "本次模型输出为数值零。"}
+                                </div>
+                              )}
                               <div className="evidence-actions">
                                 {item && (
                                   <Button
