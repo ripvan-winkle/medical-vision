@@ -95,7 +95,7 @@ def detail(run_id: uuid.UUID, revision_id: uuid.UUID, request: Request):
             row = (
                 conn.execute(
                     text(
-                        "SELECT r.id,r.number,r.saved_at,r.content,r.source_snapshot,r.parent_id,to_jsonb(r)->>'continuation_source_id' AS continuation_source_id,(r.number=(SELECT max(x.number) FROM vision_revisions x WHERE x.run_id=r.run_id)) AS is_latest FROM vision_revisions r WHERE r.id=:revision AND r.run_id=:run AND r.owner_id=:owner"
+                        "SELECT r.id,r.number,r.saved_at,r.content,r.source_snapshot,r.source_digest,r.parent_id,to_jsonb(r)->>'continuation_source_id' AS continuation_source_id,(r.number=(SELECT max(x.number) FROM vision_revisions x WHERE x.run_id=r.run_id)) AS is_latest FROM vision_revisions r WHERE r.id=:revision AND r.run_id=:run AND r.owner_id=:owner"
                     ),
                     {"revision": revision_id, "run": run_id, "owner": user["id"]},
                 )
@@ -113,6 +113,27 @@ def detail(run_id: uuid.UUID, revision_id: uuid.UUID, request: Request):
                 parent=str(row["parent_id"])
                 lineage={"continuation_source":{"id":source,"number":numbers[source]},
                          "parent":{"id":parent,"number":numbers[parent]}}
+            comparison = None
+            basis_id = row["continuation_source_id"] or row["parent_id"]
+            if basis_id:
+                basis = conn.execute(
+                    text("""
+                        SELECT id,number,content->'items' AS items
+                        FROM vision_revisions
+                        WHERE id=:id AND run_id=:run AND owner_id=:owner AND source_digest=:source
+                    """),
+                    {"id": basis_id, "run": run_id, "owner": user["id"], "source": row["source_digest"]},
+                ).mappings().first()
+                if basis and isinstance(basis["items"], dict):
+                    comparison = {
+                        "id": str(basis["id"]),
+                        "number": basis["number"],
+                        "texts": {
+                            ref: item["text"]
+                            for ref, item in basis["items"].items()
+                            if isinstance(item, dict) and isinstance(item.get("text"), str)
+                        },
+                    }
             return {
                 "can_continue": not row["is_latest"] and is_current_run(conn,run_id,record,user["id"]),
                 "revision": {
@@ -124,6 +145,9 @@ def detail(run_id: uuid.UUID, revision_id: uuid.UUID, request: Request):
                 },
                 "content": row["content"],
                 "source": row["source_snapshot"],
+                "source_digest": row["source_digest"],
+                "comparison": comparison,
+                "comparison_uses_revision": bool(basis_id),
                 "check": view_check(conn, run_id, revision_id),
             }
     except SQLAlchemyError as exc:

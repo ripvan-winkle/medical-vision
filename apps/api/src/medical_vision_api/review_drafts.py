@@ -221,7 +221,11 @@ def get_draft(run_id: uuid.UUID, request: Request):
                 draft["base_revision_number"]=numbers.get(str(draft["base_revision_id"]))
             elif draft:
                 draft.pop("continuation_source_id",None)
-            return {"base": base, "draft": draft}
+            return {
+                "base": base,
+                "draft": draft,
+                "is_current_run": is_current_run(conn, run_id, record, user["id"]),
+            }
     except SQLAlchemyError as exc:
         raise HTTPException(503, "草稿服务暂不可用") from exc
 
@@ -373,10 +377,7 @@ def put_draft(
                     raise HTTPException(404, "版本不存在或无权访问")
                 if (
                     (prior["continuation_source_id"] if prior else None) != payload.get("continuation_source_id")
-                    or (
-                        body.continuation_source_id is not None
-                        and not is_current_run(conn,run_id,record,user["id"])
-                    )
+                    or not is_current_run(conn, run_id, record, user["id"])
                     or body.base != base
                     or (prior and prior["base_token"] != base and not body.adopt_base)
                     or (

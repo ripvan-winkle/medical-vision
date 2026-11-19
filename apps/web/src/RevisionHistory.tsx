@@ -17,10 +17,14 @@ import {
   SurfaceCard,
 } from "./ui-contract/components";
 
+import { SentenceDifferences } from "./SentenceReview";
+
 type Item = { id: string; number: number; saved_at: string };
 export type RevisionList = { items: Item[]; next_cursor: string | null; record_id?:string; run_number?:number };
 type Snapshot = {
   can_continue?:boolean;
+  comparison_uses_revision?: boolean;
+  comparison?: { id: string; number: number; texts: Record<string, string> } | null;
   revision: Item & { is_latest: boolean; continuation_source?:{id:string;number:number}; parent?:{id:string;number:number} };
   content: {
     items?: Record<
@@ -356,6 +360,9 @@ function HistoryView({
               const original = detail.source.explanation?.items?.find(
                 (x) => x.reference === ev.reference,
               );
+              const comparisonText = detail.comparison_uses_revision
+                ? detail.comparison?.texts[ev.reference]
+                : original?.text;
               return (
                 <SurfaceCard
                   key={ev.reference}
@@ -375,6 +382,19 @@ function HistoryView({
                   <p style={{ whiteSpace: "pre-wrap" }}>
                     人工解释：{item?.text ?? "未知"}
                   </p>
+                  {typeof item?.text === "string" && typeof comparisonText === "string" && (
+                    <details className="ui-native-disclosure">
+                      <summary>查看句级差异</summary>
+                      <SentenceDifferences
+                        before={comparisonText}
+                        after={item.text}
+                        basis={detail.comparison ? `正式版本 v${detail.comparison.number}` : "机器原稿"}
+                      />
+                    </details>
+                  )}
+                  {detail.comparison_uses_revision && typeof comparisonText !== "string" && (
+                    <p>对照版本此项正文暂不可读，已保存正文仍可查看。</p>
+                  )}
                   <p>
                     意见：{item?.opinion ?? "未知"}；理由：
                     {item?.reason ?? "未知"}

@@ -9,6 +9,8 @@ import {
 } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router";
 import { RunResult } from "./Research";
+import { Review } from "./Review";
+import { sentenceChanges, splitSentences } from "./SentenceReview";
 
 beforeEach(() => {
   vi.stubGlobal(
@@ -200,4 +202,50 @@ it("marks all five opinions complete without turning a missing score into zero",
   }
   expect(screen.getAllByRole("radio", { name: "认可", checked: true })).toHaveLength(5);
   expect(within(screen.getByRole("tabpanel", { name: "人工复核" })).getByText("缺失")).toBeTruthy();
+});
+
+
+it("tracks two confirmed sentence edits without changing neighboring text or writing on source open", () => {
+  const original = "分数 0.65。\n“核对依据！” 保留原句。";
+  const onChange = vi.fn();
+  const onLocate = vi.fn();
+  render(<Review originals={[
+    { reference: "E1", label: "肺不张", score: 0.65, text: original },
+    { reference: "E2", label: "心影增大", score: 0.2, text: "另一项原稿。" },
+  ]} onChange={onChange} onLocate={onLocate} />);
+  fireEvent.click(screen.getByRole("button", { name: "按句对照并编辑肺不张" }));
+  fireEvent.click(screen.getByRole("button", { name: "选择第 1 句" }));
+  expect((screen.getByLabelText("当前句子") as HTMLTextAreaElement).value).toBe("分数 0.65。");
+  fireEvent.change(screen.getByLabelText("当前句子"), { target: { value: "先取消。" } });
+  fireEvent.click(screen.getByRole("button", { name: "查看本句依据 E1" }));
+  expect(onLocate).toHaveBeenCalledWith("E1");
+  expect(onChange).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "取消句子编辑" }));
+  fireEvent.click(screen.getByRole("button", { name: "选择第 1 句" }));
+  fireEvent.change(screen.getByLabelText("当前句子"), { target: { value: "  " } });
+  fireEvent.click(screen.getByRole("button", { name: "应用句子修改" }));
+  expect(screen.getByText("请输入句子正文，或取消本次编辑。")).toBeTruthy();
+  expect(onChange).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText("当前句子"), { target: { value: "记录原值。\n补记第一句。" } });
+  fireEvent.click(screen.getByRole("button", { name: "应用句子修改" }));
+  fireEvent.click(screen.getByRole("button", { name: "选择第 3 句" }));
+  fireEvent.change(screen.getByLabelText("当前句子"), { target: { value: "再核对！" } });
+  fireEvent.click(screen.getByRole("button", { name: "应用句子修改" }));
+  expect(onChange).toHaveBeenCalledTimes(2);
+  expect(onChange.mock.lastCall?.[0].items).toEqual({
+    E1: { text: "记录原值。\n补记第一句。\n再核对！ 保留原句。", opinion: "未复核", reason: "" },
+    E2: { text: null, opinion: "未复核", reason: "" },
+  });
+  expect(screen.getByLabelText("当前句级差异").querySelector("del")?.textContent).toContain("分数 0.65。");
+  expect(screen.getByLabelText("当前句级差异").querySelector("ins")?.textContent).toContain("补记第一句。");
+});
+
+it("round-trips punctuation, repeated sentences and blank lines for deterministic diffs", () => {
+  const a = "引号“结束！”\r\n\r\nE4=0.6576。 重复。重复。末句";
+  const b = a.replace("重复。重复。", "重复。新增一行。\n重复。");
+  const original = splitSentences(a);
+  const changed = splitSentences(b);
+  expect(original.map(item => item.raw).join("")).toBe(a);
+  expect(changed.map(item => item.raw).join("")).toBe(b);
+  expect(sentenceChanges(original, changed).flatMap(change => change.after.map(x => x.raw))).toEqual(["新增一行。\n"]);
 });

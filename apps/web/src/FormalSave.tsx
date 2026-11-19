@@ -41,6 +41,7 @@ type Props = {
   onAdopt: (id: string) => void;
   onInitialize: (id: string, content: DraftContent) => void;
   onRefreshOriginal: () => void;
+  onCurrentRunChanged: () => void;
   draftBusy: boolean;
   sourceVerified: boolean;
   onHistorySaved: (content: DraftContent, operationId: string) => void;
@@ -77,6 +78,7 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
       onAdopt,
       onInitialize,
       onRefreshOriginal,
+      onCurrentRunChanged,
       draftBusy,
       sourceVerified,
       onHistorySaved,
@@ -289,6 +291,13 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
           const match = path?.match(/^items\.(E[1-5])\.(reason|text)$/);
           if (match)
             focusReviewField(`review-${match[2] === "reason" ? "reason" : "edit"}-${match[1]}`);
+          return;
+        }
+        if (response.status === 409 && result.code === "stale_run") {
+          if (!finish(frozen.key)) { setState("unknown"); return; }
+          setMessage("已有更新的 Run，当前输入已保留。");
+          setState("conflict");
+          onCurrentRunChanged();
           return;
         }
         if (response.status === 409 && result.code === "stale_continuation") {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { Alert, Button } from "./ui-contract/components";
+import { request } from "./identity";
 import { Review, ReviewHeading, type ReviewOriginal } from "./Review";
 import { SummaryList } from "./SummaryList";
 import { FormalSave, type FormalSaveHandle } from "./FormalSave";
@@ -40,7 +41,8 @@ function continuationOf(draft:ServerDraft|null) {
   return draft?.continuation_source_id && draft.continuation_source_number ?
     {sourceId:draft.continuation_source_id,sourceNumber:draft.continuation_source_number,baseNumber:draft.base_revision_number} : undefined;
 }
-type Snapshot = { base: string; draft: ServerDraft | null };
+type Snapshot = { base: string; draft: ServerDraft | null; is_current_run?: boolean };
+type ComparisonVersion = { revision: { id: string; number: number }; source_digest: string; content: DraftContent };
 type Receipt = {
   outcome: "applied" | "unchanged" | "conflict";
   revision: number;
@@ -101,6 +103,9 @@ function DraftReview({
   const [entry, setEntry] = useState<MemoryDraft | null>(null);
   const [mode, setMode] = useState<Mode>("loading");
   const [latest, setLatest] = useState<Snapshot | null>(null);
+  const [comparison, setComparison] = useState<{
+    scope: string; value: { label: string; texts: Record<string, string> } | null;
+  } | null>(null);
   const [originalsCurrent, setOriginalsCurrent] = useState(false);
   const [resetKey, setResetKey] = useState(0);
   const [historyPrompt, setHistoryPrompt] = useState(false);
@@ -797,6 +802,34 @@ function DraftReview({
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [drafts, runId]);
+  const comparisonId = entry?.continuation?.sourceId ?? entry?.formalBase;
+  const copyBasis = entry?.base;
+  const comparisonScope = JSON.stringify([owner, epoch, runId, copyBasis, comparisonId]);
+  useEffect(() => {
+    if (!active || !owner || !comparisonId || !copyBasis || latest?.is_current_run === false) return;
+    const controller = new AbortController();
+    const untrack = track(controller);
+    void request<ComparisonVersion>(`/api/research-runs/${runId}/revisions/${comparisonId}`, { signal: controller.signal })
+      .then(version => {
+        if (controller.signal.aborted) return;
+        if (version.revision.id !== comparisonId || version.source_digest !== copyBasis)
+          throw new Error("comparison mismatch");
+        setComparison({
+          scope: comparisonScope,
+          value: {
+            label: `正式版本 v${version.revision.number}`,
+            texts: Object.fromEntries(Object.entries(version.content.items).flatMap(
+              ([reference, item]) => typeof item.text === "string" ? [[reference, item.text]] : [],
+            )),
+          },
+        });
+      }).catch(error => {
+        if (controller.signal.aborted) return;
+        if (error instanceof Error && error.message === "401") onIdentityFailure("401");
+        else setComparison({ scope: comparisonScope, value: null });
+      });
+    return () => { controller.abort(); untrack(); };
+  }, [active, owner, runId, comparisonId, copyBasis, comparisonScope, latest?.is_current_run, onIdentityFailure, track]);
   if (
     active &&
     owner &&
@@ -846,11 +879,17 @@ function DraftReview({
     mode === "loading"
   )
     return <p role="status">正在核对草稿和身份…</p>;
+  if (latest?.is_current_run === false) {
+    return <Review originals={originals} initial={entry.content} onLocate={onLocate} readOnly
+      syncPanel={<><ReviewHeading /><Alert type="info" showIcon
+        title="此运行已有更新的 Run。可查看本页已有输入和历史版本。"/></>} />;
+  }
   return (
     <Review
       key={`${runId}:${resetKey}:${latest?.base ?? ""}`}
       originals={originals}
       initial={entry.content}
+      sentenceBasis={comparisonId ? (comparison?.scope === comparisonScope ? comparison.value : null) : undefined}
       onChange={changed}
       onLocate={onLocate}
       syncPanel={
@@ -893,6 +932,7 @@ function DraftReview({
             onAdopt={adoptFormalBase}
             onInitialize={initializeLatest}
             onRefreshOriginal={onRefreshOriginal}
+            onCurrentRunChanged={queryAgain}
             draftBusy={busy.current}
             sourceVerified={originalsCurrent && latest?.base === entry.base}
             onHistorySaved={historySaved}

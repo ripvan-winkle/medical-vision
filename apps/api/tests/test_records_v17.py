@@ -135,6 +135,12 @@ def test_v1_draft_v2_base_v3_lineage_and_fixed_report(context):
     before2 = a.get(f"{root}/revisions/{v2}").json()
     assert before1["can_continue"] and not before2["can_continue"]
     assert before1["content"] != before2["content"]
+    assert before1["comparison_uses_revision"] is False
+    assert before2["comparison"] == {
+        "id": v1,
+        "number": 1,
+        "texts": {ref: item["text"] for ref, item in before1["content"]["items"].items()},
+    }
     saved_old = [report(a, root, v) for v in (v1, v2)]
     assert a.get(root + "/draft").json()["draft"] is None
     rejected = a.post(
@@ -199,6 +205,7 @@ def test_v1_draft_v2_base_v3_lineage_and_fixed_report(context):
     assert detail["revision"]["number"] == 3
     assert detail["revision"]["continuation_source"] == {"id": v1, "number": 1}
     assert detail["revision"]["parent"] == {"id": v2, "number": 2}
+    assert detail["comparison"] == before2["comparison"]
     assert detail["content"] == before1["content"]
     assert detail["source"]["evidence"][2]["score"] is None
     selected = report(a, root, v3)
@@ -354,7 +361,20 @@ def test_cross_scope_and_changed_current_run(context):
     assert launched.status_code == 200, launched.text
     stale = a.post(root + "/revisions", json=save_body(draft), headers=key())
     assert stale.status_code == 409 and stale.json()["code"] == "stale_continuation"
-    assert a.get(root + "/draft").json()["draft"] == draft
+    old_draft = a.get(root + "/draft").json()
+    assert old_draft["draft"] == draft and old_draft["is_current_run"] is False
+    ordinary_save = save_body(draft, base_revision_id=head["latest"]["id"], **head["content"])
+    ordinary_save.pop("continuation_source_id")
+    ordinary_save.pop("continuation_draft_revision")
+    inactive_revision = a.post(root + "/revisions", json=ordinary_save, headers=key())
+    assert inactive_revision.status_code == 409 and inactive_revision.json()["code"] == "stale_run"
+    inactive_sync = a.put(root + "/draft", headers=key(), json={
+        "base": draft["base_token"], "expected_revision": draft["revision"],
+        "continuation_source_id": draft["continuation_source_id"],
+        "base_revision_id": draft["base_revision_id"], **draft["content"],
+    })
+    assert inactive_sync.status_code == 409 and inactive_sync.json()["outcome"] == "conflict"
+    assert a.get(root + "/draft").json() == old_draft
 
 
 def test_real_v16_multirun_upgrade_preserves_existing_reports(context, tmp_path):

@@ -377,8 +377,10 @@ it("shows a version snapshot read only with the original evidence", async () => 
     </MemoryRouter>,
   );
   expect(await screen.findByText(/历史版本 · 人工 v1/)).toBeTruthy();
-  expect(screen.getByText(/历史正文E1/)).toBeTruthy();
-  expect(screen.getByText(/机器原稿0/)).toBeTruthy();
+  expect(screen.getByText("人工解释：历史正文E1")).toBeTruthy();
+  expect(screen.getByText("历史正文E1", { selector: "ins" })).toBeTruthy();
+  expect(screen.getByText("机器原稿：机器原稿0")).toBeTruthy();
+  expect(screen.getByText("机器原稿0", { selector: "del" })).toBeTruthy();
   expect(screen.getByText(/模型分数未经校准/)).toBeTruthy();
   expect(screen.queryByRole("textbox")).toBeNull();
   expect(

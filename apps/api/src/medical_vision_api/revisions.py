@@ -63,7 +63,7 @@ class UnchangedReceipt(TypedDict):
 
 
 class StaleReceipt(TypedDict):
-    code: Literal["stale_base", "stale_continuation"]
+    code: Literal["stale_base", "stale_continuation", "stale_run"]
     current_revision_id: str | None
 
 
@@ -303,6 +303,11 @@ def save(
             receipt: SaveReceipt
             if not valid_continuation:
                 status,receipt=409,{"code":"stale_continuation","current_revision_id":str(head["id"]) if head else None}
+            elif not is_current_run(conn, run_id, record, user["id"]):
+                status, receipt = (
+                    409,
+                    {"code": "stale_run", "current_revision_id": str(head["id"]) if head else None},
+                )
             elif (
                 (draft_stamp is not None and draft_stamp["revision"] != body.reanalysis_draft_revision)
                 or body.source_digest != base

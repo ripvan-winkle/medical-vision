@@ -5,7 +5,8 @@
 - Owner 已授权按顺序推进至 v0.24。主目录 `dev` 对应 GitHub `origin/dev`，生产分支 `main` 另行发布。日常启动及 Owner 验收统一使用 [README 入口](../README.md#integrated-acceptance)。[PRD 主线](PRD.md#p2-样例研究全流程v018v024) · [七版执行计划](versions/v0.18-v0.24-delivery-plan.md)
 - v0.18 技术验收完成，发布提交 `49e3634` 已进入 `origin/dev`。普通站五例本机 CV 及 25 项读数已核对，样例学习资料、390px 和既有正式版本读回已复验。[独立验收](acceptance/v0.18/LEAD-REPORT.md)
 - v0.19 本地交付通过独立复验，三类依据和本地追问可用，真实发送默认关闭。冻结 30 格本地材料审阅全通过，新增真实固定十题累计 7/10。普通入口真实连续两轮待补验，原台账和完整验收分母保留。[独立复验](acceptance/v0.19/LEAD-INTEGRATION.md)
-- v0.20 执行单获准接续独立的句级编辑与研究观察功能。v0.21–v0.24 按原顺序逐版验收，v0.19 真实服务质量缺口继续单列并计入 P2 最终验收。81 图统一视觉整改排在 v0.24 后。[v0.20 执行与验收](versions/v0.20/development-handoff.md)
+- v0.20 句级编辑、复核草稿、历史差异和版本保存通过 A01–A08。Ego Lite 实测两个正式版本、双标签冲突、失败回执、390px 及实际下载 JSON。沿用既有正文格式和报告绑定，零迁移。[Lead 验收](acceptance/v0.20/LEAD-REPORT.md)
+- v0.21 接续独立知识阅读和多正文会话。v0.22–v0.24 按原顺序逐版验收。v0.19 真实服务质量缺口继续单列并计入 P2 最终验收。81 图统一视觉整改排在 v0.24 后。[v0.21 执行与验收](versions/v0.21/development-handoff.md)
 
 ### v0.17 技术验收与 A/B/C 整体验收准备（2026-11-18）
 

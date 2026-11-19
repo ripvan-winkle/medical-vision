@@ -2,6 +2,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { DownOutlined } from "@ant-design/icons";
 import { Alert, Button, Input, SurfaceCard } from "./ui-contract/components";
 import type { DraftContent } from "./DraftMemory";
+import { SentenceEditor } from "./SentenceReview";
 
 export const canonicalLabels: Record<string, string> = {
   E1: "肺不张",
@@ -26,6 +27,8 @@ type Props = {
   initial?: DraftContent;
   onChange?: (content: DraftContent) => void;
   syncPanel?: ReactNode;
+  sentenceBasis?: { label: string; texts: Record<string, string> } | null;
+  readOnly?: boolean;
 };
 
 export function ScoreExplanation() {
@@ -53,6 +56,8 @@ export function Review({
   initial,
   onChange,
   syncPanel,
+  sentenceBasis,
+  readOnly = false,
 }: Props) {
   const [items, setItems] = useState<Record<string, Item>>(() =>
     Object.fromEntries(
@@ -67,10 +72,12 @@ export function Review({
     ),
   );
   const [note, setNote] = useState(initial?.note ?? "");
+  const [sentenceItem, setSentenceItem] = useState<string | null>(null);
   const itemsRef = useRef(items);
   const noteRef = useRef(note);
   const reasonNodes = useRef(new Map<string, HTMLTextAreaElement>());
   function update(reference: string, changes: Partial<Item>) {
+    if (readOnly) return;
     const next = {
       ...itemsRef.current,
       [reference]: { ...itemsRef.current[reference], ...changes },
@@ -142,6 +149,12 @@ export function Review({
               <span className="review-mobile-heading" aria-hidden="true">项目</span>
               <strong>{original.label}（{original.reference}）</strong>
               <p>{original.score === null ? "缺失" : original.score.toFixed(4)}</p>
+              {!readOnly && <Button
+                size="small"
+                aria-label={`按句对照并编辑${original.label}`}
+                aria-expanded={sentenceItem === original.reference}
+                onClick={() => setSentenceItem(sentenceItem === original.reference ? null : original.reference)}
+              >按句对照</Button>}
             </div>
             <div>
             <span className="review-mobile-heading" aria-hidden="true">对「模型输出与解释」的意见</span>
@@ -155,6 +168,7 @@ export function Review({
                       name={`opinion-${original.reference}`}
                       value={opinion}
                       checked={item.opinion === opinion}
+                      disabled={readOnly}
                       onChange={() => update(original.reference, { opinion })}
                     />{" "}
                     {opinion}
@@ -180,6 +194,7 @@ export function Review({
                 else reasonNodes.current.delete(original.reference);
               }}
               value={item.reason}
+              readOnly={readOnly}
               onChange={(e) =>
                 update(original.reference, { reason: e.target.value })
               }
@@ -195,7 +210,26 @@ export function Review({
               </p>
             )}
             </div>
-
+            {sentenceItem === original.reference && !readOnly && (
+              <div className="review-compare">
+                <SentenceEditor
+                  key={original.reference}
+                  label={original.label}
+                  reference={original.reference}
+                  current={item.text}
+                  machineText={original.text}
+                  basis={sentenceBasis === undefined
+                    ? { label: "机器原稿", text: original.text }
+                    : sentenceBasis && { label: sentenceBasis.label, text: sentenceBasis.texts[original.reference] ?? "" }}
+                  onLocate={() => onLocate(original.reference)}
+                  onApply={(before, after) => {
+                    if (itemsRef.current[original.reference].text !== before) return false;
+                    update(original.reference, { text: after });
+                    return true;
+                  }}
+                />
+              </div>
+            )}
           </section>
         );
       })}
@@ -206,6 +240,7 @@ export function Review({
           placeholder="总体备注（可选）"
           maxLength={8192}
           value={note}
+          readOnly={readOnly}
           onChange={(e) => {
             noteRef.current = e.target.value;
             setNote(e.target.value);
@@ -215,7 +250,7 @@ export function Review({
         />
       </SurfaceCard>
       <details className="ui-native-disclosure review-editors">
-        <summary><DownOutlined aria-hidden="true" />编辑人工解释</summary>
+        <summary><DownOutlined aria-hidden="true" />{readOnly ? "查看人工解释" : "编辑人工解释"}</summary>
         {originals.map(({ reference, label }) => (
           <div key={reference}>
             <label className="review-label" htmlFor={`review-edit-${reference}`}>{label}的人工解释</label>
@@ -223,6 +258,7 @@ export function Review({
               id={`review-edit-${reference}`}
               maxLength={8192}
               value={items[reference].text}
+              readOnly={readOnly}
               onChange={event => update(reference, { text: event.target.value })}
               autoSize={{ minRows: 2 }}
             />
