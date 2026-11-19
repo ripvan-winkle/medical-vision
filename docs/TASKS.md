@@ -6,7 +6,7 @@
 - 2026-11-19，Lead 和 Dev 已从主目录 `dev` 的 `12663c3acd5b0f9f178741a71877d5440de91113` 领取 V25-01–04。Lead 从统一入口核对了样例 1 的 E4 与原始标注，并只读留存五例的 Run、25 项分数和旧报告基准。候选与复验见本节验收记录。[统一执行单](versions/v0.25/development-handoff.md)
 - v0.27「连续追问的来源与质量」已由 Owner 签收。普通站真实两轮通过，固定题跨三批线上累计 9/10，共 18 次。N08 以修复后逐字回放真实原答作为第十题的签收依据，原线上失败留存。签收新增调用 0 次，真实入口关闭。[真实十题验收与签收](acceptance/v0.27/LIVE-ACCEPTANCE.md) · [本地复验](acceptance/v0.27/LEAD-REPORT.md) · [逐版计划](versions/v0.25-v0.33-gap-closure.md)
 - v0.28「读知识时继续问」已由 Owner 签收，应用候选 `b4cb6ee`。知识抽屉、独立问答、个人历史、摘要及失败恢复通过 K01–K08。普通样例站备份后升至 022，从统一入口复验桌面、390px 和 v0.27 原两轮。外部模型调用 0 次。[v0.28 复盘](versions/v0.28-retrospective.md) · [验收与本机步骤](acceptance/v0.28/LEAD-REPORT.md)
-- 当前包 v0.29「从待核对句写成个人版本」完成 Dev 自测和 Lead 技术验收，待 Owner 签收。J01–J08 覆盖句级回证、第一笔修改和身份、常驻追问和历史、正式保存及恢复。统一入口已使用候选重启，普通库仍为 022，旧问答、摘要、版本和报告读回一致，外部模型调用 0 次。[v0.29 执行单](versions/v0.29/development-handoff.md) · [独立验收与本机步骤](acceptance/v0.29/LEAD-REPORT.md)
+- v0.29「从待核对句写成个人版本」已由 Owner 签收，应用候选 `aad9c99`。J01–J08 覆盖句级回证、草稿身份、常驻追问和历史、正式保存及恢复。普通库仍为 022，旧问答、摘要、版本和报告读回一致，外部模型调用 0 次。[v0.29 复盘](versions/v0.29-retrospective.md) · [独立验收与本机步骤](acceptance/v0.29/LEAD-REPORT.md)
 
 - v0.26 应用候选 `16c01e5` 已进入 `origin/dev`。普通入口的 PNG／JPEG 从文件选择器到本机 CV、五项、人工 v1、Check 及固定报告均通过。隔离失败、恢复和合成资料验证已复跑。[Lead 验收](acceptance/v0.26/LEAD-REPORT.md) · [v0.27 执行单](versions/v0.27/development-handoff.md)
 
