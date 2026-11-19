@@ -4,6 +4,8 @@
 
 [需求 PRD](docs/PRD.md) · [研究样例 1 点击手册](docs/acceptance/v0.9-v0.17/SAMPLE-WALKTHROUGH.md) · [整体验收](docs/acceptance/v0.9-v0.17/USER-REVIEW.md) · [81 张原型](docs/acceptance/v0.9-v0.17/PROTOTYPE-MATRIX.md)
 
+`dev` 与 `origin/dev` 用于日常开发和本地验收。`main` 与 `origin/main` 用于生产发布。验收通过的开发变更归档到 `dev`，快进推送到 `origin/dev`。生产合并和上线按单独授权执行。
+
 <a id="integrated-acceptance"></a>
 
 ## 本机统一启动入口

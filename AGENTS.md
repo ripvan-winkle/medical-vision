@@ -1,6 +1,7 @@
 # Medical Vision 项目约定
 
 - 本机的开发、启动和 Owner 验收入口统一为 `/Users/winkle/project/medical_ai/medical-vision` 的 `dev` 分支。临时工作区只用于隔离验证，交接前将验收版本合回主目录并从该目录重新启动。[本机启动](README.md#integrated-acceptance)
+- `dev` 跟踪 `origin/dev`，用于开发、验收与归档。`main` 跟踪 `origin/main`，用于经 Owner 授权的生产发布。开发交付提交到 `dev`，快进推送到 `origin/dev`，并核对两端提交和主工作区状态。面向 Owner 的手册一律使用主目录和统一端口，临时地址只保留在隔离验证证据中。
 
 - 项目通用交互约定见 [交互样式记录](docs/product/interaction-style-notes.md)。“返回 icon-btn”复用 `BackIconButton`，由使用处传入要返回的站内页面。
 

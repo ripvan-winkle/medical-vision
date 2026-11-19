@@ -1,6 +1,6 @@
 # 用 review_a 从研究样例 1 开始验收 v0.17
 
-[打开本机 v0.17 样例验收站](http://127.0.0.1:15173/)。用 **review_a** 和你原来的测试密码登录。当前 15173 从主目录的 `dev` 提供页面，连到独立的 v0.17 样例库。
+[打开本机统一样例站](http://127.0.0.1:15173/)。用 **review_a** 和你原来的测试密码登录。前端与 API 都从 `/Users/winkle/project/medical_ai/medical-vision` 的 `dev` 启动，使用现有样例库。启动步骤见 [README](../../../README.md#integrated-acceptance)。
 
 这个入口包含 v0.17 发布内容和你在本地修的登录页面，显示原来五张已批准的胸片。样例分析运行本机 CV，解释和追问在本机处理。新站的记录存到独立库，旧站的历史留在原来的库。[PRD 需求](../../PRD.md) · [81 张原型](PROTOTYPE-MATRIX.md)
 
