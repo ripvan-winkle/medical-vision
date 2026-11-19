@@ -1,0 +1,5 @@
+f6f82dd574ed0ef2ee5d571406a0d1b64a9d22bf076c3a39d925ee720f46d9dc  apps/web/src/Report.tsx
+0245a17f8ffa89a71f8de7b19896310c4702f7e8fdf24809594d96b2772dc493  apps/web/src/Report.test.tsx
+8558ea15b8f667d061258df443e7ab9746fc08cadeacd64a854c3ef3b1c040b4  apps/web/src/report/print.css
+8ed75fc1e13b3a64f1d147637d18fe64e1373df884739375a7f435fb0e2ca4a2  apps/web/src/report/reportPresentation.ts
+635e7ff09c513b849916721f85628b6f98f4c710046d125975fe644d959b87b9  docs/acceptance/v0.31/DEV-REPORT.md

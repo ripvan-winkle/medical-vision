@@ -1,12 +1,12 @@
 import { SummaryList } from "./SummaryList";
 import { useEffect, useRef, useState } from "react";
 import {
-  exportSnapshot, fullPresentation, presentationKey, readPresentation, reportSections,
+  exportSnapshot, fullPresentation, presentationKey, reportSections,
   type ReportPresentation, type ReportSection,
 } from "./report/reportPresentation";
 import "./report/print.css";
 import { useLocation, useNavigate, useParams } from "react-router";
-import { Modal } from "antd";
+import { Checkbox, Modal, Select } from "antd";
 import { useDraftMemory, readMarker, readSaveMarker } from "./DraftMemory";
 import { request } from "./identity";
 import { RouteButton } from "./RouteButton";
@@ -109,6 +109,11 @@ function ReportView({
     data: ReportSnapshot;
   } | null>(null);
   const [presentation, setPresentation] = useState<{key: string; data: ReportPresentation} | null>(null);
+  const [paperPreview, setPaperPreview] = useState(false);
+  const paper = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (paperPreview) paper.current?.scrollIntoView?.({ block: "start" });
+  }, [paperPreview]);
   const presentationRef = useRef(presentation);
   presentationRef.current = presentation;
   const [message, setMessage] = useState("");
@@ -269,7 +274,8 @@ function ReportView({
         throw new Error("binding");
       const data = createReportSnapshot(input);
       const key = presentationKey(owner,data);
-      setPresentation({key,data:readPresentation(key,data)});
+      setPresentation({key,data:fullPresentation(data)});
+      setPaperPreview(false);
       setReport({ owner, data });
     } catch (e) {
       if (!signal.aborted && generation.current === n) {
@@ -383,12 +389,14 @@ function ReportView({
     const next = { key:layout.key, data };
     presentationRef.current = next;
     setPresentation(next);
-    try { sessionStorage.setItem(next.key, JSON.stringify(data)); } catch { /* Keep current preview. */ }
   }
   const shownSummary = visible?.summary?.filter(item => shown?.presentation.summaryItemIds.includes(item.id));
 
   const footer = visible && !blocked && (
     <div className="report-output-actions">
+      <Button disabled={busy} aria-pressed={paperPreview} onClick={() => setPaperPreview(value => !value)}>
+        {paperPreview ? "返回栏目设置" : "查看纸张预览"}
+      </Button>
       <Button
         type="primary"
         disabled={busy}
@@ -429,7 +437,7 @@ function ReportView({
         <p role="status">正在验证会话…</p>
       ) : (
         <div
-          className="report-layout"
+          className={paperPreview && visible ? "report-layout is-paper-preview" : "report-layout"}
           style={{
             width: "100%",
             maxWidth: "100%",
@@ -467,31 +475,30 @@ function ReportView({
                 <p>此版本没有可用的检查尝试，无法选择报告快照。</p>
               ) : (
                 <>
-                  <label htmlFor="report-attempt">检查尝试</label>{" "}
-                  <select
-                    id="report-attempt"
-                    style={{ maxWidth: "100%", minWidth: 0 }}
-                    value={selected}
-                    onChange={(e) => setSelected(e.target.value)}
-                    disabled={busy}
-                  >
-                    <option value="">请选择检查尝试</option>
-                    {scopedAttempts.map((x) => (
-                      <option
-                        value={x.id}
-                        key={x.id}
-                        aria-label={`尝试 ${x.attempt} · ${status[x.status] ?? "未知"} · 创建时间 ${x.createdAt}`}
-                      >
-                        尝试 {x.attempt} · {status[x.status] ?? "未知"}
-                      </option>
-                    ))}
-                  </select>{" "}
-                  <Button
-                    disabled={!selectedAttempt || busy}
-                    onClick={() => void openReport()}
-                  >
-                    {visible ? "切换报告预览" : "打开报告预览"}
-                  </Button>
+                  <div className="report-attempt-controls">
+                    <label htmlFor="report-attempt">检查尝试</label>
+                    <Select
+                      id="report-attempt"
+                      className="report-attempt-select"
+                      aria-label="检查尝试"
+                      placeholder="请选择检查尝试"
+                      value={selected || undefined}
+                      onChange={setSelected}
+                      disabled={busy}
+                      virtual={false}
+                      options={scopedAttempts.map((attempt) => ({
+                        value: attempt.id,
+                        label: `尝试 ${attempt.attempt} · ${status[attempt.status] ?? "未知"}`,
+                        title: `创建时间 ${attempt.createdAt}`,
+                      }))}
+                    />
+                    <Button
+                      disabled={!selectedAttempt || busy}
+                      onClick={() => void openReport()}
+                    >
+                      {visible ? "切换报告预览" : "打开报告预览"}
+                    </Button>
+                  </div>
                   {selectedAttempt && (
                     <p>所选检查创建时间：{selectedAttempt.createdAt}</p>
                   )}
@@ -504,27 +511,26 @@ function ReportView({
                 <fieldset className="report-choices">
                   <legend>展示栏目</legend>
                   {Object.entries(reportSections).map(([id,label]) => (
-                    <label key={id}>
-                      <input type="checkbox" checked={showSection(id as ReportSection)} disabled={busy}
+                    <Checkbox key={id} checked={showSection(id as ReportSection)} disabled={busy}
                         onChange={event=>selectLayout({...layout.data,sections:event.target.checked
-                          ? [...layout.data.sections,id as ReportSection] : layout.data.sections.filter(section=>section!==id)})} />
+                          ? [...layout.data.sections,id as ReportSection] : layout.data.sections.filter(section=>section!==id)})}>
                       {label}
-                    </label>
+                    </Checkbox>
                   ))}
                 </fieldset>
                 {!!visible.summary?.length && <fieldset className="report-choices report-summary-choices" disabled={!showSection("summary") || busy}>
                   <legend>摘要条目</legend>
-                  {visible.summary.map((item,index) => <label key={item.id}>
-                    <input type="checkbox" checked={layout.data.summaryItemIds.includes(item.id)}
+                  {visible.summary.map((item,index) => <Checkbox key={item.id}
+                      disabled={!showSection("summary") || busy} checked={layout.data.summaryItemIds.includes(item.id)}
                       onChange={event=>selectLayout({...layout.data,summaryItemIds:event.target.checked
-                        ? [...layout.data.summaryItemIds,item.id] : layout.data.summaryItemIds.filter(id=>id!==item.id)})} />
+                        ? [...layout.data.summaryItemIds,item.id] : layout.data.summaryItemIds.filter(id=>id!==item.id)})}>
                     <span>{index+1}. {item.kind==="answer" ? "问答" : "知识"} · {item.text}</span>
-                  </label>)}
+                  </Checkbox>)}
                 </fieldset>}
                 <p>JSON 始终包含完整快照，并附本次展示选择。</p>
                 <Button disabled={busy} onClick={()=>selectLayout(fullPresentation(visible))}>恢复完整展示</Button>
               </SurfaceCard>
-              <div className="report-print-content">
+              <div className="report-print-content" ref={paper} aria-label={paperPreview ? "A4 纸张预览" : "报告内容"}>
                 <SurfaceCard
                   title={`固定报告 · 人工 v${visible.revision.number}`}
                 >
@@ -532,6 +538,7 @@ function ReportView({
                     保存于：{visible.revision.savedAt}；报告绑定检查尝试{" "}
                     {visible.check?.attempt}（{visible.check?.id}）。
                   </p>
+                  <p>Check 状态 {status[visible.check?.status ?? ""] ?? "未知"} · 规则 {show(visible.check?.ruleVersion ?? null)}。</p>
                   <p>
                     记录：{visible.binding.recordId}；运行：
                     {visible.binding.runId}
@@ -590,7 +597,6 @@ function ReportView({
                     />
                   )}
                   </>}
-                  {showSection("source") && <>
                   <p>
                     来源：{show(visible.source.label)}（
                     {show(visible.source.kind)}
@@ -610,7 +616,6 @@ function ReportView({
                         : "否"}
                     。
                   </p>
-                  </>}
                   <Disclosure
                     key={visible.binding.attemptId}
                     className="report-json-preview"
@@ -620,28 +625,30 @@ function ReportView({
                   </Disclosure>
                 </SurfaceCard>
                 {showSection("evidence") && <ResultOverviewCard overview={visible.result_overview} />}
-                {showSection("evidence") && visible.items.map((item) => (
+                {(showSection("evidence") || showSection("explanation") || showSection("opinions")) && visible.items.map((item) => (
                   <SurfaceCard
                     key={item.reference}
                     title={`${show(item.label)}（${item.reference}）`}
                   >
-                    <p>
+                    {showSection("evidence") && <p>
                       模型分数（未经校准）：
                       {item.score.state === "present"
                         ? String(item.score.value)
                         : item.score.state === "missing"
                           ? "缺失"
                           : "未知"}
-                    </p>
+                    </p>}
+                    {showSection("explanation") && <>
                     <p style={{ whiteSpace: "pre-wrap" }}>
                       机器原稿：{show(item.originalText)}
                     </p>
                     <p style={{ whiteSpace: "pre-wrap" }}>
                       人工解释：{show(item.humanText)}
                     </p>
-                    <p>
+                    </>}
+                    {showSection("opinions") && <p>
                       意见：{show(item.opinion)}；原因：{show(item.reason)}
-                    </p>
+                    </p>}
                   </SurfaceCard>
                 ))}
                 {showSection("note") && <SurfaceCard title="总体备注">

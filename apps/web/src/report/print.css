@@ -40,6 +40,49 @@
 .report-output-actions {
   justify-content: flex-end;
 }
+.vision-report-dialog .ant-btn {
+  min-height: var(--page-control-height);
+  border-radius: var(--radius-md);
+  font: 14px/22px var(--font-sans);
+}
+.vision-report-dialog .ant-modal-container { border-radius: var(--radius-lg); }
+.report-layout,
+.report-choices .ant-checkbox-wrapper {
+  font: 14px/22px var(--font-sans);
+}
+.report-attempt-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.report-attempt-select {
+  min-width: 0;
+  max-width: 100%;
+  width: 12rem;
+  height: var(--page-control-height);
+  font: inherit;
+}
+.report-attempt-select.ant-select {
+  --ant-select-border-radius: var(--radius-md);
+}
+@media screen {
+  .is-paper-preview .report-controls,
+  .is-paper-preview .report-json-preview { display: none; }
+  .is-paper-preview .report-print-content {
+    max-width: 210mm;
+    min-height: min(297mm, 100vh);
+    margin-inline: auto;
+    padding: min(14mm, 5vw);
+    background: var(--color-bg);
+    border: 1px solid var(--color-border);
+    box-shadow: var(--shadow-card);
+  }
+  .is-paper-preview .report-print-content > .surface-card {
+    border: 0 !important;
+    box-shadow: none !important;
+  }
+}
 
 @media print {
   @page vision-report {
@@ -78,11 +121,15 @@
   }
   .vision-report-dialog-wrap,
   .vision-report-dialog,
+  .vision-report-dialog .ant-modal-container,
+  .vision-report-dialog .ant-modal-content,
   .vision-report-dialog .ant-modal-body {
     inset: auto !important;
     max-height: none !important;
     transform: none !important;
     box-shadow: none !important;
+    outline: none !important;
+    border-radius: 0 !important;
   }
   .app-shell:has(.report-print-content) .app-header,
   .app-shell:has(.report-print-content) .app-sider,
@@ -103,6 +150,7 @@
     display: block;
     color: #000;
     overflow-wrap: anywhere;
+    outline: none;
   }
   .report-image {
     max-width: 100%;
