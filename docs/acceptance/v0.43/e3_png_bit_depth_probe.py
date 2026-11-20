@@ -8,6 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import torch
+from e3_external_png import convert_png
 from PIL import Image, ImageOps
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -27,9 +28,15 @@ def main():
     }
     summaries = {}
     with TemporaryDirectory(prefix="vision-e3-bit-depth-") as folder:
+        folder = Path(folder).resolve()
         for name, image in inputs.items():
-            path = Path(folder).resolve() / f"{name}.png"
-            image.save(path)
+            image.save(folder / f"{name}.png")
+        source = (folder / "raw_16bit.png").read_bytes()
+        converted = convert_png(source, black=0, white=65535)
+        (folder / "converted_16bit.png").write_bytes(converted)
+        scores = {}
+        for name in (*inputs, "converted_16bit"):
+            path = folder / f"{name}.png"
             raw = path.read_bytes()
             with Image.open(path) as decoded:
                 mode = decoded.mode
@@ -38,14 +45,21 @@ def main():
                 )
             result = run_cv(model_dir / "final.manifest.json", model_dir / "final.weights.pt",
                             path, MANIFEST_SHA, WEIGHTS_SHA, hashlib.sha256(raw).hexdigest())
+            scores[name] = result["scores"]
             histogram = prepared.histogram()
             summaries[name] = {
                 "png_bit_depth": raw[24],
                 "pil_mode": mode,
                 "prepared_gray_levels": sum(bool(count) for count in histogram),
                 "prepared_white_fraction": histogram[255] / (224 * 224),
+                "prepared_pixels_sha256": hashlib.sha256(prepared.tobytes()).hexdigest(),
                 "synthetic_e3": result["scores"][ENGLISH_LABELS.index("Effusion")],
             }
+    if summaries["converted_16bit"] != summaries["equivalent_8bit"] or (
+        scores["converted_16bit"] != scores["equivalent_8bit"]
+    ):
+        raise ValueError("converted synthetic input differs from the equivalent 8-bit control")
+    summaries["matches_all_five_scores"] = True
     print(json.dumps(summaries, sort_keys=True, indent=2))
 
 

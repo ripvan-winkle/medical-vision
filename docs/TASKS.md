@@ -2,13 +2,13 @@
 
 ### E3 胸腔积液单项试点 · v0.41 起
 
-**v0.43 本机开发已收口，E3 正式校准待独立数据。** V43-01 准入核查与 V43-04 原分回退已验收；V43-02 拟合、V43-03 封存终测尚未放行，合格独立患者各为 0。深圳 44 张积液标阳片与 88 张同院报告正常对照片已完成实跑，低／中／高分别为 17／12／15 和 81／7／0。132 张已逐片复算。[开发收口](acceptance/v0.43/CLOSEOUT.md) · [对照验收](acceptance/v0.43/SHENZHEN-CONTROL-LEAD-REPORT.md)
+**v0.43 开发完成，进入 Owner 验收。** V43-01 准入核查、V43-04 原分回退和外部 16 位 PNG 的离线合成验证已完成。V43-02 拟合与 V43-03 封存终测各有 0 名已核合格患者，待数据放行。深圳 44 张积液标阳片与 88 张同院报告正常对照片已完成实跑，低／中／高分别为 17／12／15 和 81／7／0。132 张已逐片复算。[本机验收步骤](acceptance/v0.43/OWNER-ACCEPTANCE.md) · [开发收口](acceptance/v0.43/CLOSEOUT.md) · [对照验收](acceptance/v0.43/SHENZHEN-CONTROL-LEAD-REPORT.md)
 
 2026-11-20 已按 Owner 审定的英文稿发送至论文指定的数据联系人 Joseph Chang，发件箱已核对收件人和主题。当前待回信，技术状态为**待补证**。论文报告 600 张（286 阳、314 阴），Vision 已核合格的开发和封存终测患者仍各为 0。收到回执后，由 Vision Lead 核对用途、可执行环境、患者独立性、逐片成人 PA、同片专家阳阴参考及抽样证据，并记录「可启动获准的片级探索／待补证／可提交正式开发准入评审」。资料须留在来源方时，沿用域内代跑与聚合回执。[回执模板](acceptance/v0.43/E3-EXTERNAL-PRESCREEN.md#第一封回信怎么收) · [三种处理状态](acceptance/v0.43/E3-EXTERNAL-PRESCREEN.md#三种处理状态) · [域内代跑](acceptance/v0.43/E3-EXTERNAL-PRESCREEN.md#域内代跑聚合回执)
 
 深圳低分组的标注面积中位数更小，仍有大面积低分个案，留待有同片参考时按这两种情况核查。[低分复算与复核重点](acceptance/v0.43/CLOSEOUT.md#低分标阳的区域核查)
 
-Chang 回信作为并行资料入口。已核 X-Raydar 与 PadChest-GR 的公开资料和正式准入缺项。冻结 worker 的 16 位 PNG 直接输入已用合成梯度复现灰阶坍缩；并行推进外部格式的输入验证，来源审查与工程检查随各自证据推进。[本机执行预检](acceptance/v0.43/E3-EXTERNAL-PRESCREEN.md#本机执行预检) · [并行资料路径](acceptance/v0.43/E3-EXTERNAL-PRESCREEN.md#并行资料路径与高位深输入)
+Chang 回信作为并行资料入口。已核 X-Raydar 与 PadChest-GR 的公开资料和正式准入缺项。对冻结 worker 的 16 位 PNG 直接输入灰阶坍缩，新增离线转换工具，合成梯度转换后与 8 位对照的预处理像素和五项分数完全一致。待获准真实资料后核对来源的灰阶映射。[本机执行预检](acceptance/v0.43/E3-EXTERNAL-PRESCREEN.md#本机执行预检) · [并行资料路径](acceptance/v0.43/E3-EXTERNAL-PRESCREEN.md#并行资料路径与高位深输入)
 
 2026-11-20，Owner 确认先看 E3 一项。Vision lead 接 v0.41，拆给 Dev 启动专家判读清单核对与 RAG 接口准备，分别提交人数缺口和隔离验证证据；medical-llm lead 负责规划固定课题、低权限角色、E3 资料与跨服务联调条件。v0.42 以真实双轮回证收口，v0.43 依独立数据决定 E3 能否展示；后续各版分别独立验收。[本轮执行与验收](versions/v0.41-v0.43-e3-pilot.md) · [已有弱标签结果](acceptance/rag-calibration-feasibility/README.md)
 
