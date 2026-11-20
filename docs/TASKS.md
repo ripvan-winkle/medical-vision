@@ -2,6 +2,8 @@
 
 ### E3 胸腔积液单项试点 · v0.41 起
 
+深圳外部阳性片探索已完成独立复算。44 张有积液标注的成人正面片全部成功打分，低／中／高分别为 17／12／15 张。逐片证实 PA 的数量为 0，正式校准继续待独立阳阴队列。Chang 600 张队列申请稿待 Owner 审阅。[实跑验收](acceptance/v0.43/SHENZHEN-OWNER-REVIEW.md) · [申请稿](acceptance/v0.43/E3-CHANG-REQUEST-DRAFT.md)
+
 2026-11-20，Owner 确认先看 E3 一项。Vision lead 接 v0.41，拆给 Dev 启动专家判读清单核对与 RAG 接口准备，分别提交人数缺口和隔离验证证据；medical-llm lead 负责规划固定课题、低权限角色、E3 资料与跨服务联调条件。v0.42 以真实双轮回证收口，v0.43 依独立数据决定 E3 能否展示；后续各版分别独立验收。[本轮执行与验收](versions/v0.41-v0.43-e3-pilot.md) · [已有弱标签结果](acceptance/rag-calibration-feasibility/README.md)
 
 v0.41 已完成 Dev 交付并通过 Lead 隔离复验，待 Owner 签收。Lead 核对续问无新命中时仍回证首轮两段原文、撤权停止展示、并发同键只发起一次，以及按原操作查回原生状态。独立复算了已探索的 1,500 人及剩余的 3,437 名候选，当前已核合格的独立开发和最终测试各 0 人。E3 继续使用原始研究分数。[开发执行单](versions/v0.41/development-handoff.md) · [独立复验](acceptance/v0.41/LEAD-REPORT.md) · [数据准入复核](acceptance/v0.41/LEAD-DATA.md)
