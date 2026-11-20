@@ -1,0 +1,15 @@
+{
+  "E3_ordinary_display": "0.6880",
+  "E3_raw_decimal_from_frozen_scores": "0.6880325675010681",
+  "all_five_local_explanations_match": true,
+  "all_five_raw_values_match": true,
+  "archived_ui_matches_run": true,
+  "authentication": "fixture for the existing isolated owner; no login or lifespan",
+  "external_http_requests": 0,
+  "formal_frequency_present": false,
+  "report_sha256": "9524e83849898dc5d823bd3deb88a201e4b5450565132014619b71600c2ce5cc",
+  "same_report_bytes": true,
+  "sql_select_statements": 12,
+  "sql_write_statements": 0,
+  "stored_v42_turns_match": 2
+}

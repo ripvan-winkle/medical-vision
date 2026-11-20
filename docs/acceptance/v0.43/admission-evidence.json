@@ -1,0 +1,154 @@
+{
+  "additional_legacy_evaluations": {
+    "benchmark_extra_patients": 0,
+    "candidate_overlap_patients": {
+      "benchmark_validation": 120,
+      "legacy_official_test": 1760,
+      "legacy_validation": 1677
+    },
+    "evaluation_image_counts": {
+      "benchmark_validation": 512,
+      "legacy_official_test": 25596,
+      "legacy_validation": 8654
+    },
+    "excluded_unique_patients": 3437,
+    "input_paths_relative_to_data_root": {
+      "benchmark_model": "runs/benchmark-20260920-mps-v2/batch-16/profile.manifest.json",
+      "benchmark_report": "runs/benchmark-20260920-mps-v2/batch-16/profile.evaluation.json",
+      "benchmark_split": "runs/benchmark-20260920-mps-v2/benchmark-split.json",
+      "legacy_model": "runs/final-20260920-mps-v2-001/final.manifest.json",
+      "legacy_official_list": "raw/nih-cxr14/test_list.txt",
+      "legacy_official_report": "runs/final-20260920-mps-v2-001/official-test.evaluation.json",
+      "legacy_split": "derived/nih-cxr14-split-manifest.json",
+      "legacy_split_summary": "derived/nih-cxr14-split-summary.json",
+      "legacy_validation_report": "runs/final-20260920-mps-v2-001/final.evaluation.json"
+    },
+    "legacy_validation_and_official_overlap": 0,
+    "per_label_report_support_matches_manifests": true,
+    "residual_after_additional_verified_evaluations": 0,
+    "sha256": {
+      "benchmark_model": "266a8eff7b0529cfea77e4a0d53bf8e9f14764b03343ed8ad107e09521575e80",
+      "benchmark_report": "769365b9380165d84f0e580a50ddb50fbc938caf52814364566819f24d702b3b",
+      "benchmark_split": "eb8be11984e583a439131bf6ddef41a0d2227a360eac5baf5892007a02778fc1",
+      "legacy_model": "980e8c74b0dcdc498d1a9ab2bab740785aa4c23afe01068f3e5456355ffac78b",
+      "legacy_official_list": "38ca5ef7f756092946f57c1a59faca882ed589a1ab1f72590b45dc06c6d5e1cc",
+      "legacy_official_report": "2d4d41360d05f78ab7db909a7a0e64883c1def9a1128250b104e147a9eb56263",
+      "legacy_split": "ddcb5940d9892b605c78d5d112796f501eee129f3955452112d88014b4e185e2",
+      "legacy_split_summary": "933dab5a5c56814749bd7dfcd417e8dfd289d880c45d420cff9062fb16f61ab6",
+      "legacy_validation_report": "3d4d9f5784582657c5e6cde455011ce21f7c0fceb0f02f0ddaec537479dc272d"
+    }
+  },
+  "admission": {
+    "development": {
+      "reference": {
+        "indeterminate": null,
+        "missing": null,
+        "negative": null,
+        "positive": null
+      },
+      "verified_eligible_patients": 0
+    },
+    "test": {
+      "reference": {
+        "indeterminate": null,
+        "missing": null,
+        "negative": null,
+        "positive": null
+      },
+      "verified_eligible_patients": 0
+    }
+  },
+  "frozen": {
+    "additional_same_patient_images_after_exploration_exclusion": 7793,
+    "adult_pa_images_after_exploration_exclusion": 11230,
+    "adult_pa_images_before_exploration_exclusion": 15999,
+    "anonymous_weak_exploration_excluded": 1500,
+    "cost_unit": "per eligible index film per independent reading, plus one adjudication when required",
+    "historical_exclusion_counts": {
+      "demonstrations": 5,
+      "historical_holdout": 5068,
+      "selection": 5068,
+      "training": 15204,
+      "weak_exploration": 1500
+    },
+    "input_sha256": {
+      "holdout_manifest": "bb7fa91990b4749ee79e559cadd5e82fb95362a4b2bddaab52fc371a4afb8bc0",
+      "source_metadata": "c69a6daca3549af707ca9cacbdf9f9a7b6a9188e8c61157df653520bb72d8eb1",
+      "train_dev_manifest": "63e84fdd8e30b9526b47a0ddb7933e8c28770011c36fd0e19e0c1779533cbac8"
+    },
+    "minimum_final_test_patients": 1155,
+    "minimum_negative_per_split": 200,
+    "minimum_positive_per_split": 200,
+    "reference_status": "unavailable",
+    "residual_adult_pa_index_patients": 3437
+  },
+  "reference_discovery": {
+    "data_root": {
+      "nih_all_findings_named_artifacts": 0,
+      "test_individual_readers.csv": 0,
+      "test_labels.csv": 0,
+      "vindr_named_artifacts": 0
+    },
+    "vision_storage": {
+      "nih_all_findings_named_artifacts": 0,
+      "test_individual_readers.csv": 0,
+      "test_labels.csv": 0,
+      "vindr_named_artifacts": 0
+    }
+  },
+  "synthetic_only": {
+    "aggregate": {
+      "patient_flow": {
+        "additional_same_patient_roster_images": 1,
+        "development_test_overlap_patients": 1,
+        "historically_exposed_patients": 1,
+        "linked_unique_patients": 4,
+        "roster_rows": 7,
+        "unknown_or_unlinked_roster_rows": 1,
+        "unknown_reading_rows": 1
+      },
+      "splits": {
+        "development": {
+          "additional_minimum": {
+            "negative": 200,
+            "positive": 200
+          },
+          "eligible_unique_patients": 1,
+          "reference": {
+            "indeterminate": 0,
+            "missing": 1,
+            "negative": 0,
+            "positive": 0
+          }
+        },
+        "test": {
+          "additional_minimum": {
+            "negative": null,
+            "positive": null
+          },
+          "eligible_unique_patients": 1,
+          "reference": {
+            "indeterminate": null,
+            "missing": null,
+            "negative": null,
+            "positive": null
+          }
+        }
+      }
+    },
+    "custodian_test_aggregate": {
+      "additional_minimum": {
+        "negative": 200,
+        "positive": 199
+      },
+      "eligible_unique_patients": 1,
+      "reference": {
+        "indeterminate": 0,
+        "missing": 0,
+        "negative": 0,
+        "positive": 1
+      }
+    },
+    "developer_rejects_test_rows": true
+  }
+}

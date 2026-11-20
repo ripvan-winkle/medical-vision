@@ -1,0 +1,6 @@
+f762c85ca78e48077a1212200c9e5a67a9b464ae5652765f024942ffcaf1cf1a  docs/acceptance/v0.43/DEV-REPORT.md
+ea72232f6f614e2c5aeea15f7cb85e6e15c02db5e5d4850ad50cd90f1e06c6cd  docs/acceptance/v0.43/LOCAL-REVIEW.md
+233a0c7e251b10bcce49ffe50fd4fcaffa64c4afc33e263730ffdb074ffa77e7  docs/acceptance/v0.43/recount_admission.py
+d18f4c87b4983b7ce7407200849d8fdff5d16f8fbabb94398921b094d2a22c68  docs/acceptance/v0.43/read_only_regression.py
+5527b09eec9255bf95326e09b772ecca6c7bed280688dc2c0ceef60db84d1537  docs/acceptance/v0.43/admission-evidence.json
+2c905dab656e8cb7147dadad9585659fcd9ca710ccb87a40f402c48d98ecb4a2  docs/acceptance/v0.43/ordinary-regression-evidence.json
