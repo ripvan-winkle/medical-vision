@@ -8,7 +8,7 @@
 
 深圳低分组的标注面积中位数更小，仍有大面积低分个案，留待有同片参考时按这两种情况核查。[低分复算与复核重点](acceptance/v0.43/CLOSEOUT.md#低分标阳的区域核查)
 
-Chang 原邮件会话再次核对，仍待回信。域内代跑已完成本机合成输入预检，冻结模型、第三项 E3、重复出分和错误输入拒绝均核对。下一步等待对方确认允许的环境、用途及数据范围。[执行预检](acceptance/v0.43/E3-EXTERNAL-PRESCREEN.md#本机执行预检)
+Chang 回信作为并行资料入口。已核 X-Raydar 与 PadChest-GR 的公开资料和正式准入缺项。冻结 worker 的 16 位 PNG 直接输入已用合成梯度复现灰阶坍缩；并行推进外部格式的输入验证，来源审查与工程检查随各自证据推进。[本机执行预检](acceptance/v0.43/E3-EXTERNAL-PRESCREEN.md#本机执行预检) · [并行资料路径](acceptance/v0.43/E3-EXTERNAL-PRESCREEN.md#并行资料路径与高位深输入)
 
 2026-11-20，Owner 确认先看 E3 一项。Vision lead 接 v0.41，拆给 Dev 启动专家判读清单核对与 RAG 接口准备，分别提交人数缺口和隔离验证证据；medical-llm lead 负责规划固定课题、低权限角色、E3 资料与跨服务联调条件。v0.42 以真实双轮回证收口，v0.43 依独立数据决定 E3 能否展示；后续各版分别独立验收。[本轮执行与验收](versions/v0.41-v0.43-e3-pilot.md) · [已有弱标签结果](acceptance/rag-calibration-feasibility/README.md)
 
