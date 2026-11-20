@@ -63,13 +63,15 @@
   overflow-wrap: anywhere;
 }
 .followups-compact-composer {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  background: var(--color-bg, white);
-  padding: 4px 0;
+  display: grid;
+  gap: 8px;
+  padding-block: 4px 8px;
 }
 .followups-compact-composer > p { margin: 0; }
+.followups-compact-composer .followups-suggestions {
+  justify-content: flex-start;
+  margin-bottom: 0;
+}
 .research-sentence-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .research-sentence-text mark { background: #fff1b8; color: var(--color-text); }
 .research-sentence-evidence {

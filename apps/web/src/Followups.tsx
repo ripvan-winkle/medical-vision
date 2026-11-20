@@ -294,6 +294,8 @@ export function Followups({
   const [historySelection, setHistorySelection] = useState<{ from: string; key: string } | null>(null);
   const [historyReference, setHistoryReference] = useState<string | null>(null);
   const [ownReference, setOwnReference] = useState<string | null>(null);
+  const [compactSubmission, setCompactSubmission] = useState<string | null>(null);
+  const compactResponse = useRef<HTMLElement>(null);
   const activeReference = ownReference ?? (/^E[1-5]$/.test(questionTarget ?? "") ? questionTarget! : "E1");
   function clearComposer() {
     setQuestion("");
@@ -301,6 +303,7 @@ export function Followups({
     setNotice("");
   }
   useEffect(() => {
+    setCompactSubmission(null);
     setOwnReference(null);
     setQuestion("");
     setQuotes([]);
@@ -437,6 +440,18 @@ export function Followups({
     items = current?.value?.items ?? [],
     pending = items.some((x) => x.status === "pending");
   const visibleTurns = recordId && !historyMode ? recordItems : items;
+  const completedCompactTurn = compact && conversationOpen && current?.status === "ready"
+    ? visibleTurns.find(turn => turn.operation_id === compactSubmission && turn.status !== "pending")
+    : undefined;
+  useEffect(() => {
+    if (!completedCompactTurn) return;
+    const answer = compactResponse.current;
+    const panel = answer?.closest<HTMLElement>(".followups");
+    if (!answer || !panel) return;
+    panel.scrollTop += answer.getBoundingClientRect().top - panel.getBoundingClientRect().top - 12;
+    answer.focus({ preventScroll: true });
+    setCompactSubmission(null);
+  }, [completedCompactTurn]);
   const pollingRecord = recordTimeline?.value?.items.slice(0, 20).some(turn => turn.status === "pending");
   const choices = draftChoices?.scope === draftScope ? draftChoices.data : undefined;
   const otherConversations = choices?.conversations?.filter(
@@ -476,13 +491,13 @@ export function Followups({
     try { sessionStorage.setItem(basisKey, "machine"); } catch { /* Current session retains the choice. */ }
   }, [basisKey, overviewQuestion]);
   useEffect(() => {
-    if (!overviewQuestion || !conversationOpen || base !== "machine" || readOnly ||
+    if (compact || !overviewQuestion || !conversationOpen || base !== "machine" || readOnly ||
         current?.status !== "ready" || focusedOverview.current === overviewQuestion) return;
     const composer = document.getElementById("followup-question");
     if (!composer) return;
     composer.focus();
     focusedOverview.current = overviewQuestion;
-  }, [base, conversationOpen, current?.status, overviewQuestion, readOnly]);
+  }, [base, compact, conversationOpen, current?.status, overviewQuestion, readOnly]);
   useEffect(() => {
     if ((!pending && !pollingRecord) || !active || !conversationOpen) return;
     const t = setTimeout(() => setReload((x) => x + 1), 1000);
@@ -556,6 +571,7 @@ export function Followups({
       setNotice("浏览器无法保存操作标识，暂不能安全提交，请检查浏览器存储。");
       return;
     }
+    if (compact) setCompactSubmission(marker.key);
     onSent?.();
     void perform(root, {
       base, question: q,
@@ -637,15 +653,16 @@ export function Followups({
         <p>原稿或证据尚未就绪，暂不能追问。</p>
       </SurfaceCard>
     );
-  const composer = <form className="followups-composer" onSubmit={event => { event.preventDefault(); send(); }}>
-    {recordId && <div className="generation-mode-controls">
+  const modeControls = recordId && <div className="generation-mode-controls">
       <label><Switch size="small" aria-label="使用生成服务" checked={mode !== "local"} disabled={pending || busy === scope}
         onChange={enabled => setMode(enabled ? "qwen" : "local")} /> 使用生成服务</label>
       <label><Switch size="small" aria-label="知识增强" checked={mode === "knowledge"} disabled={mode === "local" || pending || busy === scope}
         onChange={enabled => setMode(enabled ? "knowledge" : "qwen")} /> 知识增强</label>
       <span>当前模式 {generationModeLabels[mode]}</span>
       {modeNotice && <p role="status">{modeNotice}</p>}
-    </div>}
+    </div>;
+  const composer = <form className="followups-composer" onSubmit={event => { event.preventDefault(); send(); }}>
+    {!compact && modeControls}
     {!!quotes.length && <div className="followup-quote-tags" aria-label="已引用文字">
       {quotes.map((quote, index) => <span className="followup-quote-tag" key={`${quote.run_id}:${quote.reference}:${quote.start}:${quote.end}:${quote.body_sha256}`}>
         <span>{quote.text}</span><Button type="text" size="small" aria-label={`移除引用 ${index + 1}`}
@@ -669,13 +686,50 @@ export function Followups({
       发送问题
     </Button>
   </form>;
+  const questionEntry = <>
+    <div className="followups-suggestions" aria-label="建议问题（选择后可修改）">
+      {[
+        `${activeReference} 的分数和来源是什么？`,
+        `${activeReference} 的${canonicalLabels[activeReference]}是什么意思？`,
+        `${activeReference} 和样例原标注如何对照？`,
+      ].map(text => (
+        <Button size="small" key={text} disabled={pending} onClick={() => setQuestion(text)}>{text}</Button>
+      ))}
+    </div>
+    {notice && <p role="alert">{notice}</p>}
+    {composer}
+  </>;
+  const basisLabel = <p>当前依据：{current?.value?.label}{historyMode || current?.value?.read_only ? "（只读）" : ""}</p>;
+  const sources = conversationOpen && current?.value?.body_key && (
+    <FollowupSources
+      key={`sources:${scope}:${current.value.body_key}`}
+      runId={runId}
+      base={base}
+      bodyKey={current.value.body_key}
+      reference={readOnly ? historyReference ?? activeReference : activeReference}
+      onReferenceChange={reference => {
+        if (readOnly) {
+          setHistoryReference(reference);
+          return;
+        }
+        clearOverviewQuestion?.();
+        setOwnReference(reference);
+        clearComposer();
+      }}
+      onIdentityFailure={onIdentityFailure}
+    />
+  );
   return (
     <SurfaceCard
       className="followups"
-      title="证据追问"
+      title={compact && questionTarget ? `追问${canonicalLabels[activeReference]}（${activeReference}）` : "证据追问"}
       description={compact ? undefined : "可选择同步草稿、机器原稿或正式版本作为依据。"}
       style={compact ? { overflow: "auto" } : undefined}
     >
+      {compact && current?.status === "ready" && <div className="followups-compact-composer">
+        {basisLabel}
+        {!readOnly && questionEntry}
+      </div>}
       <div className="followups-context">
         <label htmlFor="followup-base">正文依据</label>
         <Select
@@ -730,10 +784,7 @@ export function Followups({
       )}
       {current?.status === "ready" && (
         <>
-          <div className={compact ? "followups-compact-composer" : undefined}>
-            <p>当前依据：{current.value?.label}{historyMode || current.value?.read_only ? "（只读）" : ""}</p>
-            {compact && !readOnly && !recordId && <>{notice && <p role="alert">{notice}</p>}{composer}</>}
-          </div>
+          {!compact && basisLabel}
           {conversationOpen && otherConversations && (
             <Disclosure label={`本次运行的其他正文对话（${otherConversations.length}）`}>
               {otherConversations.length ? otherConversations.map(item => (
@@ -745,25 +796,7 @@ export function Followups({
               )) : <p>其他正文暂无可回访对话。</p>}
             </Disclosure>
           )}
-          {conversationOpen && current.value?.body_key && (
-            <FollowupSources
-              key={`sources:${scope}:${current.value.body_key}`}
-              runId={runId}
-              base={base}
-              bodyKey={current.value.body_key}
-              reference={readOnly ? historyReference ?? activeReference : activeReference}
-              onReferenceChange={reference => {
-                if (readOnly) {
-                  setHistoryReference(reference);
-                  return;
-                }
-                clearOverviewQuestion?.();
-                setOwnReference(reference);
-                clearComposer();
-              }}
-              onIdentityFailure={onIdentityFailure}
-            />
-          )}
+          {!compact && sources}
           {conversationOpen && current.value?.body_key && modeProfile?.scope === recordScope && modeProfile.e3 && (
             <E3Pilot key={`e3-pilot:${scope}:${current.value.body_key}`} runId={runId}
               base={current.value.base} bodyKey={current.value.body_key} readOnly={Boolean(readOnly)}
@@ -777,13 +810,14 @@ export function Followups({
             <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={recordId && !historyMode ? "本张影像还没有追问。" : "当前正文还没有追问。"} />
           )}
           {conversationOpen && <div className="followup-thread" aria-label="影像对话消息">
-            {visibleTurns.map((turn) => {
+            {(compact ? [...visibleTurns].reverse() : visibleTurns).map((turn) => {
               const turnRun = turn.run_id ?? runId, turnBase = turn.base ?? base;
               const sameBody = turnRun === runId && (!turn.body_key || turn.body_key === current.value?.body_key);
               const generatedTurn = !!turn.requested_mode && turn.requested_mode !== "local";
               const turnRoot = `/api/research-runs/${turnRun}/followups`;
               return (
-              <article className="followup-turn" key={turn.id}>
+              <article className="followup-turn" key={turn.id} tabIndex={compact ? -1 : undefined}
+                ref={turn === completedCompactTurn ? compactResponse : undefined}>
                 <p>
                   <strong>问题：</strong>
                   {turn.question}
@@ -868,20 +902,9 @@ export function Followups({
               );
             })}
           </div>}
-          {!readOnly && <>
-          <div className="followups-suggestions" aria-label="建议问题（选择后可修改）">
-            {[
-              `${activeReference} 的分数和来源是什么？`,
-              `${activeReference} 的${canonicalLabels[activeReference]}是什么意思？`,
-              `${activeReference} 和样例原标注如何对照？`,
-            ].map((x) => (
-              <Button size="small" key={x} disabled={pending} onClick={() => setQuestion(x)}>
-                {x}
-              </Button>
-            ))}
-          </div>
-          {(!compact || recordId) && <>{notice && <p role="alert">{notice}</p>}{composer}</>}
-          </>}
+          {!compact && !readOnly && questionEntry}
+          {compact && sources && (readOnly ? sources : <Disclosure label="查看追问依据">{sources}</Disclosure>)}
+          {compact && !readOnly && modeControls && <Disclosure label={`生成方式 · ${generationModeLabels[mode]}`}>{modeControls}</Disclosure>}
           <Button onClick={() => setReload((x) => x + 1)}>重新读取会话</Button>
           {!compact && !readOnly && !draftBase && conversationOpen && current.value?.body_key && (
             <GroundedFollowups

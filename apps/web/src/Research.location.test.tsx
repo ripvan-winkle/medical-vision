@@ -426,9 +426,32 @@ function localReading(scores: Array<number | null>, focus: string[], sample?: ty
   const run = { ...result("a", items.map(item => ({ ...item, text: frozenOriginal })), items),
     explanation_focus: focus, sample_learning: sample };
   run.stages[0].result!.source = "local_rules";
-  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(run))));
+  vi.stubGlobal("fetch", vi.fn(async (path: string) => {
+    if (path.includes("/followups?")) return new Response(JSON.stringify({
+      run_id: "a", base: "machine", body_key: "machine:a", label: "机器原稿", items: [],
+    }));
+    return new Response(JSON.stringify(run));
+  }));
   render(view());
 }
+
+it("opens a focused question next to the evidence without changing the workspace tab", async () => {
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  localReading([0.1, 0.2, 0.688, 0.9, null], ["E3", "E4"], learning);
+  const trigger = await screen.findByRole("button", { name: "追问本项 E3" });
+  fireEvent.click(trigger);
+  expect(screen.getByRole("tab", { name: "解释", selected: true })).toBeTruthy();
+
+  const panel = within(screen.getByRole("region", { name: "本项追问" }));
+  expect(panel.getByText("追问积液（E3）")).toBeTruthy();
+  fireEvent.click(await panel.findByRole("button", { name: "E3 的分数和来源是什么？" }));
+  expect((panel.getByRole("textbox", { name: "输入问题" }) as HTMLTextAreaElement).value)
+    .toBe("E3 的分数和来源是什么？");
+  expect((panel.getByRole("button", { name: "发送问题" }) as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(panel.getByRole("button", { name: "关闭本项追问" }));
+  await waitFor(() => expect(document.activeElement).toBe(trigger));
+  expect(screen.queryByRole("region", { name: "本项追问" })).toBeNull();
+});
 
 it("reads sample 2's E3 and E4 separately and preserves the quoteable machine body", async () => {
   localReading([0.5844978094100952, 0.050324853509664536, 0.6880325675010681,

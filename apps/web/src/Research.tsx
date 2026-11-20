@@ -355,14 +355,25 @@ function RunResultForId({
   const life = useRef<AbortController | null>(null);
   const [followupQuote, setFollowupQuote] = useState<QuoteRequest | null>(null);
   const [questionLaunch, setQuestionLaunch] = useState(0);
-  function launchItemQuestion(reference: string) {
-    overviewTrigger.current = null;
-    setOverviewQuestion(null);
+  const itemQuestionTrigger = useRef<HTMLElement | null>(null);
+  const quickQuestionPanel = useRef<HTMLDivElement>(null);
+  function launchItemQuestion(reference: string, trigger: HTMLElement | null, context?: OverviewQuestion) {
+    itemQuestionTrigger.current = trigger;
+    overviewTrigger.current = context ? trigger : null;
+    setOverviewQuestion(context ?? null);
     setFollowupQuote(null);
     setQuestionTarget(reference);
     setQuestionLaunch(value => value + 1);
-    setTab("followups");
-    requestAnimationFrame(() => document.getElementById("followup-question")?.focus());
+    if (tab === "followups") {
+      requestAnimationFrame(() => document.getElementById("followup-question")?.focus());
+      return;
+    }
+    setQuickFollowup(true);
+    requestAnimationFrame(() => {
+      const card = quickQuestionPanel.current?.querySelector<HTMLElement>(".followups");
+      if (card) card.scrollTop = 0;
+      quickQuestionPanel.current?.focus({ preventScroll: true });
+    });
   }
   const workspace = useRef<HTMLDivElement>(null);
   const overviewTrigger = useRef<HTMLElement | null>(null);
@@ -575,6 +586,7 @@ function RunResultForId({
   const gapIssues = (issues ?? []).filter(issue => ["missing_reference", "missing_text"].includes(issue.code));
   const actions = (issues ?? []).filter(issue => !gapIssues.includes(issue));
   const showQuickFollowup = Boolean(reviewOriginals && tab !== "followups");
+  const itemQuestionOpen = showQuickFollowup && quickFollowup && Boolean(questionTarget);
   const selected = evidenceItems.find(
     (item) => item.reference === selectedEvidence,
   );
@@ -975,7 +987,7 @@ function RunResultForId({
                                 )}
                                 {item && reviewOriginals && <Button type="link"
                                   aria-label={`追问本项 ${reference}`}
-                                  onClick={() => launchItemQuestion(reference)}>追问本项</Button>}
+                                  onClick={event => launchItemQuestion(reference, event.currentTarget)}>追问本项</Button>}
                                 <Button
                                   type="link"
                                   aria-label={`查看${label}的通用知识`}
@@ -1017,6 +1029,7 @@ function RunResultForId({
                       aria-selected={tab === key}
                       onClick={() => {
                         setTab(key);
+                        if (key === "followups") setQuickFollowup(false);
                         if (key === "review" && reviewOriginals)
                           setReviewOpen(true);
                       }}
@@ -1045,14 +1058,8 @@ function RunResultForId({
                       citationReturn.current.evidence = trigger;
                       setSelectedEvidence(reference);
                     }}
-                    onQuestion={reviewOriginals ? (context, trigger) => {
-                      overviewTrigger.current = trigger;
-                      setFollowupQuote(null);
-                      setOverviewQuestion(context);
-                      setQuestionTarget(context.reference);
-                      setTab("followups");
-                      requestAnimationFrame(() => document.getElementById("followup-question")?.focus());
-                    } : undefined}
+                    onQuestion={reviewOriginals ? (context, trigger) =>
+                      launchItemQuestion(context.reference, trigger, context) : undefined}
                   />
                   {!runOverview && <OverallReading evidence={evidenceItems} waiting={activeRun} />}
                   {draftNotice && <p role="status">{draftNotice}。解读仍依据本次模型输出。</p>}
@@ -1251,17 +1258,20 @@ function RunResultForId({
                   )}
                 </div>
                 <div
-                  role={tab === "followups" ? "tabpanel" : undefined}
-                  aria-label={tab === "followups" ? "追问" : "常驻追问"}
+                  role={tab === "followups" ? "tabpanel" : itemQuestionOpen ? "region" : undefined}
+                  aria-label={tab === "followups" ? "追问" : itemQuestionOpen ? "本项追问" : "常驻追问"}
                   className={showQuickFollowup ? `research-followup-dock${quickFollowup ? " is-open" : ""}` : undefined}
                   hidden={!showQuickFollowup && tab !== "followups"}
                 >
                   {showQuickFollowup && <div className="research-followup-toggle">
-                    <Button aria-expanded={quickFollowup} aria-controls="research-followup-panel" onClick={() => setQuickFollowup(value => !value)}>
-                      {quickFollowup ? "收起常驻追问" : "常驻追问"}
+                    <Button aria-expanded={quickFollowup} aria-controls="research-followup-panel" onClick={() => {
+                      setQuickFollowup(!quickFollowup);
+                      if (itemQuestionOpen) requestAnimationFrame(() => itemQuestionTrigger.current?.focus({ preventScroll: true }));
+                    }}>
+                      {itemQuestionOpen ? "关闭本项追问" : quickFollowup ? "收起常驻追问" : "常驻追问"}
                     </Button>
                   </div>}
-                  <div id="research-followup-panel" hidden={tab !== "followups" && !(showQuickFollowup && quickFollowup)}>
+                  <div id="research-followup-panel" ref={quickQuestionPanel} tabIndex={-1} hidden={tab !== "followups" && !(showQuickFollowup && quickFollowup)}>
                   {tab === "followups" && overviewTrigger.current && <Button type="link" onClick={() => {
                     setTab("explanation");
                     requestAnimationFrame(() => overviewTrigger.current?.focus());
@@ -1357,9 +1367,10 @@ function RunResultForId({
                   </div>
                   <h3 className="detail-section-title">模型输出</h3>
                   {reviewOriginals && <Button onClick={() => {
+                    const trigger = citationReturn.current.evidence ?? evidenceNodes.current.get(selected.reference) ?? null;
                     delete citationReturn.current.evidence;
                     setSelectedEvidence(null);
-                    launchItemQuestion(selected.reference);
+                    launchItemQuestion(selected.reference, trigger);
                   }}>追问本项</Button>}
                   <div className="evidence-score-panel">
                     <strong>{selected.score === null ? "缺失" : selected.score.toFixed(4)}</strong>
