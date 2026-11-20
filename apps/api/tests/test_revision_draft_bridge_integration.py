@@ -159,3 +159,33 @@ def test_legacy_004_draft_remains_available_without_005(isolated_database, monke
             == "legacy draft"
         )
         assert client.get(root + "/revision-head").status_code == 503
+
+
+def test_formal_receipt_only_covers_the_matching_synchronized_draft(context):
+    client = context["a"]
+    root, form = setup(context)
+    draft_payload = {
+        "base": form["source_digest"],
+        "expected_revision": 0,
+        "items": form["items"],
+        "note": "earlier synchronized note",
+    }
+    operation = lambda: {"Idempotency-Key": str(uuid.uuid4())}
+    response = client.put(root + "/draft", json=draft_payload, headers=operation())
+    assert response.status_code == 200
+    draft_revision = response.json()["revision"]
+
+    form.update(note="later formal note", covered_draft_revision=draft_revision)
+    saved = post(client, root, form)
+    assert saved.status_code == 201 and saved.json()["covered_draft_revision"] == draft_revision
+    verified = client.get(root + "/draft?include_saved_coverage=true").json()
+    assert verified["formal_head_id"] == verified["covered_revision_id"] == saved.json()["revision"]["id"]
+    assert verified["saved_draft"]["content"]["note"] == "later formal note"
+    assert verified["draft"]["content"]["note"] == "earlier synchronized note"
+
+    draft_payload.update(expected_revision=draft_revision, note="new draft from another tab")
+    updated = client.put(root + "/draft", json=draft_payload, headers=operation())
+    assert updated.status_code == 200 and updated.json()["revision"] > draft_revision
+    fresh = client.get(root + "/draft?include_saved_coverage=true").json()
+    assert fresh["covered_revision_id"] is None and "saved_draft" not in fresh
+    assert fresh["draft"]["content"]["note"] == draft_payload["note"]

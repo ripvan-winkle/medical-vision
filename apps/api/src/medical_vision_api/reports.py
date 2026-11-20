@@ -145,7 +145,7 @@ def attempts(run_id: uuid.UUID, revision_id: uuid.UUID, request: Request):
         with request.app.state.engine.connect().execution_options(
             isolation_level="REPEATABLE READ"
         ) as conn:
-            owned_revision(conn, run_id, revision_id, user["id"])
+            revision = owned_revision(conn, run_id, revision_id, user["id"])
             rows = (
                 conn.execute(
                     text(
@@ -157,6 +157,7 @@ def attempts(run_id: uuid.UUID, revision_id: uuid.UUID, request: Request):
                 .all()
             )
             return {
+                **({"revisionNumber": revision["number"]} if rows else {}),
                 "items": [
                     {
                         "id": str(row["id"]),

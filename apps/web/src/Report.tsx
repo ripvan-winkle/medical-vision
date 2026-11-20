@@ -103,7 +103,8 @@ function ReportView({
   );
   const [attempts, setAttempts] = useState<Attempt[] | null>(null);
   const [attemptScope, setAttemptScope] = useState("");
-  const [selected, setSelected] = useState("");
+  const [manualSelection, setSelected] = useState("");
+  const [formalNumber, setFormalNumber] = useState<number>();
   const [attemptPickerOpen, setAttemptPickerOpen] = useState(false);
   const [report, setReport] = useState<{
     owner: string;
@@ -147,7 +148,7 @@ function ReportView({
     const controller = new AbortController();
     life.current = controller;
     const untrack = track(controller);
-    request<{ items: Attempt[] }>(`${root}/attempts`, {
+    request<{ items: Attempt[]; revisionNumber?: number }>(`${root}/attempts`, {
       signal: controller.signal,
     })
       .then((value) => {
@@ -167,6 +168,7 @@ function ReportView({
           throw new Error("invalid attempts");
         if (!controller.signal.aborted) {
           setAttempts(value.items);
+          setFormalNumber(value.revisionNumber);
           setSelected((previous) =>
             value.items.some((item) => item.id === previous) ? previous : "",
           );
@@ -247,7 +249,13 @@ function ReportView({
     onIdentityFailure,
     imageRetry,
   ]);
+  const scopedAttempts =
+    attemptScope === JSON.stringify([owner, epoch]) ? attempts : null;
+  const defaultAttempt = scopedAttempts?.length === 1 && scopedAttempts[0].status === "completed"
+    ? scopedAttempts[0] : undefined;
+  const selectedAttempt = scopedAttempts?.find(attempt => attempt.id === manualSelection) ?? defaultAttempt;
   async function openReport() {
+    const selected = selectedAttempt?.id;
     const signal = life.current?.signal;
     if (
       !signal ||
@@ -368,8 +376,6 @@ function ReportView({
       if (!signal.aborted && generation.current === n) setBusy(false);
     }
   }
-  const scopedAttempts =
-    attemptScope === JSON.stringify([owner, epoch]) ? attempts : null;
   const visible =
     active && owner && scopedAttempts !== null && report?.owner === owner
       ? report.data
@@ -380,7 +386,6 @@ function ReportView({
     !visibleImage ||
     visibleImage.state === "loading" ||
     visibleImage.state === "decoding";
-  const selectedAttempt = scopedAttempts?.find((x) => x.id === selected);
   const layout = visible && owner && presentation?.key === presentationKey(owner,visible) ? presentation : null;
   const shown = visible && layout ? exportSnapshot(visible,layout.data) : null;
   function showSection(section: ReportSection) {
@@ -488,7 +493,7 @@ function ReportView({
                       classNames={{ popup: { root: "report-attempt-popup" } }}
                       aria-label="检查尝试"
                       placeholder="请选择检查尝试"
-                      value={selected || undefined}
+                      value={selectedAttempt?.id}
                       open={attemptPickerOpen && !paperPreview && !busy}
                       onOpenChange={setAttemptPickerOpen}
                       onChange={value => {
@@ -511,7 +516,8 @@ function ReportView({
                     </Button>
                   </div>
                   {selectedAttempt && (
-                    <p>所选检查创建时间：{selectedAttempt.createdAt}</p>
+                    <p>{manualSelection ? "所选" : "已预选"}{formalNumber ? `人工 v${formalNumber}` : `正式版本 ${revisionId}`}
+                      {" · "}Check {selectedAttempt.attempt} · {selectedAttempt.id} · {selectedAttempt.createdAt}</p>
                   )}
                 </>
               )}

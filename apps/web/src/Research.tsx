@@ -354,6 +354,16 @@ function RunResultForId({
     [formalStatus, setFormalStatus] = useState("正式版本状态核对中");
   const life = useRef<AbortController | null>(null);
   const [followupQuote, setFollowupQuote] = useState<QuoteRequest | null>(null);
+  const [questionLaunch, setQuestionLaunch] = useState(0);
+  function launchItemQuestion(reference: string) {
+    overviewTrigger.current = null;
+    setOverviewQuestion(null);
+    setFollowupQuote(null);
+    setQuestionTarget(reference);
+    setQuestionLaunch(value => value + 1);
+    setTab("followups");
+    requestAnimationFrame(() => document.getElementById("followup-question")?.focus());
+  }
   const workspace = useRef<HTMLDivElement>(null);
   const overviewTrigger = useRef<HTMLElement | null>(null);
   const restoredGuide = useRef(false);
@@ -570,6 +580,12 @@ function RunResultForId({
   );
   const readingIssues = checkStage?.status === "succeeded" ? issues ?? NO_CHECK_ISSUES : NO_CHECK_ISSUES;
   const focus = Array.isArray(run?.explanation_focus) ? run.explanation_focus : null;
+  // Focus membership and order come from the Run contract. This comparison
+  // only explains why a member was selected.
+  const highestEvidence = evidenceItems.reduce<EvidenceItem | undefined>((highest, item) =>
+    typeof item.score === "number" && (highest?.score == null || item.score > highest.score)
+      ? item : highest, undefined);
+  const showLocalReading = !machineExpanded && focus !== null && explanationResult?.source === "local_rules";
   const displayedSharedOriginal = machineExpanded && focus === null ? sharedOriginal : null;
   const displayedOriginals = machineExpanded ? explanation ?? [] : (focus ?? []).flatMap(reference =>
     explanation?.filter(item => item.reference === reference) ?? [],
@@ -957,6 +973,9 @@ function RunResultForId({
                                     查看依据
                                   </Button>
                                 )}
+                                {item && reviewOriginals && <Button type="link"
+                                  aria-label={`追问本项 ${reference}`}
+                                  onClick={() => launchItemQuestion(reference)}>追问本项</Button>}
                                 <Button
                                   type="link"
                                   aria-label={`查看${label}的通用知识`}
@@ -1014,6 +1033,7 @@ function RunResultForId({
                   <ResultOverviewCard
                     overview={runOverview}
                     reading
+                    hideReadingLimitation
                     imageLabel={run.evidence_source?.label}
                     onSample={(reference, trigger) => {
                       trigger.focus({ preventScroll: true });
@@ -1027,6 +1047,7 @@ function RunResultForId({
                     }}
                     onQuestion={reviewOriginals ? (context, trigger) => {
                       overviewTrigger.current = trigger;
+                      setFollowupQuote(null);
                       setOverviewQuestion(context);
                       setQuestionTarget(context.reference);
                       setTab("followups");
@@ -1037,7 +1058,7 @@ function RunResultForId({
                   {draftNotice && <p role="status">{draftNotice}。解读仍依据本次模型输出。</p>}
                   <section className="research-reading-basis" aria-label="依据与限制">
                     <h2 className="research-reading-heading">依据与限制</h2>
-                    <p>0.5 仅用于选择解读条目。分数未经校准，低分也不能排除疾病。</p>
+                    <p>0.5 仅用于选择解读条目。{runOverview && `${runOverview.limitation}低分也不能排除疾病。`}</p>
                     <Button type="link" onClick={() => setDetails("checks")}>运行核对详情</Button>
                   </section>
                   <section className="research-reading-basis" aria-label="单项解读">
@@ -1050,9 +1071,10 @@ function RunResultForId({
                       setLocated(null);
                     }}>{machineExpanded ? "收起完整五项解释" : "查看完整五项解释"}</Button>
                   </section>
-                  {(machineExpanded || !!focus?.length) && <section className="research-machine-originals" aria-label="机器原稿与来源">
+                  {(machineExpanded || !!focus?.length) && <section className="research-machine-originals"
+                    aria-label={showLocalReading ? "本次重点项说明" : "机器原稿与来源"}>
                     <div className="research-original-text">
-                      <p>机器文字基于结构化分数，未经人工核实。请结合证据核对原稿中没有依据的部位表述。工程核对通过不代表正文已验证。</p>
+                      {!showLocalReading && <p>机器文字基于结构化分数，未经人工核实。请结合证据核对原稿中没有依据的部位表述。工程核对通过不代表正文已验证。</p>}
                     {explanation ? (
                       <>
                         {displayedSharedOriginal && <p><strong>五项原稿的共同说明</strong> {displayedSharedOriginal}</p>}
@@ -1064,6 +1086,10 @@ function RunResultForId({
                           const location = located?.reference === x.reference && evidence &&
                             explanation.filter(item => item.reference === x.reference).length === 1 ? located : null;
                           const sentence = location?.body === x.text ? location?.sentence : undefined;
+                          const reading = showLocalReading && evidence && canLocate(x) && typeof evidence.score === "number"
+                            ? evidence : null;
+                          const hasInlineReceipt = readingIssues.some(issue =>
+                            issue.reference === x.reference && issue.sentence_target);
                           return (
                           <div
                             className={
@@ -1103,7 +1129,21 @@ function RunResultForId({
                                 </Typography.Text>
                               )}
                             </p>
-                            {!location && !displayedSharedOriginal && typeof x.text === "string" && <RunCheckedText
+                            {reading && (
+                              <p>
+                                {reading.reference === highestEvidence?.reference
+                                  ? "本项是本次最高模型响应，因此列入解读。"
+                                  : "本项原始分数大于 0.5，因此列入解读。"}
+                                {learning ? `${sourceLabelComparison(learning, reading.reference, reading.label)}。`
+                                  : "本次影像未提供可对照的样例原标注。"}
+                                {learning && <Button type="link" aria-label={`查看${reading.label}原标注（${reading.reference}）`}
+                                  onClick={event => {
+                                    citationReturn.current.sample = event.currentTarget;
+                                    setSampleComparison(reading.reference);
+                                  }}>查看原标注</Button>}
+                              </p>
+                            )}
+                            {!location && !displayedSharedOriginal && (!reading || hasInlineReceipt) && typeof x.text === "string" && <RunCheckedText
                               body={x.text} reference={x.reference} issues={readingIssues}
                               evidenceScore={evidence?.score}
                               scoreDifference={evidence && `解释记录 ${x.score ?? "缺失"}，Evidence 原值 ${evidence.score ?? "缺失"}`}
@@ -1239,8 +1279,12 @@ function RunResultForId({
                     compact={showQuickFollowup}
                     editingNotice={draftNotice}
                     questionTarget={questionTarget}
+                    questionLaunch={questionLaunch}
                     overviewQuestion={overviewQuestion}
-                    clearOverviewQuestion={() => setOverviewQuestion(null)}
+                    clearOverviewQuestion={() => {
+                      setOverviewQuestion(null);
+                      overviewTrigger.current = null;
+                    }}
                     draftStatus={draftStatus}
                     formalStatus={formalStatus}
                   />
@@ -1312,6 +1356,11 @@ function RunResultForId({
                     <StatusTag status="neutral">证据项：{selected.reference}</StatusTag>
                   </div>
                   <h3 className="detail-section-title">模型输出</h3>
+                  {reviewOriginals && <Button onClick={() => {
+                    delete citationReturn.current.evidence;
+                    setSelectedEvidence(null);
+                    launchItemQuestion(selected.reference);
+                  }}>追问本项</Button>}
                   <div className="evidence-score-panel">
                     <strong>{selected.score === null ? "缺失" : selected.score.toFixed(4)}</strong>
                     <span>原始输出（未校准，保留 4 位小数）</span>

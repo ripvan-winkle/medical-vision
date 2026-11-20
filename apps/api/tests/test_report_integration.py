@@ -112,7 +112,9 @@ def test_mismatched_check_digest_rejected_and_no_attempt_is_explicit(context):
     body["note"] = "report"
     revision = post(context["a"], root, body).json()["revision"]["id"]
     report = f"{root}/revisions/{revision}/report"
-    attempt = context["a"].get(report + "/attempts").json()["items"][0]["id"]
+    attempts = context["a"].get(report + "/attempts").json()
+    assert attempts["revisionNumber"] == 1
+    attempt = attempts["items"][0]["id"]
     with context["engine"].begin() as conn:
         conn.execute(
             text("UPDATE vision_revision_checks SET source_digest='bad' WHERE id=:id"),
@@ -124,6 +126,10 @@ def test_mismatched_check_digest_rejected_and_no_attempt_is_explicit(context):
         conn.execute(
             text("DELETE FROM vision_check_heads WHERE revision_id=:id"),
             {"id": uuid.UUID(revision)},
+        )
+        conn.execute(
+            text("DELETE FROM vision_check_runtime WHERE attempt_id=:id"),
+            {"id": uuid.UUID(attempt)},
         )
         conn.execute(
             text("DELETE FROM vision_revision_checks WHERE id=:id"),

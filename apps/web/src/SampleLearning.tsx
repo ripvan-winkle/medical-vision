@@ -49,11 +49,11 @@ export function SampleLearningDetails({ sample, showLearning = true }: { sample:
   );
 }
 
-export function sourceLabelComparison(sample: SampleLearning, reference: string) {
+export function sourceLabelComparison(sample: SampleLearning, reference: string, label?: string) {
   const matching = sample.source_labels.find(label => label.reference === reference);
   if (matching) return `原资料标有${matching.meaning}`;
   if (sample.source_labels.some(label => label.name === "No Finding")) {
     return "原资料标记无发现，未单列本项";
   }
-  return "原资料未标本项，可能存在漏标";
+  return label ? `原资料未列${label}，该项的参考状态仍未知` : "原资料未标本项，可能存在漏标";
 }

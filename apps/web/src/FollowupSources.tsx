@@ -19,14 +19,12 @@ export type SourceBundle = {
   };
 };
 
-export function FollowupSources({ runId, base, bodyKey, target, onIdentityFailure }: {
-  runId: string; base: string; bodyKey: string; target?: string | null;
+export function FollowupSources({ runId, base, bodyKey, reference, onReferenceChange, onIdentityFailure }: {
+  runId: string; base: string; bodyKey: string; reference: string; onReferenceChange: (reference: string) => void;
   onIdentityFailure: (reason: "401" | "503") => void;
 }) {
   const memory = useDraftMemory();
   const active = memory ? memory.active && !!memory.owner : true;
-  const [selection, setSelection] = useState<string | null>(null);
-  const reference = selection ?? (/^E[1-5]$/.test(target || "") ? target! : "E1");
   const scope = JSON.stringify([memory?.owner, memory?.epoch, runId, base, bodyKey, reference]);
   const [retry, setRetry] = useState(0);
   const [state, setState] = useState<{ scope: string; status: "ready" | "failed" | "changed"; data?: SourceBundle } | null>(null);
@@ -49,7 +47,7 @@ export function FollowupSources({ runId, base, bodyKey, target, onIdentityFailur
   const data = current?.data;
   if (!active) return null;
   return <section className="followup-sources" aria-label="所选正文的三类依据">
-    <label>查看依据项 <select aria-label="查看依据项" value={reference} onChange={e => setSelection(e.target.value)}>
+    <label>查看依据项 <select aria-label="查看依据项" value={reference} onChange={e => onReferenceChange(e.target.value)}>
       {["肺不张", "心影增大", "积液", "气胸", "肿块"].map((label, i) => <option key={label} value={`E${i + 1}`}>{`E${i + 1} · ${label}`}</option>)}
     </select></label>
     <p>本图模型数值、数据集原标注与通用知识分别提供依据，不等同于诊断。以下是所选正文的源证据与当前检索资料，不替换历史回答的引用快照。</p>

@@ -67,6 +67,7 @@ export type MemoryDraft = {
   continuation?:{sourceId:string;sourceNumber:number;baseNumber?:number};
   persistedBase?: string;
   persistedFormalBase?: string | null;
+  savedDraftRevision?: string;
   adoptRevision?: boolean;
   adoptBase?: boolean;
   pending?: FrozenWrite;
@@ -122,6 +123,7 @@ export type FrozenSave = {
     base_revision_id: string | null;
     source_digest: string;
     reanalysis_draft_revision?: number;
+    covered_draft_revision?: number;
     continuation_source_id?:string;
     continuation_draft_revision?:number;
   } & DraftContent;

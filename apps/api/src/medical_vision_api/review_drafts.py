@@ -151,8 +151,8 @@ def cleanup_expired(engine):
 
 def is_current_run(conn, run_id, record, owner):
     return conn.execute(text("""
-        SELECT id FROM vision_research_runs WHERE record_id=:record AND owner_id=:owner
-        ORDER BY run_number DESC LIMIT 1
+        SELECT id FROM vision_research_runs r WHERE record_id=:record AND owner_id=:owner
+        ORDER BY COALESCE((to_jsonb(r)->>'run_number')::integer, 1) DESC LIMIT 1
     """), {"record":record,"owner":owner}).scalar_one_or_none() == run_id
 
 
@@ -189,19 +189,65 @@ def formal_draft_column(conn):
     ).scalar_one()
 
 
+def draft_formal_head(conn, run_id, owner, draft_revision):
+    return conn.execute(
+        text("""
+            SELECT v.id, v.parent_id, v.source_digest, v.content, v.source_snapshot,
+                to_jsonb(v)->>'continuation_source_id' AS continuation_source_id,
+                parent.content AS parent_content,
+                EXISTS (
+                    SELECT 1 FROM vision_revision_operations op
+                    WHERE op.run_id=v.run_id AND op.owner_id=v.owner_id AND op.http_status IN (200, 201)
+                      AND op.receipt->'revision'->>'id'=v.id::text
+                      AND op.receipt->>'covered_draft_revision'=:draft_revision
+                ) AS saved_draft
+            FROM vision_revisions v
+            LEFT JOIN vision_revisions parent
+                ON parent.id=v.parent_id AND parent.run_id=v.run_id AND parent.owner_id=v.owner_id
+            WHERE v.run_id=:run AND v.owner_id=:owner
+            ORDER BY v.number DESC LIMIT 1
+        """),
+        {"run": run_id, "owner": owner, "draft_revision": str(draft_revision) if draft_revision else None},
+    ).mappings().first()
+
+
+def covered_revision(base, draft, head):
+    if (not head or not draft or draft["base_token"] != base or head["source_digest"] != base
+            or head["continuation_source_id"] != draft["continuation_source_id"]):
+        return None
+    if head["saved_draft"]:
+        return str(head["id"])
+
+    from .revisions import effective_content, initial_content
+
+    if draft["base_revision_id"] == head["id"]:
+        prior = head["content"]
+    elif draft["base_revision_id"] != head["parent_id"]:
+        return None
+    elif head["parent_id"]:
+        prior = head["parent_content"]
+        if not prior:
+            return None
+    else:
+        originals = head["source_snapshot"]["explanation"]["items"]
+        prior = initial_content({item["reference"]: item for item in originals})
+
+    draft_content = draft["content"]
+    items = {ref: DraftItem.model_validate(draft_content["items"][ref]) for ref in REFERENCES}
+    content = effective_content(prior, items, draft_content["note"], draft_content.get("summary"))
+    return str(head["id"]) if content == head["content"] else None
+
+
 @router.get("/research-runs/{run_id}/draft")
-def get_draft(run_id: uuid.UUID, request: Request):
+def get_draft(run_id: uuid.UUID, request: Request, include_saved_coverage: bool = False):
     user = current(request)
     try:
         with request.app.state.engine.begin() as conn:
             owned_record(conn, run_id, user["id"])
             locked(conn, run_id)
             record, base = owned_base(conn, run_id, user["id"])
-            formal_column = (
-                "base_revision_id"
-                if formal_draft_column(conn)
-                else "NULL AS base_revision_id"
-            )
+            has_formal = formal_draft_column(conn)
+            formal_column = "base_revision_id" if has_formal else "NULL AS base_revision_id"
             row = (
                 conn.execute(
                     text(
@@ -211,6 +257,16 @@ def get_draft(run_id: uuid.UUID, request: Request):
                 )
                 .mappings()
                 .first()
+            )
+            formal_head = (
+                draft_formal_head(conn, run_id, user["id"], row["revision"] if row else None)
+                if has_formal and (row or include_saved_coverage) else None
+            )
+            verified_head = formal_head["id"] if formal_head and formal_head["source_digest"] == base else None
+            saved_draft = (
+                {"id": str(verified_head), "content": formal_head["content"]}
+                if verified_head and row and formal_head["saved_draft"] and row["base_token"] == base
+                and row["continuation_source_id"] == formal_head["continuation_source_id"] else None
             )
             draft=dict(row) if row else None
             if draft and draft["continuation_source_id"]:
@@ -224,6 +280,11 @@ def get_draft(run_id: uuid.UUID, request: Request):
             return {
                 "base": base,
                 "draft": draft,
+                **({"saved_draft": saved_draft} if saved_draft else {}),
+                **({
+                    "formal_head_id": verified_head,
+                    "covered_revision_id": covered_revision(base, row, formal_head),
+                } if include_saved_coverage else {}),
                 "is_current_run": is_current_run(conn, run_id, record, user["id"]),
             }
     except SQLAlchemyError as exc:

@@ -8,6 +8,7 @@ import { request } from "./identity";
 import { Alert, Button, Disclosure, Input, Select, SurfaceCard } from "./ui-contract/components";
 import "./followups.css";
 import { FollowupSources } from "./FollowupSources";
+import { canonicalLabels } from "./Review";
 import { E3Pilot } from "./E3Pilot";
 import { GenerationSources, generationErrors, generationModeLabels, type GenerationEvidence,
   type GenerationMode, type GenerationOrigin, type Literature, type ModeStatus } from "./GenerationSources";
@@ -34,8 +35,19 @@ type Turn = {
   generation_origin?: GenerationOrigin | null;
   error_code?: string | null;
   answer: { text: string; references: string[]; sample_source?: SampleLearning;
-    evidence?: GenerationEvidence[]; literature?: Literature[]; zero_hits?: boolean } | null;
+    knowledge_refs?: { reference: string }[]; evidence?: GenerationEvidence[]; literature?: Literature[]; zero_hits?: boolean } | null;
 };
+function canSummarizeAnswer(turn: Turn) {
+  const answer = turn.answer;
+  return turn.status === "succeeded" && turn.source !== "legacy" &&
+    Boolean(answer?.text.trim() && !answer.text.includes("超出") &&
+      answer.references.length && answer.references.every(reference =>
+        /^E[1-5]$/.test(reference) || (
+          /^K[1-5]$/.test(reference) && answer.knowledge_refs?.some(source => source.reference === reference)
+        ),
+      ));
+}
+
 type Response = { run_id: string; base: string; label: string; body_key: string; read_only?: boolean; sample_questions?: string[]; items: Turn[] };
 type Conversation = { base: string; body_key: string; label: string; turns: number };
 type Bases = {
@@ -78,6 +90,7 @@ export function Followups({
   compact = false,
   editingNotice,
   questionTarget,
+  questionLaunch,
   overviewQuestion,
   clearOverviewQuestion,
   draftStatus,
@@ -95,6 +108,7 @@ export function Followups({
   compact?: boolean;
   editingNotice?: string;
   questionTarget?: string | null;
+  questionLaunch?: number;
   overviewQuestion?: OverviewQuestion | null;
   clearOverviewQuestion?: () => void;
   draftStatus?: string;
@@ -148,10 +162,12 @@ export function Followups({
         setHistoryMode(false);
         setHistorySelection(null);
         setHistoryReference(null);
+        if (/^E[1-5]$/.test(incomingQuote.reference)) setOwnReference(incomingQuote.reference);
+        clearOverviewQuestion?.();
       }
     }
     onQuoteReceived?.();
-  }, [incomingQuote, onQuoteReceived, quotes, runId]);
+  }, [clearOverviewQuestion, incomingQuote, onQuoteReceived, quotes, runId]);
   useEffect(() => () => {
     quoteRequest.current?.abort();
     recordAction.current?.abort();
@@ -277,6 +293,28 @@ export function Followups({
   const [historyMode, setHistoryMode] = useState(false);
   const [historySelection, setHistorySelection] = useState<{ from: string; key: string } | null>(null);
   const [historyReference, setHistoryReference] = useState<string | null>(null);
+  const [ownReference, setOwnReference] = useState<string | null>(null);
+  const activeReference = ownReference ?? (/^E[1-5]$/.test(questionTarget ?? "") ? questionTarget! : "E1");
+  function clearComposer() {
+    setQuestion("");
+    setQuotes([]);
+    setNotice("");
+  }
+  useEffect(() => {
+    setOwnReference(null);
+    setQuestion("");
+    setQuotes([]);
+    setNotice("");
+  }, [questionTarget, questionLaunch]);
+  const lastQuestionLaunch = useRef(questionLaunch);
+  useEffect(() => {
+    if (lastQuestionLaunch.current === questionLaunch) return;
+    lastQuestionLaunch.current = questionLaunch;
+    if (historySelection) setBase(historySelection.from);
+    setHistoryMode(false);
+    setHistorySelection(null);
+    setHistoryReference(null);
+  }, [historySelection, questionLaunch]);
   const [draftChoices, setDraftChoices] = useState<{
     scope: string;
     data: Bases | null;
@@ -373,10 +411,7 @@ export function Followups({
           setQuotes([]);
           setNotice("");
         } else if (marker) {
-          setQuestion(marker.question);
-          setMode(marker.mode ?? "local");
-          setQuotes(marker.quotes ?? []);
-          setNotice("上次操作回执未确认；可用原操作标识再次发送。");
+          setNotice("上次操作回执未确认，请先恢复原问题。");
         }
       })
       .catch((e) => {
@@ -412,6 +447,7 @@ export function Followups({
   const readOnly = historyMode || current?.value?.read_only || (draftBase && (choices?.current?.key !== base || dirty || Boolean(editingNotice)));
   function chooseBase(value: string) {
     clearOverviewQuestion?.();
+    setQuotes([]);
     setBase(value);
     setHistoryMode(false);
     setHistorySelection(null);
@@ -431,6 +467,8 @@ export function Followups({
   }
   useEffect(() => {
     if (!overviewQuestion) return;
+    setOwnReference(null);
+    clearComposer();
     setBase("machine");
     setHistoryMode(false);
     setHistorySelection(null);
@@ -486,16 +524,33 @@ export function Followups({
     : modeStatus === "isolated" ? "当前为隔离测试服务。"
     : modeStatus === "ready" ? "发送前仍会核对本轮问题和资料范围的单独许可。"
     : "暂未核实服务状态。可重新读取会话。";
+  const unresolved = readMarker(markerKey);
+  function restoreUnresolved(marker: Marker) {
+    clearOverviewQuestion?.();
+    setOwnReference(marker.reference ?? "E1");
+    setQuestion(marker.question);
+    setMode(marker.mode ?? "local");
+    setQuotes(marker.quotes ?? []);
+    setNotice("");
+  }
   function send() {
     const q = question.trim();
     const bodyKey = current?.value?.body_key;
     if (readOnly || (!modeReady && !readMarker(markerKey)) || !bodyKey || !q || q.length > 500 || pending || busy === scope) return;
     const saved = readMarker(markerKey);
-    if (saved && (saved.question !== q || (saved.mode ?? "local") !== mode || JSON.stringify(saved.quotes ?? []) !== JSON.stringify(quotes))) {
+    const namedReferences = new Set(q.normalize("NFKC").toUpperCase().match(/E[1-5](?!\d)/g) ?? []);
+    for (const [reference, label] of Object.entries(canonicalLabels)) {
+      if (q.includes(label)) namedReferences.add(reference);
+    }
+    if (!saved && namedReferences.size && (namedReferences.size !== 1 || !namedReferences.has(activeReference))) {
+      setNotice(`当前依据项是 ${activeReference}，请先切换依据项或修改问题。`);
+      return;
+    }
+    const reference = activeReference;
+    if (saved && ((saved.reference ?? "E1") !== reference || saved.question !== q || (saved.mode ?? "local") !== mode || JSON.stringify(saved.quotes ?? []) !== JSON.stringify(quotes))) {
       setNotice("上一操作回执未确认，请先用原问题确认。");
       return;
     }
-    const reference = base === "machine" ? overviewQuestion?.reference : undefined;
     const marker = saved ?? { key: crypto.randomUUID(), question: q, reference, quotes, mode };
     if (!writeMarker(markerKey, marker)) {
       setNotice("浏览器无法保存操作标识，暂不能安全提交，请检查浏览器存储。");
@@ -597,10 +652,11 @@ export function Followups({
           onClick={() => setQuotes(items => items.filter((_, position) => index !== position))}>×</Button>
       </span>)}
     </div>}
+    {unresolved && <Button onClick={() => restoreUnresolved(unresolved)}>恢复上次未确认的问题</Button>}
     <Input.TextArea
       id="followup-question"
       aria-label="输入问题"
-      placeholder={questionTarget ? `提问：${questionTarget} 的分数、依据或措辞…` : "提问：这次运行的输出、依据或措辞…"}
+      placeholder={`提问：${activeReference} 的分数、依据或措辞…`}
       value={question}
       maxLength={500}
       onChange={event => setQuestion(event.target.value)}
@@ -691,11 +747,20 @@ export function Followups({
           )}
           {conversationOpen && current.value?.body_key && (
             <FollowupSources
-              key={`${scope}:${current.value.body_key}:${historyReference ?? questionTarget}`}
+              key={`sources:${scope}:${current.value.body_key}`}
               runId={runId}
               base={base}
               bodyKey={current.value.body_key}
-              target={historyReference ?? questionTarget}
+              reference={readOnly ? historyReference ?? activeReference : activeReference}
+              onReferenceChange={reference => {
+                if (readOnly) {
+                  setHistoryReference(reference);
+                  return;
+                }
+                clearOverviewQuestion?.();
+                setOwnReference(reference);
+                clearComposer();
+              }}
               onIdentityFailure={onIdentityFailure}
             />
           )}
@@ -771,7 +836,7 @@ export function Followups({
                     {generatedTurn && <GenerationSources evidence={turn.answer.evidence ?? []}
                       literature={turn.answer.literature ?? []} noHits={turn.answer.zero_hits}
                       onEvidence={turnRun === runId ? onEvidence : undefined} />}
-                    {sameBody && !generatedTurn && turn.source !== "legacy" && (turn.answer.references?.length ?? 0) > 0 && !turn.answer.text.includes("超出") && <SummaryButton runId={runId} base={base} bodyKey={current?.value?.body_key} kind="answer" turnId={turn.id} onIdentityFailure={onIdentityFailure} />}
+                    {sameBody && !generatedTurn && canSummarizeAnswer(turn) && <SummaryButton runId={runId} base={base} bodyKey={current?.value?.body_key} kind="answer" turnId={turn.id} onIdentityFailure={onIdentityFailure} />}
                     {sameBody && !generatedTurn && turn.source !== "legacy" && (turn.answer.references ?? [])
                       .filter((x) => /^E[1-5]$/.test(x))
                       .map((x) => (
@@ -806,12 +871,9 @@ export function Followups({
           {!readOnly && <>
           <div className="followups-suggestions" aria-label="建议问题（选择后可修改）">
             {[
-              ...(current.value?.sample_questions ?? []),
-              questionTarget ? `${questionTarget} 的分数和来源是什么？` : "E1 的来源是什么？",
-              "肺不张是什么意思？",
-              "E1 的分数及肺不张的概念是什么？",
-              "这个分数意味着什么？",
-              "能判断侧别吗？",
+              `${activeReference} 的分数和来源是什么？`,
+              `${activeReference} 的${canonicalLabels[activeReference]}是什么意思？`,
+              `${activeReference} 和样例原标注如何对照？`,
             ].map((x) => (
               <Button size="small" key={x} disabled={pending} onClick={() => setQuestion(x)}>
                 {x}

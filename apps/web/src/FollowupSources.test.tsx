@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useState } from "react";
 import { FollowupSources } from "./FollowupSources";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -11,7 +12,12 @@ const data = (base = "machine", score: number | null = 0) => ({
   sample: { status: "unavailable", data: null },
   knowledge: { status: "no_match", entries: [] },
 });
-const view = (base = "machine") => <FollowupSources runId="run" base={base} bodyKey={base + ":key"} onIdentityFailure={identity} />;
+function ControlledSources({ base }: { base: string }) {
+  const [reference, setReference] = useState("E1");
+  return <FollowupSources runId="run" base={base} bodyKey={base + ":key"}
+    reference={reference} onReferenceChange={setReference} onIdentityFailure={identity} />;
+}
+const view = (base = "machine") => <ControlledSources base={base} />;
 it("keeps zero, unknown sample and no knowledge distinct with only GET", async () => {
   const fetcher = vi.fn(() => Promise.resolve(new Response(JSON.stringify(data()))));
   vi.stubGlobal("fetch", fetcher);

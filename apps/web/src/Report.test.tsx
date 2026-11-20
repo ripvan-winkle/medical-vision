@@ -821,7 +821,7 @@ it("constrains report and history content while retaining full selected time and
   expect(reportLayout.style.overflowWrap).toBe("anywhere");
   expect(select.closest(".report-attempt-select")).toBeTruthy();
   await chooseAttempt(select, 2);
-  expect(screen.getByText(`所选检查创建时间：${timestamp}`)).toBeTruthy();
+  expect(screen.getByText(value => value.includes(timestamp), {selector: "p"})).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
   await screen.findByText(/固定报告 · 人工 v1/);
   expect(reportLayout.textContent).toContain(inputHash);
@@ -963,4 +963,28 @@ it("does not print if report access is revoked and clears the preview", async ()
   expect(await screen.findByText(/访问权限已变化/)).toBeTruthy();
   expect(printer).not.toHaveBeenCalled();
   expect(screen.queryByRole("button", { name: "打印 / 另存 PDF" })).toBeNull();
+});
+
+it.each(["completed", "interrupted"])("preselects only a lone completed Check (%s)", async status => {
+  const check = { ...attempts.items[1], status };
+  const mock = vi.fn((path: string) => {
+    if (path === "/api/auth/me") return ok(user("owner-a"));
+    if (path.endsWith("/report/attempts")) return ok({ revisionNumber: 1, items: [check] });
+    if (path.endsWith("/check-1-2/snapshot")) return ok(fixture());
+    return ok({}, 404);
+  });
+  vi.stubGlobal("fetch", mock);
+  render(<MemoryRouter initialEntries={["/runs/run-a/history/revision-1/report"]}><App /></MemoryRouter>);
+  const open = await screen.findByRole<HTMLButtonElement>("button", { name: "打开报告预览" });
+  expect(mock.mock.calls.some(([path]) => path.endsWith("/snapshot"))).toBe(false);
+  if (status === "interrupted") {
+    expect(open.disabled).toBe(true);
+    expect(screen.queryByText(/已预选/)).toBeNull();
+    return;
+  }
+  expect(screen.getByText(/已预选人工 v1 · Check 2 · check-1-2/)).toBeTruthy();
+  expect(open.disabled).toBe(false);
+  fireEvent.click(open);
+  await screen.findByText(/固定报告 · 人工 v1/);
+  expect(mock.mock.calls.some(([path]) => path.endsWith("/check-1-2/snapshot"))).toBe(true);
 });

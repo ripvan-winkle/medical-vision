@@ -127,13 +127,14 @@ export function SummaryButton({
       }
     }
   }
+  const subject = kind === "knowledge" ? "此知识条目" : "此回答";
   return (
     <>
       <Button
         disabled={!active || !bodyKey || busy}
         onClick={() => void change()}
       >
-        {selected ? "撤销加入摘要" : "加入摘要"}
+        {selected ? `从摘要移除${subject}` : `将${subject}加入摘要`}
       </Button>
       {message && <span role="status">{message}</span>}
     </>

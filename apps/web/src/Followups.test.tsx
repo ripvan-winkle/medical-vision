@@ -73,7 +73,7 @@ it("suggestion is editable, explicit submission creates one local turn", async (
   vi.stubGlobal("crypto", { randomUUID: () => op });
   render(<Followups {...props} />);
   await screen.findByText("当前正文还没有追问。");
-  fireEvent.click(screen.getByRole("button", { name: "E1 的来源是什么？" }));
+  fireEvent.click(screen.getByRole("button", { name: "E1 的分数和来源是什么？" }));
   expect(posts).toBe(0);
   fireEvent.change(screen.getByLabelText("输入问题"), {
     target: { value: "E1 来源？" },
@@ -192,6 +192,7 @@ it("keeps the same operation identity when an acknowledgement is lost", async ()
   view.unmount();
   render(<Followups {...props} />);
   await screen.findByText(/上次操作回执未确认/);
+  fireEvent.click(screen.getByRole("button", { name: "恢复上次未确认的问题" }));
   fireEvent.click(screen.getByRole("button", { name: "发送问题" }));
   await screen.findByText("本地回答");
   expect(keys).toEqual(["same-operation", "same-operation"]);
@@ -490,10 +491,33 @@ it("keeps local sending available when the knowledge mode is unconfigured and sh
   expect(await screen.findByText("当前为隔离测试服务。")).toBeTruthy();
   fireEvent.click(screen.getByRole("switch", { name: "知识增强" }));
   expect(await screen.findByText(/尚未配置获准的专用身份/)).toBeTruthy();
+  fireEvent.change(screen.getByRole("combobox", { name: "查看依据项" }), { target: { value: "E4" } });
   fireEvent.change(screen.getByRole("textbox", { name: "输入问题" }), { target: { value: "核对 E4" } });
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "发送问题" }).disabled).toBe(true);
   fireEvent.click(screen.getByRole("switch", { name: "使用生成服务" }));
   fireEvent.click(screen.getByRole("button", { name: "发送问题" }));
   await waitFor(() => expect(calls).toEqual(["local"]));
   expect(await screen.findByText("以前的知识问题")).toBeTruthy();
+});
+
+it("keeps basis, suggestions and submission aligned after switching E3 to E4", async () => {
+  const sent: unknown[] = [];
+  vi.stubGlobal("fetch", vi.fn((url: string, options?: RequestInit) => {
+    if (options?.method === "POST") {
+      sent.push(JSON.parse(String(options.body)));
+      return json({ id: "turn" });
+    }
+    if (url.endsWith("/revisions")) return json({ items: [], next_cursor: null });
+    return json({ run_id: "run-1", base: "machine", body_key: "machine:key", label: "机器原稿", items: [] });
+  }));
+  const { rerender } = render(<Followups {...props} questionTarget="E3" />);
+  await screen.findByText("当前正文还没有追问。");
+  fireEvent.click(screen.getByRole("button", { name: "E3 的分数和来源是什么？" }));
+  rerender(<Followups {...props} questionTarget="E4" />);
+  expect((screen.getByRole<HTMLSelectElement>("combobox", { name: "查看依据项" })).value).toBe("E4");
+  expect((screen.getByRole<HTMLTextAreaElement>("textbox", { name: "输入问题" })).value).toBe("");
+  expect(screen.queryByRole("button", { name: /E3 的分数/ })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "E4 的分数和来源是什么？" }));
+  fireEvent.click(screen.getByRole("button", { name: "发送问题" }));
+  expect(sent).toEqual([{ base: "machine", body_key: "machine:key", reference: "E4", question: "E4 的分数和来源是什么？" }]);
 });

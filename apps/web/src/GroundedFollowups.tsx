@@ -121,7 +121,7 @@ export function GroundedFollowups({runId,base,bodyKey,question,onIdentityFailure
   }
   if(!active)return null;
   return <section className="grounded-followups" aria-label="获准问题的真实服务验证">
-    <h3>获准问题的真实服务验证</h3>
+    <Disclosure label="获准问题的真实服务验证">
     <p>仅本轮已审核的测试问句和上下文可以外发。任意自由问题仍走上方本地规则，不代表一般自然问答已经开放。预检和读取不会调用模型。</p>
     {current?.failed&&<Alert type="info" title="真实服务测试尚未就绪，本地追问不受影响。"/>}
     <Button disabled={busy||!question.trim()} onClick={()=>void act(false)}>预检当前问题（不调用模型）</Button>
@@ -172,5 +172,6 @@ export function GroundedFollowups({runId,base,bodyKey,question,onIdentityFailure
     <Drawer title="本次核对来源" open={!!openTurn&&!!opened} onClose={()=>setOpened(null)} size="min(480px, 100vw)" rootClassName="grounded-followups-source-drawer">
       {openSources&&opened&&<div className="grounded-followups"><CitationContents reference={opened.step.reference} sources={openSources}/></div>}
     </Drawer>
+    </Disclosure>
   </section>;
 }

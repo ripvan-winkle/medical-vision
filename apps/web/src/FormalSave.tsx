@@ -223,14 +223,11 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
         frozen &&
         JSON.stringify(frozen.localContent) !==
           JSON.stringify(current.current.content);
-      setMessage(
-        receipt.outcome === "created" && receipt.revision
+      const savedMessage = receipt.outcome === "created" && receipt.revision
           ? `人工 v${receipt.revision.number} 已保存。${changed ? "当前仍有修改。" : ""}`
           : receipt.revision
             ? `内容未变化，仍为人工 v${receipt.revision.number}。`
-            : "与机器原稿一致，没有生成正式版本。",
-      );
-      setState("ready");
+            : "与机器原稿一致，没有生成正式版本。";
       setQueried(false);
       try {
         const refreshed = await refresh(signal);
@@ -239,7 +236,6 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
           frozen &&
           frozen.key === key &&
           frozen.proof &&
-          receipt.outcome === "created" &&
           receipt.revision &&
           refreshed?.latest?.id === receipt.revision.id &&
           refreshed.source_digest === frozen.body.source_digest
@@ -249,6 +245,9 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
             receipt.revision,
             refreshed.source_digest,
           );
+        if (signal.aborted) return;
+        setState("ready");
+        setMessage(savedMessage);
         if (
           !signal.aborted &&
           historyIntent.current === key &&
@@ -368,6 +367,7 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
               continuation_draft_revision:current.current.revision,
             } : {}),
             ...(reanalyze ? {reanalysis_draft_revision:current.current.revision} : {}),
+            ...(current.current.revision > 0 ? {covered_draft_revision:current.current.revision} : {}),
             items,
             note: current.current.content.note,
             ...(current.current.content.summary !== undefined ? { summary: structuredClone(current.current.content.summary) } : {}),

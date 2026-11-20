@@ -398,3 +398,75 @@ it("reads availability from local evidence and provides exclusive score and conc
   expect(concept.hasAttribute("aria-describedby")).toBe(false);
   expect(fetchMock.mock.calls.every(([, options]) => !options?.method || options.method === "GET")).toBe(true);
 });
+
+const learning = {
+  version: "nih-cxr14-sample-learning-v1",
+  sample_id: "sample-2",
+  source_entry: "00000019_000.png",
+  source_name: "NIH Clinical Center",
+  source_url: "https://example.invalid/nih",
+  source_metadata_sha256: "a".repeat(64),
+  source_view: "PA",
+  source_labels: [
+    { name: "Atelectasis", meaning: "肺不张", reference: "E1" },
+    { name: "Effusion", meaning: "胸腔积液", reference: "E3" },
+    { name: "Pleural_Thickening", meaning: "胸膜增厚", reference: null },
+  ],
+  training_model: "fixture",
+  training_split: "holdout",
+  question: "对照原标注",
+  comparison: "核对本图",
+};
+const frozenOriginal = "机器原稿。该标签提供了模型分数。";
+
+function localReading(scores: Array<number | null>, focus: string[], sample?: typeof learning) {
+  const items = ["肺不张", "心影增大", "积液", "气胸", "肿块"].map((label, i) => ({
+    reference: `E${i + 1}`, label, score: scores[i],
+  }));
+  const run = { ...result("a", items.map(item => ({ ...item, text: frozenOriginal })), items),
+    explanation_focus: focus, sample_learning: sample };
+  run.stages[0].result!.source = "local_rules";
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(run))));
+  render(view());
+}
+
+it("reads sample 2's E3 and E4 separately and preserves the quoteable machine body", async () => {
+  localReading([0.5844978094100952, 0.050324853509664536, 0.6880325675010681,
+    0.9316211938858032, 0.8275480270385742], ["E1", "E3", "E4", "E5"], learning);
+  const region = await screen.findByRole("region", { name: "本次重点项说明" });
+  expect(Array.from(region.querySelectorAll("[data-reading-reference]"), row => row.getAttribute("data-reading-reference")))
+    .toEqual(["E1", "E3", "E4", "E5"]);
+  const effusion = within(region.querySelector('[data-reading-reference="E3"]')! as HTMLElement);
+  const pneumothorax = within(region.querySelector('[data-reading-reference="E4"]')! as HTMLElement);
+  expect(effusion.getByText(/0\.6880/)).toBeTruthy();
+  expect(effusion.getByText(/大于 0.5.*原资料标有胸腔积液/)).toBeTruthy();
+  expect(pneumothorax.getByText(/最高模型响应.*原资料未列气胸.*参考状态仍未知/)).toBeTruthy();
+  expect(within(region).queryByText(frozenOriginal)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "查看完整五项解释" }));
+  const original = await screen.findByRole("region", { name: "机器原稿与来源" });
+  expect(original.querySelector('[data-quote-base="machine"][data-quote-reference="E3"]')?.textContent).toBe(frozenOriginal);
+});
+
+it.each([
+  { button: "查看积液原标注（E3）", dialog: /样例原标注/, text: /胸腔积液（Effusion）/ },
+  { button: "定位积液的证据（E3）", dialog: /^依据/, text: /0\.6880325675010681/ },
+])("opens the matching source from $button", async ({ button, dialog, text }) => {
+  localReading([0.1, 0.2, 0.6880325675010681, 0.9, null], ["E3", "E4"], learning);
+  const region = within(await screen.findByRole("region", { name: "本次重点项说明" }));
+  fireEvent.click(region.getByRole("button", { name: button }));
+  const detail = await screen.findByRole("dialog", { name: dialog });
+  expect(within(detail).getByText(text)).toBeTruthy();
+});
+
+it.each([
+  { scores: [null, 0.4, 0.2, null, null], focus: ["E2"], score: "0.4000", title: "低于阈值的最高项" },
+  { scores: [0.5, 0.4, null, null, null], focus: ["E1"], score: "0.5000", title: "恰在阈值的最高项" },
+  { scores: [0.5, 0.6, null, null, null], focus: ["E2"], score: "0.6000", title: "非最高的阈值项不入选" },
+])("explains $title without inferring an annotation for uploads", async ({ scores, focus, score }) => {
+  localReading(scores, focus);
+  const region = within(await screen.findByRole("region", { name: "本次重点项说明" }));
+  expect(region.getAllByText(/本次最高模型响应/)).toHaveLength(1);
+  expect(region.getByText(/未提供可对照的样例原标注/)).toBeTruthy();
+  expect(region.getByText(new RegExp(score.replace(".", "\\.")))).toBeTruthy();
+  expect(region.queryByText("缺失")).toBeNull();
+});

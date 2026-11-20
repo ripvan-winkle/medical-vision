@@ -80,12 +80,45 @@ class SaveBody(BaseModel):
     note: str = Field(max_length=8192)
     summary: list[dict] | None = None
     reanalysis_draft_revision: int | None = Field(default=None, ge=0, strict=True)
+    covered_draft_revision: int | None = Field(default=None, gt=0, strict=True)
     continuation_source_id: uuid.UUID | None = None
     continuation_draft_revision: int | None = Field(default=None, gt=0, strict=True)
 
 
 def normalized(value: str) -> str:
     return unicodedata.normalize("NFC", value.replace("\r\n", "\n").replace("\r", "\n"))
+
+
+def initial_content(originals) -> EffectiveContent:
+    return {
+        "items": {
+            ref: {
+                "text": normalized(originals[ref]["text"]),
+                "opinion": "未复核",
+                "reason": "",
+            }
+            for ref in REFERENCES
+        },
+        "note": "",
+    }
+
+
+def effective_content(prior: EffectiveContent, edited_items, edited_note, selected_summary) -> EffectiveContent:
+    items: dict[str, EffectiveItem] = {}
+    for ref in REFERENCES:
+        item = edited_items[ref]
+        reason = normalized(item.reason)
+        items[ref] = {
+            "text": normalized(item.text) if item.text is not None else prior["items"][ref]["text"],
+            "opinion": item.opinion,
+            "reason": reason if reason.strip() else "",
+        }
+    note = normalized(edited_note)
+    content: EffectiveContent = {"items": items, "note": note if note.strip() else ""}
+    selected_summary = prior.get("summary", []) if selected_summary is None else selected_summary
+    if selected_summary:
+        content["summary"] = selected_summary
+    return content
 
 
 def validate_payload(raw):
@@ -130,6 +163,8 @@ def request_fingerprint(body):
         value["summary"] = body.summary
     if body.reanalysis_draft_revision is not None:
         value["reanalysis_draft_revision"] = body.reanalysis_draft_revision
+    if body.covered_draft_revision is not None:
+        value["covered_draft_revision"] = body.covered_draft_revision
     if body.continuation_source_id is not None or body.continuation_draft_revision is not None:
         value["continuation_source_id"] = str(body.continuation_source_id) if body.continuation_source_id else None
         value["continuation_draft_revision"] = body.continuation_draft_revision
@@ -285,23 +320,35 @@ def save(
             _, base = owned_base(conn, run_id, user["id"])
             head = latest(conn, run_id)
             draft_stamp = None
-            if body.reanalysis_draft_revision is not None:
-                lock_draft(conn, run_id)
-                draft_stamp = reanalysis_draft_stamp(conn,run_id,user["id"])
             continuation = body.continuation_source_id
-            valid_continuation=True
-            if continuation or body.continuation_draft_revision is not None:
-                if body.reanalysis_draft_revision is None:
-                    lock_draft(conn,run_id)
-                draft=conn.execute(text("""
-                    SELECT revision,base_token,continuation_source_id FROM vision_review_drafts
-                    WHERE run_id=:run AND owner_id=:owner AND record_id=:record
-                """),{"run":run_id,"owner":user["id"],"record":record}).mappings().first()
-                valid_continuation=bool(continuation and draft
-                    and draft["continuation_source_id"]==continuation
-                    and draft["revision"]==body.continuation_draft_revision
-                    and draft["base_token"]==base
-                    and is_current_run(conn,run_id,record,user["id"]))
+            continuation_id = str(continuation) if continuation else None
+            checking_continuation = continuation is not None or body.continuation_draft_revision is not None
+            if (
+                body.reanalysis_draft_revision is not None
+                or body.covered_draft_revision is not None
+                or checking_continuation
+            ):
+                lock_draft(conn, run_id)
+            if body.reanalysis_draft_revision is not None:
+                draft_stamp = reanalysis_draft_stamp(conn,run_id,user["id"])
+            draft = None
+            valid_continuation = True
+            if checking_continuation or body.covered_draft_revision is not None:
+                draft = conn.execute(
+                    text("""
+                        SELECT revision, base_token, to_jsonb(d)->>'continuation_source_id' AS continuation_source_id
+                        FROM vision_review_drafts d WHERE run_id=:run AND owner_id=:owner AND record_id=:record
+                    """),
+                    {"run": run_id, "owner": user["id"], "record": record},
+                ).mappings().first()
+                if checking_continuation:
+                    valid_continuation = bool(
+                        continuation_id and draft
+                        and draft["continuation_source_id"] == continuation_id
+                        and draft["revision"] == body.continuation_draft_revision
+                        and draft["base_token"] == base
+                        and is_current_run(conn, run_id, record, user["id"])
+                    )
             receipt: SaveReceipt
             if not valid_continuation:
                 status,receipt=409,{"code":"stale_continuation","current_revision_id":str(head["id"]) if head else None}
@@ -333,45 +380,11 @@ def save(
                 originals = {
                     item["reference"]: item for item in snapshot["explanation"]["items"]
                 }
-                prior: EffectiveContent = (
-                    head["content"]
-                    if head
-                    else {
-                        "items": {
-                            ref: {
-                                "text": normalized(originals[ref]["text"]),
-                                "opinion": "未复核",
-                                "reason": "",
-                            }
-                            for ref in REFERENCES
-                        },
-                        "note": "",
-                    }
-                )
-                items: dict[str, EffectiveItem] = {}
-                for ref in REFERENCES:
-                    item = body.items[ref]
-                    reason = normalized(item.reason)
-                    items[ref] = {
-                        "text": normalized(item.text)
-                        if item.text is not None
-                        else prior["items"][ref]["text"],
-                        "opinion": item.opinion,
-                        "reason": reason if reason.strip() else "",
-                    }
-                note = normalized(body.note)
-                content: EffectiveContent = {
-                    "items": items,
-                    "note": note if note.strip() else "",
-                }
+                prior = head["content"] if head else initial_content(originals)
                 if body.summary is not None:
                     from .summary_sources import validate_summary
                     validate_summary(conn, user["id"], run_id, body.summary)
-                    selected_summary = body.summary
-                else:
-                    selected_summary = prior.get("summary", [])
-                if selected_summary:
-                    content["summary"] = selected_summary
+                content = effective_content(prior, body.items, body.note, body.summary)
                 if content == prior:
                     status, receipt = (
                         200,
@@ -439,8 +452,14 @@ def save(
                         },
                     )
             stored_receipt = dict(receipt)
-            if draft_stamp is not None and status in (200,201):
+            if draft_stamp is not None and status in (200, 201):
                 stored_receipt["reanalysis_draft"] = draft_stamp
+            if (
+                status in (200, 201) and receipt.get("revision") and draft
+                and body.covered_draft_revision == draft["revision"]
+                and draft["base_token"] == base and draft["continuation_source_id"] == continuation_id
+            ):
+                stored_receipt["covered_draft_revision"] = draft["revision"]
             conn.execute(
                 text(
                     "INSERT INTO vision_revision_operations(run_id,owner_id,operation_id,fingerprint,http_status,receipt) VALUES(:run,:owner,:op,:fingerprint,:status,CAST(:receipt AS jsonb))"

@@ -273,7 +273,7 @@ it("keeps synchronized draft when discard CAS reports another tab changed it", a
       .value,
   ).toBe("旧草稿");
   fireEvent.click(screen.getByRole("button", { name: "查看正式版本历史" }));
-  fireEvent.click(screen.getByRole("button", { name: "放弃草稿并查看历史" }));
+  fireEvent.click(await screen.findByRole("button", { name: "放弃草稿并查看历史" }));
   await screen.findByText(/无法确认放弃草稿/);
   expect(screen.queryByText("历史已打开")).toBeNull();
   expect(
@@ -310,7 +310,7 @@ it("keeps later local input when synchronized discard completes late", async () 
   mountEditor();
   await screen.findByLabelText("肺不张的人工解释");
   fireEvent.click(screen.getByRole("button", { name: "查看正式版本历史" }));
-  fireEvent.click(screen.getByRole("button", { name: "放弃草稿并查看历史" }));
+  fireEvent.click(await screen.findByRole("button", { name: "放弃草稿并查看历史" }));
   fireEvent.change(screen.getByLabelText("肺不张的人工解释"), {
     target: { value: "后续输入" },
   });
@@ -798,4 +798,63 @@ it("explains why save-and-leave cannot silently skip a stale formal base", async
   fireEvent.click(screen.getByRole("link",{name:"离开工作区"}));
   fireEvent.click(screen.getByRole("button",{name:"保存后继续"}));
   expect(await screen.findByText("记录页已打开")).toBeTruthy();
+});
+
+it.each(["saved", "remote update", "late local edit"])(
+  "checks the synchronized draft before leaving: %s",
+  async scenario => {
+    const content = blank();
+    content.items.E3 = { text: null, opinion: "存疑", reason: "核对原标注" };
+    const draft = { base_token: base, base_revision_id: null, revision: 2, content };
+    const coverage = deferred<Response>();
+    vi.stubGlobal("fetch", vi.fn((path: string) => {
+      if (path.includes("include_saved_coverage")) return coverage.promise;
+      if (path.endsWith("/draft")) return reply({ base, draft });
+      if (path.endsWith("/revision-head")) return reply({ latest: null, source_digest: base });
+      return reply({ stages: [{ name: "explanation", result: { items: originals } }] });
+    }));
+    mountEditor();
+    const reason = await screen.findByLabelText(/积液的理由/);
+    fireEvent.click(screen.getByRole("button", { name: "查看正式版本历史" }));
+    if (scenario === "late local edit")
+      fireEvent.change(reason, { target: { value: "离开前的新输入" } });
+    coverage.resolve(new Response(JSON.stringify({
+      base, covered_revision_id: "v1", draft: { ...draft, revision: scenario === "remote update" ? 3 : 2 },
+    })));
+    if (scenario === "saved") {
+      expect(await screen.findByText("历史已打开")).toBeTruthy();
+      return;
+    }
+    expect(await screen.findByRole("dialog", { name: "切换历史前处理草稿" })).toBeTruthy();
+    expect(screen.queryByText("历史已打开")).toBeNull();
+    if (scenario === "late local edit") expect((reason as HTMLTextAreaElement).value).toBe("离开前的新输入");
+  },
+);
+
+it("allows history after an exact confirmed formal save without synchronizing a draft", async () => {
+  const revision = { id: "v1", number: 1, saved_at: "now" };
+  let saved: DraftContent | null = null;
+  const mock = vi.fn((path: string, options?: RequestInit) => {
+    if (path.endsWith("/revisions") && options?.method === "POST") {
+      saved = JSON.parse(String(options.body));
+      return reply({ outcome: "created", revision, initial_check: { status: "queued" } }, 201);
+    }
+    if (path.includes("include_saved_coverage"))
+      return reply({ base, draft: null, formal_head_id: saved && revision.id });
+    if (path.endsWith("/draft")) return reply({ base, draft: null });
+    if (path.endsWith("/revision-head"))
+      return reply({ latest: saved && revision, content: saved, source_digest: base });
+    return reply({ stages: [{ name: "explanation", result: { items: originals } }] });
+  });
+  vi.stubGlobal("fetch", mock);
+  const { container } = mountEditor();
+  const reason = await screen.findByLabelText(/积液的理由/);
+  fireEvent.click(container.querySelector('input[name="opinion-E3"][value="存疑"]')!);
+  fireEvent.change(reason, { target: { value: "直接保存的 E3 理由" } });
+  await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "保存版本" }).disabled).toBe(false));
+  fireEvent.click(screen.getByRole("button", { name: "保存版本" }));
+  await screen.findByText("人工 v1 已保存。");
+  fireEvent.click(screen.getByRole("button", { name: "查看正式版本历史" }));
+  expect(await screen.findByText("历史已打开")).toBeTruthy();
+  expect(mock.mock.calls.some(([path, options]) => path.endsWith("/draft") && options?.method === "PUT")).toBe(false);
 });

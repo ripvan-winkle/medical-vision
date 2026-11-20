@@ -43,7 +43,14 @@ function continuationOf(draft:ServerDraft|null) {
   return draft?.continuation_source_id && draft.continuation_source_number ?
     {sourceId:draft.continuation_source_id,sourceNumber:draft.continuation_source_number,baseNumber:draft.base_revision_number} : undefined;
 }
-type Snapshot = { base: string; draft: ServerDraft | null; is_current_run?: boolean };
+type Snapshot = {
+  base: string;
+  draft: ServerDraft | null;
+  is_current_run?: boolean;
+  covered_revision_id?: string | null;
+  formal_head_id?: string | null;
+  saved_draft?: { id: string; content: DraftContent };
+};
 type ComparisonVersion = { revision: { id: string; number: number }; source_digest: string; content: DraftContent };
 type Receipt = {
   outcome: "applied" | "unchanged" | "conflict";
@@ -315,15 +322,25 @@ function DraftReview({
             setMode("conflict");
           else setMode("dirty");
         } else {
+          const saved = !readSaveMarker(runId) ? server.saved_draft : undefined;
+          const content = saved ? structuredClone(saved.content) : server.draft?.content ?? blank(stableOriginals);
+          if (saved) {
+            for (const original of stableOriginals) {
+              if (content.items[original.reference]?.text === original.text)
+                content.items[original.reference].text = null;
+            }
+          }
           setCurrent({
             owner,
             base: server.draft?.base_token ?? server.base,
             revision: server.draft?.revision ?? 0,
-            formalBase: server.draft?.base_revision_id ?? null,
+            formalBase: saved?.id ?? server.draft?.base_revision_id ?? null,
+            savedDraftRevision: saved?.id,
+            adoptRevision: Boolean(saved && server.draft?.base_revision_id !== saved.id),
               continuation:continuationOf(server.draft),
             persistedBase: server.draft?.base_token,
             persistedFormalBase: server.draft?.base_revision_id ?? null,
-            content: server.draft?.content ?? blank(stableOriginals),
+            content,
             dirty: false,
           });
           setMode(
@@ -411,6 +428,7 @@ function DraftReview({
           dirty: changed,
           adoptBase: false,
           adoptRevision: false,
+          savedDraftRevision: undefined,
         });
         setMode(changed ? "dirty" : "clean");
       }
@@ -473,7 +491,7 @@ function DraftReview({
     if (!active || !current) return;
     generation.current++;
     historyGrants.delete(runId);
-    setCurrent({ ...current, content: {...content, ...(current.content.summary ? {summary:current.content.summary} : {})}, dirty: true });
+    setCurrent({ ...current, content: {...content, ...(current.content.summary ? {summary:current.content.summary} : {})}, dirty: true, savedDraftRevision: undefined });
     if (mode === "clean" || mode === "dirty" || mode === "rejected")
       setMode("dirty");
   }
@@ -488,7 +506,7 @@ function DraftReview({
       if (next.length === items.length && next.every((x,i) => x.id === items[i].id)) return;
       generation.current++;
       historyGrants.delete(runId);
-      setCurrent({...current, content:{...current.content, summary:next}, dirty:true});
+      setCurrent({...current, content:{...current.content, summary:next}, dirty:true, savedDraftRevision:undefined});
       setMode("dirty");
       window.dispatchEvent(new Event("vision-summary-updated"));
     }
@@ -500,9 +518,11 @@ function DraftReview({
       mode === "loading"
         ? "草稿状态核对中"
         : mode === "clean" && entry
-          ? entry.revision
-            ? "草稿已同步，未代表正式保存"
-            : "无已同步草稿"
+          ? entry.savedDraftRevision
+            ? "草稿内容已保存为正式版本"
+            : entry.revision
+              ? "草稿已同步，未代表正式保存"
+              : "无已同步草稿"
           : mode === "dirty" || mode === "rejected"
             ? "人工草稿未同步"
             : mode === "saving"
@@ -512,8 +532,9 @@ function DraftReview({
                 : "草稿状态待处理";
     onDraftStatusChange?.(status);
   }, [mode, entry, onDraftStatusChange]);
+  const verifyingNavigation = useRef(false);
   navigationHandler.current = (target: NavigationTarget) => {
-    if (historyPrompt || emptyExit) {
+    if (historyPrompt || emptyExit || verifyingNavigation.current) {
       target.rejectWithoutPrompt?.();
       return true;
     }
@@ -535,18 +556,56 @@ function DraftReview({
       onRequestAttention?.();
       return true;
     }
-    if (
-      tentativeRef.current ||
-      current.dirty ||
-      current.revision ||
-      current.pending ||
-      readMarker(runId) ||
-      readSaveMarker(runId)
-    ) {
+    const unsettled = () => tentativeRef.current || busy.current || readMarker(runId) || readSaveMarker(runId);
+    const showProtection = () => {
       destination.current = target;
       setHistoryError("");
       setHistoryPrompt(true);
       onRequestAttention?.();
+    };
+    const signal = life.current?.signal;
+    const historyPath = `/runs/${runId}/history`;
+    const opensHistory = !target.kind &&
+      (target.to.split("?")[0] === historyPath || target.to.startsWith(historyPath + "/"));
+    if (opensHistory && (current.revision > 0 || current.formalBase) && mode === "clean" &&
+        !current.dirty && !current.pending && !unsettled() && signal && !signal.aborted) {
+      const frozen = JSON.stringify(current);
+      const navigationGeneration = generation.current;
+      verifyingNavigation.current = true;
+      historyGrants.delete(runId);
+      void request<Snapshot>(`/api/research-runs/${runId}/draft?include_saved_coverage=true`, { signal })
+        .then(server => {
+          if (signal.aborted) return;
+          const draft = server.draft;
+          const covered = current.revision === 0
+            ? !draft && server.formal_head_id === current.formalBase
+            : Boolean(server.covered_revision_id && draft &&
+                draft.revision === current.revision && draft.base_token === current.persistedBase &&
+                (draft.base_revision_id ?? null) === (current.persistedFormalBase ?? null) &&
+                (draft.continuation_source_id ?? null) === (current.continuation?.sourceId ?? null) &&
+                (same(draft.content, current.content) ||
+                  (server.saved_draft && server.saved_draft.id === current.savedDraftRevision)));
+          if (!covered || unsettled() || server.base !== current.base ||
+              navigationGeneration !== generation.current || frozen !== JSON.stringify(entryRef.current)) {
+            showProtection();
+            return;
+          }
+          historyGrants.set(runId, {
+            owner: current.owner, content: JSON.stringify(current.content), revision: current.revision,
+          });
+          destination.current = target;
+          resumeNavigation();
+        })
+        .catch(error => {
+          if (signal.aborted) return;
+          if (error instanceof Error && error.message === "401") onIdentityFailure("401");
+          else showProtection();
+        })
+        .finally(() => { verifyingNavigation.current = false; });
+      return true;
+    }
+    if (unsettled() || current.dirty || current.revision || current.pending) {
+      showProtection();
       return true;
     }
     return false;
@@ -662,11 +721,14 @@ function DraftReview({
     setCurrent({
       ...current,
       formalBase: revision.id,
+      dirty: false,
+      savedDraftRevision: current.revision > 0 ? revision.id : undefined,
       adoptRevision:
         current.adoptRevision ||
         (current.revision > 0 &&
           (current.persistedFormalBase ?? null) !== revision.id),
     });
+    setMode("clean");
   }
   async function discardForHistory(lookup = false) {
     const current = entryRef.current, signal = life.current?.signal;
@@ -810,7 +872,7 @@ function DraftReview({
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
       const current = drafts.get(runId);
-      if (tentativeRef.current || current?.dirty || readMarker(runId)) {
+      if (tentativeRef.current || current?.dirty || readMarker(runId) || readSaveMarker(runId)) {
         event.preventDefault();
         event.returnValue = "";
       }
@@ -897,7 +959,7 @@ function DraftReview({
     return <p role="status">正在核对草稿和身份…</p>;
   if (latest?.is_current_run === false) {
     return <Review originals={originals} initial={entry.content} onLocate={onLocate} readOnly
-      quoteBase={entry.revision ? `draft:${entry.revision}:${entry.base}` : entry.formalBase ?? "machine"}
+      quoteBase={entry.savedDraftRevision ?? (entry.revision ? `draft:${entry.revision}:${entry.base}` : entry.formalBase ?? "machine")}
       quoteBlocked={entry.dirty || tentative}
       syncPanel={<><ReviewHeading /><Alert type="info" showIcon
         title="此运行已有更新的 Run。可查看本页已有输入和历史版本。"/></>} />;
@@ -907,7 +969,7 @@ function DraftReview({
       key={`${runId}:${resetKey}:${latest?.base ?? ""}`}
       originals={originals}
       initial={entry.content}
-      quoteBase={entry.revision ? `draft:${entry.revision}:${entry.base}` : entry.formalBase ?? "machine"}
+      quoteBase={entry.savedDraftRevision ?? (entry.revision ? `draft:${entry.revision}:${entry.base}` : entry.formalBase ?? "machine")}
       quoteBlocked={entry.dirty || tentative || mode !== "clean"}
       sentenceBasis={comparisonId ? (comparison?.scope === comparisonScope ? comparison.value : null) : undefined}
       onChange={changed}
@@ -928,9 +990,11 @@ function DraftReview({
                 showIcon
                 title={
                   mode === "clean"
-                    ? entry.revision
-                      ? "草稿已同步。"
-                      : "尚无已同步草稿。"
+                    ? entry.savedDraftRevision
+                      ? "当前复核内容已保存为正式版本。"
+                      : entry.revision
+                        ? "草稿已同步。"
+                        : "尚无已同步草稿。"
                     : mode === "dirty"
                       ? "有未同步内容；刷新或关闭可能丢失。"
                       : mode === "rejected"
