@@ -29,3 +29,17 @@ PYTHONDONTWRITEBYTECODE=1 storage/probes/v00/baseline/env/bin/python \
   docs/acceptance/v0.43/shenzhen_e3_input_audit.py \
   | diff - docs/acceptance/v0.43/shenzhen-e3-input-audit.json
 ```
+
+## 低分标阳的区域核查
+
+2026-11-20。Owner 复跑上述 132 张输入核查，输出与归档逐字节一致。进一步核对已跑的 44 张标阳片与 NLM 的同名原始区域文件，逐片比对文件名、源字节数、PNG 散列、坐标范围和统计表的积液区域数，共匹配 55 个积液多边形。计算每张原图上全部积液多边形并集覆盖的像素占整图像素的百分比。另有 3 条折线和 1 个点，均不计入面积。每片只贡献一个面积值。[NLM 逐片标注](https://data.lhncbc.nlm.nih.gov/public/Tuberculosis-Chest-X-ray-Datasets/Shenzhen-Hospital-CXR-Set/Annotations/Annotations_json/SeparateFiles/index.html) · [标注方法](https://doi.org/10.3390/data7070095)
+
+| E3 原分段 | 张数 | 区域占整图的中位数 | 最小至最大 |
+| --- | ---: | ---: | ---: |
+| 低，低于 0.2 | 17 | 0.2307% | 0.0348%–5.4808% |
+| 中，0.2 至低于 0.5 | 12 | 1.2953% | 0.0595%–5.9251% |
+| 高，0.5 及以上 | 15 | 1.5271% | 0.4035%–5.8886% |
+
+此为查看分数后的描述性检查。低分组典型标注占比较小，低分组中也有标注占比达 5.48% 的片子。面积只描述公开轮廓在二维原图上的范围。低分个例的成因仍需专业复阅。复核时同时抽取小区域低分和大区域低分案例，才有机会分辨勾画范围、影像表现与模型识别的影响。正式拟合的下一步仍是取得同一抽样框内的专家阳阴参考。当前产品继续按原分显示。
+
+复算用本机 `storage/v43-shenzhen/private-results.json` 中全部 44 条已打分记录，按源文件名将 NLM 逐片 JSON 保存至该目录的 `contours/`。运行 `storage/probes/v00/baseline/env/bin/python docs/acceptance/v0.43/shenzhen_e3_contours.py`。44 份区域文件的清单指纹为 `f4108717f6c6e907f14f0b6039a5a3e3e97d2393cd5e69e482efca7299b7bc91`。

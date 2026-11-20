@@ -2,7 +2,9 @@
 
 ### E3 胸腔积液单项试点 · v0.41 起
 
-深圳外部阳性片探索已完成独立复算。44 张有积液标注的成人正面片全部成功打分，低／中／高分别为 17／12／15 张。逐片证实 PA 的数量为 0，正式校准继续待独立阳阴队列。Chang 600 张队列申请稿待 Owner 审阅。[实跑验收](acceptance/v0.43/SHENZHEN-OWNER-REVIEW.md) · [申请稿](acceptance/v0.43/E3-CHANG-REQUEST-DRAFT.md)
+**v0.43 本机开发已收口，E3 正式校准待独立数据。** V43-01 准入核查与 V43-04 原分回退已验收；V43-02 拟合、V43-03 封存终测尚未放行，合格独立患者各为 0。深圳 44 张积液标阳片与 88 张同院报告正常对照片已完成实跑，低／中／高分别为 17／12／15 和 81／7／0。132 张已逐片复算。[开发收口](acceptance/v0.43/CLOSEOUT.md) · [对照验收](acceptance/v0.43/SHENZHEN-CONTROL-LEAD-REPORT.md)
+
+下一次放行由 Vision Lead 核对外部队列的同片专家阳阴参考、逐片成人 PA、患者独立性和抽样证据。深圳低分组的标注面积中位数更小，仍有大面积低分个案，留待有同片参考时按这两种情况核查。Chang 600 张申请已备稿，待 Owner 决定外发。[低分复算与复核重点](acceptance/v0.43/CLOSEOUT.md#低分标阳的区域核查) · [申请稿](acceptance/v0.43/E3-CHANG-REQUEST-DRAFT.md)
 
 2026-11-20，Owner 确认先看 E3 一项。Vision lead 接 v0.41，拆给 Dev 启动专家判读清单核对与 RAG 接口准备，分别提交人数缺口和隔离验证证据；medical-llm lead 负责规划固定课题、低权限角色、E3 资料与跨服务联调条件。v0.42 以真实双轮回证收口，v0.43 依独立数据决定 E3 能否展示；后续各版分别独立验收。[本轮执行与验收](versions/v0.41-v0.43-e3-pilot.md) · [已有弱标签结果](acceptance/rag-calibration-feasibility/README.md)
 
@@ -12,13 +14,7 @@ v0.42 通过 A1–A4 本机技术复验，Owner 于 2026-11-20 签收并授权�
 
 v0.42 代码和签收记录已快进推送 `origin/dev`，交付提交 `843fbd0`。Vision 已核最终候选、同机入口和既有样例 2 的 UI 归属。最终 LLM 候选的联合冒烟见 v0.43 复查记录。
 
-v0.43 完成 V43-01 准入和 V43-04 原分回退验收。v0.41 冻结池的 3,437 人全部与历史实际评测相交，去重后新的独立候选为 0。两套队列各有 0 名已核合格患者，V43-02/03 和正式频率展示待数据放行。样例 2 原分、解释、既有追问和固定报告复验通过。[版本规划](versions/v0.43-plan.md) · [独立验收与复算](acceptance/v0.43/LEAD-REPORT.md)
-
-Dev 再查本机未找到具备准入证据的新增队列，等候已获准的候选路径、用途范围和数据保管人。样例 2 最终提交组合的同机普通页联合冒烟已通过，Ego Lite 两轮均回到同次 E3 与对应的知识原文，调用回环替身两次，外部模型零次。[数据材料清单](acceptance/v0.43/DATA-NEXT-STEP.md) · [联合冒烟记录](acceptance/v0.43/LEAD-REPORT.md#最终候选联合冒烟)
-
-v0.43 Shenzhen 公开阳性影像探索完成本机实跑与 Lead 对账。成人正位、逐片 PA 未证的 44 张标阳影像全部成功推理，低／中／高分段为 17／12／15。正式校准仍等独立成人 PA 及同片判读参考。[实跑验收与复算](acceptance/v0.43/SHENZHEN-LEAD-REPORT.md)
-
-v0.43 数据准入、原分回退和深圳探索开发已收口。44 张积液标阳片低／中／高为 17／12／15，88 张同片报告整体正常的对照片为 81／7／0。132 张输入散列全部核对，重新推理的全精度分数一致。正式拟合和封存终测待独立数据放行，Chang 申请留待 Owner 决定外发。[对照执行单](versions/v0.43-e3-control-study.md) · [Lead 验收](acceptance/v0.43/SHENZHEN-CONTROL-LEAD-REPORT.md) · [开发收口](acceptance/v0.43/CLOSEOUT.md)
+v0.43 准入核对排除了与历史评测重叠的全部 3,437 名候选。样例 2 已用最终提交组合走通普通页，两轮均能回到同次 E3 和对应知识原文，生成使用本机回环替身。[数据核对](acceptance/v0.43/DATA-NEXT-STEP.md) · [样例 2 联合冒烟](acceptance/v0.43/LEAD-REPORT.md#最终候选联合冒烟)
 
 ### v0.34–v0.40 逐版技术交付
 
