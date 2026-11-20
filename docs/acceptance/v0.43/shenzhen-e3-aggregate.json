@@ -1,0 +1,53 @@
+{
+  "branches": {
+    "adult_frontal_pa_unverified": {
+      "bins": {
+        "[0,0.2)": 17,
+        "[0.2,0.5)": 12,
+        "[0.5,1]": 15
+      },
+      "marked_positive_images": 44,
+      "not_scored": {},
+      "scored": 44
+    },
+    "adult_pa": {
+      "bins": {
+        "[0,0.2)": 0,
+        "[0.2,0.5)": 0,
+        "[0.5,1]": 0
+      },
+      "marked_positive_images": 0,
+      "not_scored": {},
+      "scored": 0
+    }
+  },
+  "combined_input_inventory_sha256": "a0f6f44a922c98ed5491e3851e5b108e4847d704ae9b3520c70383e674fc3ae9",
+  "cv_worker_sha256": "78c5d952f3832d7e9b33788c278dbf865c134eed8084c46cf48445ffc846f40c",
+  "formal_development_and_test": [
+    0,
+    0
+  ],
+  "holdout_file_and_group_overlap": 13,
+  "holdout_sha256": "1934117f9e7731bfc3c7ce4b24b419d057822686ca192dfb30535f63e6b6d120",
+  "holdout_total": 35,
+  "marked_positive_metadata_flow": {
+    "adult_frontal_pa_unverified": 44
+  },
+  "model": "v0.15-five-label-cnn-v2",
+  "model_manifest_sha256": "977fd45c190a68b62e5d8cdb3c8772096df2cca87910f8e83916327cba551ebd",
+  "model_weights_sha256": "5784895c0c5f4bb15e73929e6b45d75ba0a48ceca5c106624c7babdcff1acfe4",
+  "official_reads_available": 323,
+  "pillow_version": "11.3.0",
+  "preprocessing": "grayscale-bilinear-224-div255-v1",
+  "remaining_images": 323,
+  "remaining_marked_positive_images": 44,
+  "remaining_marked_regions": 55,
+  "screened_metadata": {
+    "adult_frontal_pa_unverified": 317,
+    "minor": 6
+  },
+  "source_images": 336,
+  "stats_sha256": "bdfe65c44ec5d8a8f4a9843f9dac727bac7b6ced57e9518be957d15206283be5",
+  "torch_version": "2.14.1",
+  "without_marked_region_reference_unverified": 279
+}
