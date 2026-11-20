@@ -167,15 +167,18 @@ export function Review({
           <section className="review-finding" key={original.reference}>
             <div className="review-item-info">
               <span className="review-mobile-heading" aria-hidden="true">项目</span>
-              <strong>{original.label}（{original.reference}）</strong>
-              <p>{original.score === null ? "缺失" : original.score.toFixed(4)}</p>
-              {!readOnly && <Button
-                size="small"
-                aria-label={`按句对照并编辑${original.label}`}
-                aria-expanded={sentenceItem === original.reference}
-                disabled={tentative}
-                onClick={() => setSentenceItem(sentenceItem === original.reference ? null : original.reference)}
-              >按句对照</Button>}
+              <div className="review-item-line">
+                <strong>{original.label}<span className="review-item-reference">（{original.reference}）</span></strong>
+                <p>{original.score === null ? "缺失" : original.score.toFixed(4)}</p>
+                {!readOnly && <Button
+                  type="link"
+                  size="small"
+                  aria-label={`按句对照并编辑${original.label}`}
+                  aria-expanded={sentenceItem === original.reference}
+                  disabled={tentative}
+                  onClick={() => setSentenceItem(sentenceItem === original.reference ? null : original.reference)}
+                >按句对照</Button>}
+              </div>
             </div>
             <div>
             <span className="review-mobile-heading" aria-hidden="true">对「模型输出与解释」的意见</span>
@@ -230,16 +233,11 @@ export function Review({
                 请填写此意见的理由；输入会保留在本页面。
               </p>
             )}
-            </div>
             {sentenceItem !== original.reference && (
-              <div className="review-compare research-sentence-text">
-                <p data-quote-reference={original.reference} data-quote-base={quoteBase} data-quote-blocked={quoteBlocked}>{item.text}</p>
-                <details className="ui-native-disclosure">
-                  <summary><DownOutlined aria-hidden="true" />初始解释</summary>
-                  <p data-quote-reference={original.reference} data-quote-base="machine">{original.text}</p>
-                </details>
-              </div>
+              <p className="review-current-text research-sentence-text" data-quote-reference={original.reference}
+                data-quote-base={quoteBase} data-quote-blocked={quoteBlocked}>{item.text}</p>
             )}
+            </div>
             {sentenceItem === original.reference && !readOnly && (
               <div className="review-compare">
                 <SentenceEditor

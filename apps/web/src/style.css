@@ -567,8 +567,8 @@
   align-items: flex-start;
   gap: 10px;
 }
-.run-checks-header { align-items: center; flex-wrap: wrap; }
-.run-checks-header > span:last-child { margin-inline-start: auto; }
+.run-checks-header { align-items: center; flex-wrap: wrap; text-align: start; }
+.run-checks-header > span:last-child { flex-basis: 100%; }
 .run-check-note, .run-checks-header > span:last-child, .run-check-list p { color: var(--color-text-muted); }
 .run-check-list { display: grid; gap: 8px; list-style: none; padding: 0; }
 .run-check-list li {

@@ -211,7 +211,7 @@
 .research-tab-card .review-summary-status { grid-template-columns: 1fr; margin-top: var(--space-3); }
 .research-tab-card .review-findings { border: 1px solid var(--color-border); border-radius: var(--radius-md); overflow: hidden; }
 .research-tab-card :is(.review-column-headings, .review-finding) {
-  grid-template-columns: minmax(108px, 1fr) minmax(230px, 2fr) minmax(135px, 1fr);
+  grid-template-columns: 150px 200px minmax(0, 1fr);
   gap: 0;
   padding: 0;
 }
@@ -222,9 +222,24 @@
   min-width: 0;
   align-self: stretch;
 }
-.research-tab-card .review-finding > :nth-child(2) { display: grid; align-content: center; }
-.research-tab-card .review-finding .review-item-info > p { font-family: ui-monospace, monospace; margin: 4px 0; }
-.research-tab-card .review-item-info .ant-btn { color: var(--color-primary); border-color: var(--color-primary-border, var(--color-border)); }
+.review-item-line {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+}
+.review-item-line > strong { min-width: 0; }
+.review-item-line > p {
+  flex: none;
+  margin: 0;
+  font-family: ui-monospace, monospace;
+}
+.review-item-line > .ant-btn {
+  flex: none;
+  height: auto;
+  padding: 0;
+  line-height: inherit;
+}
+.review-current-text { margin: var(--space-2) 0 0; }
 .research-tab-card .review-finding .review-opinions { width: 100%; min-width: 0; margin: 0; padding: 0; border: 1px solid var(--color-border); background: var(--color-bg); }
 .research-tab-card .review-opinions label { border-radius: 0; padding: 5px 3px; }
 .research-tab-card .review-opinions label:has(input:checked) { background: var(--color-primary-soft); color: var(--color-primary); box-shadow: none; font-weight: 600; }
@@ -232,6 +247,19 @@
 .review-heading-line { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
 
 @media (min-width: 1051px) {
+  .research-tab-card .review-finding > .review-item-info { padding-inline: 3px; }
+  .research-tab-card .review-item-line {
+    min-height: 32px;
+    padding-bottom: 6px;
+    gap: 2px;
+    white-space: nowrap;
+    font-size: 10px;
+    line-height: 18px;
+  }
+  .review-item-line .review-item-reference { font-size: 8px; }
+  .research-tab-card .review-item-line > :is(p, .ant-btn) { font-size: inherit; }
+  .research-tab-card .review-finding .review-opinions { min-height: 32px; align-items: stretch; }
+  .research-tab-card .review-opinions label { display: grid; place-items: center; }
   .research-tab-card :is(.review-column-headings, .review-finding) > :nth-child(2),
   .research-tab-card :is(.review-column-headings, .review-finding) > :nth-child(3) {
     border-inline-start: 1px solid var(--color-border);
