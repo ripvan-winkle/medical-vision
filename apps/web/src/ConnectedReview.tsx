@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from "react-router";
 import { carryRecordList } from "./recordQuery";
 import { Alert, Button } from "./ui-contract/components";
 import { request } from "./identity";
-import { Review, ReviewHeading, type ReviewOriginal } from "./Review";
+import { Review, type ReviewOriginal } from "./Review";
 import { SummaryList } from "./SummaryList";
 import { FormalSave, type FormalSaveHandle } from "./FormalSave";
 import type { SummaryEvent } from "./SummaryButton";
@@ -961,7 +961,7 @@ function DraftReview({
     return <Review originals={originals} initial={entry.content} onLocate={onLocate} readOnly
       quoteBase={entry.savedDraftRevision ?? (entry.revision ? `draft:${entry.revision}:${entry.base}` : entry.formalBase ?? "machine")}
       quoteBlocked={entry.dirty || tentative}
-      syncPanel={<><ReviewHeading /><Alert type="info" showIcon
+      syncPanel={heading => <>{heading}<Alert type="info" showIcon
         title="此运行已有更新的 Run。可查看本页已有输入和历史版本。"/></>} />;
   }
   return (
@@ -975,10 +975,10 @@ function DraftReview({
       onChange={changed}
       onTentativeChange={reportTentative}
       onLocate={onLocate}
-      syncPanel={
+      syncPanel={heading =>
         <div className="draft-status">
           <FormalSave
-            header={<ReviewHeading />}
+            header={heading}
             historyAction={
               <Button id="history-open" onClick={openHistory}>
                 查看正式版本历史

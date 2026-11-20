@@ -132,3 +132,47 @@
   padding-inline-start: var(--space-3);
   border-inline-start: 2px solid var(--color-border);
 }
+
+.followups-full > header { padding: var(--space-4) !important; }
+.followups-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-2); }
+.followups-title h2 { margin: 0; font-size: 16px; }
+.followups-title > span { color: var(--color-text-muted); font-weight: 400; }
+.followups-full > div { padding: 0 var(--space-4) var(--space-4) !important; }
+.followups-full .followups-context > span { flex: 1 1 220px; color: var(--color-text-muted); }
+.followups-full .followups-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 0.77fr) minmax(0, 1fr);
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+.followups-full :is(.followups-basis-panel, .followups-conversation-panel) {
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  overflow-wrap: anywhere;
+}
+.followups-basis-panel > p:first-child { margin-top: 0; font-weight: 600; color: var(--color-text); }
+.followups-basis-panel .followup-sources p { color: var(--color-text-muted); }
+.followups-basis-panel .followup-sources select {
+  max-width: 100%;
+  padding: 5px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+  background: var(--color-bg);
+  font: inherit;
+}
+.followups-basis-panel .ant-collapse + .ant-collapse { border-top: 1px solid var(--color-border); border-radius: 0; }
+.followups-conversation-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.followups-conversation-toolbar > .ant-btn { margin-inline-start: auto; }
+.followups-full .followups-suggestions { justify-content: flex-start; margin-bottom: var(--space-2); }
+.followups-full .followups-suggestions .ant-btn { white-space: normal; height: auto; max-width: 100%; }
+.followups-full .followups-composer { border-top: 0; align-items: center; }
+.followups-full .followups-composer .generation-mode-controls > span { margin-inline-start: auto; color: var(--color-text-muted); }
+.followups-full .followups-composer textarea { min-height: 44px; }
+.followups-full .followups-composer > :has(textarea) { flex: 1 1 160px; min-width: 0; }
+
+@media (max-width: 960px) {
+  .followups-full .followups-layout { grid-template-columns: minmax(0, 1fr); }
+}

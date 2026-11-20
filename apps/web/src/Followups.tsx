@@ -721,9 +721,13 @@ export function Followups({
   );
   return (
     <SurfaceCard
-      className="followups"
-      title={compact && questionTarget ? `追问${canonicalLabels[activeReference]}（${activeReference}）` : "证据追问"}
-      description={compact ? undefined : "可选择同步草稿、机器原稿或正式版本作为依据。"}
+      className={compact ? "followups" : "followups followups-full"}
+      title={compact ? (questionTarget ? `追问${canonicalLabels[activeReference]}（${activeReference}）` : "证据追问") : (
+        <div className="followups-title">
+          <h2>证据追问</h2>
+          <span>可选择同步草稿、机器原稿或正式版本作为依据。</span>
+        </div>
+      )}
       style={compact ? { overflow: "auto" } : undefined}
     >
       {compact && current?.status === "ready" && <div className="followups-compact-composer">
@@ -784,7 +788,13 @@ export function Followups({
       )}
       {current?.status === "ready" && (
         <>
-          {!compact && basisLabel}
+          <div className="followups-layout">
+          {!compact && <aside className="followups-basis-panel">
+            {basisLabel}
+            {sources}
+          </aside>}
+          <div className="followups-conversation-panel">
+          <div className="followups-conversation-toolbar">
           {conversationOpen && otherConversations && (
             <Disclosure label={`本次运行的其他正文对话（${otherConversations.length}）`}>
               {otherConversations.length ? otherConversations.map(item => (
@@ -796,7 +806,8 @@ export function Followups({
               )) : <p>其他正文暂无可回访对话。</p>}
             </Disclosure>
           )}
-          {!compact && sources}
+          <Button size="small" onClick={() => setReload(x => x + 1)}>重新读取会话</Button>
+          </div>
           {conversationOpen && current.value?.body_key && modeProfile?.scope === recordScope && modeProfile.e3 && (
             <E3Pilot key={`e3-pilot:${scope}:${current.value.body_key}`} runId={runId}
               base={current.value.base} bodyKey={current.value.body_key} readOnly={Boolean(readOnly)}
@@ -905,7 +916,6 @@ export function Followups({
           {!compact && !readOnly && questionEntry}
           {compact && sources && (readOnly ? sources : <Disclosure label="查看追问依据">{sources}</Disclosure>)}
           {compact && !readOnly && modeControls && <Disclosure label={`生成方式 · ${generationModeLabels[mode]}`}>{modeControls}</Disclosure>}
-          <Button onClick={() => setReload((x) => x + 1)}>重新读取会话</Button>
           {!compact && !readOnly && !draftBase && conversationOpen && current.value?.body_key && (
             <GroundedFollowups
               key={`${scope}:${current.value.body_key}`}
@@ -916,6 +926,8 @@ export function Followups({
               onIdentityFailure={onIdentityFailure}
             />
           )}
+          </div>
+          </div>
         </>
       )}
       <Drawer title="引用原句" open={active && quoteDetail !== null}

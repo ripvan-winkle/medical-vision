@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState, type ReactNode } from "react";
 import { DownOutlined } from "@ant-design/icons";
-import { Alert, Button, Input, SurfaceCard } from "./ui-contract/components";
+import { Alert, Button, Input, StatusTag, SurfaceCard } from "./ui-contract/components";
 import type { DraftContent } from "./DraftMemory";
 import { SentenceEditor } from "./SentenceReview";
 
@@ -27,7 +27,7 @@ type Props = {
   initial?: DraftContent;
   onChange?: (content: DraftContent) => void;
   onTentativeChange?: (changed: boolean) => void;
-  syncPanel?: ReactNode;
+  syncPanel?: (heading: ReactNode) => ReactNode;
   sentenceBasis?: { label: string; texts: Record<string, string> } | null;
   readOnly?: boolean;
   quoteBase?: string;
@@ -43,10 +43,13 @@ export function ScoreExplanation() {
   );
 }
 
-export function ReviewHeading() {
+function ReviewHeading({ reviewed, total }: { reviewed: number; total: number }) {
   return (
     <div className="review-summary-heading">
-      <h2>人工复核</h2>
+      <div className="review-heading-line">
+        <h2>人工复核</h2>
+        <span role="status"><StatusTag status="success">已复核 {reviewed}/{total} 项</StatusTag></span>
+      </div>
       <p>复核对象是「本项模型输出与解释」的研究判断，不是疾病诊断标签。每项默认未复核；选「存疑」或「不同意」必须填写原因；你的判断保存为个人意见，不等同医学参考真值。</p>
     </div>
   );
@@ -132,22 +135,23 @@ export function Review({
     const { opinion, reason } = items[reference];
     return opinion === "认可" || ((opinion === "存疑" || opinion === "不同意") && reason.trim());
   }).length;
+  const heading = <ReviewHeading reviewed={reviewed} total={originals.length} />;
   return (
     <div className="review-panel" aria-label="人工复核">
       <SurfaceCard className="review-summary">
-        {syncPanel ?? <>
-          <ReviewHeading />
+        {syncPanel?.(heading) ?? <>
+          {heading}
           <Alert
             type="warning"
             showIcon
             title="仅保存在本页面内存，尚未同步；刷新、离开页面或切换账号会丢失。"
           />
         </>}
-        <p role="status">已复核 {reviewed}/{originals.length} 项</p>
         {missingReason && (
           <Button onClick={focusFirstMissingReason}>定位未填写的理由</Button>
         )}
       </SurfaceCard>
+      <div className="review-findings">
       <div className="review-column-headings" aria-hidden="true">
         <span>项目</span>
         <span>对「模型输出与解释」的意见</span>
@@ -218,7 +222,7 @@ export function Review({
               aria-required={needsReason}
               aria-invalid={missing}
               aria-describedby={missing ? `${reasonId}-error` : undefined}
-              placeholder="备注（可选；存疑或不同意时必填）"
+              placeholder={needsReason ? "请输入理由（必填）" : "备注（可选）"}
               autoSize={{ minRows: 1 }}
             />
             {missing && (
@@ -260,6 +264,7 @@ export function Review({
           </section>
         );
       })}
+      </div>
       <SurfaceCard bodyStyle={{ paddingTop: 10 }}>
         <Input.TextArea
           id="review-note"

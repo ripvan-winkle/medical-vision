@@ -585,6 +585,7 @@ function RunResultForId({
   const gaps = evidenceItems.filter(item => item.score === null);
   const gapIssues = (issues ?? []).filter(issue => ["missing_reference", "missing_text"].includes(issue.code));
   const actions = (issues ?? []).filter(issue => !gapIssues.includes(issue));
+  const [tabsCollapsed, setTabsCollapsed] = useState(false);
   const showQuickFollowup = Boolean(reviewOriginals && tab !== "followups");
   const itemQuestionOpen = showQuickFollowup && quickFollowup && Boolean(questionTarget);
   const selected = evidenceItems.find(
@@ -664,6 +665,7 @@ function RunResultForId({
     setLocated(result);
     setDetails(null);
     setMachineExpanded(true);
+    setTabsCollapsed(false);
     setTab("explanation");
   }
   return (
@@ -1010,6 +1012,7 @@ function RunResultForId({
             </div>
             {!displayProgress && (
               <div className="research-tab-card">
+                <div className="research-tab-toolbar">
                 <div
                   className="research-tabs"
                   role="tablist"
@@ -1028,6 +1031,7 @@ function RunResultForId({
                       role="tab"
                       aria-selected={tab === key}
                       onClick={() => {
+                        setTabsCollapsed(false);
                         setTab(key);
                         if (key === "followups") setQuickFollowup(false);
                         if (key === "review" && reviewOriginals)
@@ -1038,11 +1042,25 @@ function RunResultForId({
                     </button>
                   ))}
                 </div>
+                  <div className="research-tab-tools">
+                    {tab === "explanation" && <span className="research-version-label">机器原稿</span>}
+                    <Button type="link" aria-controls="research-tab-content" aria-expanded={!tabsCollapsed}
+                      onClick={() => setTabsCollapsed(value => !value)}>
+                      {tabsCollapsed ? "展开" : "收起"}
+                    </Button>
+                  </div>
+                </div>
+                <div className="research-tab-content" id="research-tab-content" data-collapsed={tabsCollapsed || undefined}>
                 <div
+                  className="research-explanation-panel"
                   hidden={tab !== "explanation"}
                   role="tabpanel"
                   aria-label="解释"
                 >
+                  <div className="research-explanation-title">
+                    <h2>结果解释</h2>
+                    <span className="research-version-label">机器原稿</span>
+                  </div>
                   <ResultOverviewCard
                     overview={runOverview}
                     reading
@@ -1063,12 +1081,13 @@ function RunResultForId({
                   />
                   {!runOverview && <OverallReading evidence={evidenceItems} waiting={activeRun} />}
                   {draftNotice && <p role="status">{draftNotice}。解读仍依据本次模型输出。</p>}
-                  <section className="research-reading-basis" aria-label="依据与限制">
+                  <section className="research-reading-basis research-reading-callout" aria-label="依据与限制">
                     <h2 className="research-reading-heading">依据与限制</h2>
-                    <p>0.5 仅用于选择解读条目。{runOverview && `${runOverview.limitation}低分也不能排除疾病。`}</p>
-                    <Button type="link" onClick={() => setDetails("checks")}>运行核对详情</Button>
+                    <p>0.5 仅用于选择解读条目。{runOverview && `${runOverview.limitation}低分也不能排除疾病。`}{" "}
+                      <Button type="link" onClick={() => setDetails("checks")}>运行核对详情</Button>
+                    </p>
                   </section>
-                  <section className="research-reading-basis" aria-label="单项解读">
+                  <section className="research-reading-basis research-reading-topics" aria-label="单项解读">
                     <h2 className="research-reading-heading">单项解读</h2>
                     {focus?.length === 0 && <p>本次五项分数均缺失，无法选出默认解读。可查看本次运行及证据缺口。</p>}
                     {focus === null && <p>本次运行缺少可用于选择单项的证据记录。</p>}
@@ -1084,7 +1103,10 @@ function RunResultForId({
                       {!showLocalReading && <p>机器文字基于结构化分数，未经人工核实。请结合证据核对原稿中没有依据的部位表述。工程核对通过不代表正文已验证。</p>}
                     {explanation ? (
                       <>
-                        {displayedSharedOriginal && <p><strong>五项原稿的共同说明</strong> {displayedSharedOriginal}</p>}
+                        {displayedSharedOriginal && <section className="research-shared-original">
+                          <h3>五项原稿的共同说明</h3>
+                          <p>{displayedSharedOriginal}</p>
+                        </section>}
                         {displayedOriginals.map((x, index) => {
                           const candidates = evidenceItems.filter(item => item.reference === x.reference);
                           const evidence = candidates.length === 1 ? candidates[0] : undefined;
@@ -1100,7 +1122,7 @@ function RunResultForId({
                           return (
                           <div
                             className={
-                              location && !sentence ? "research-located" : ""
+                              `research-reading-entry${location && !sentence ? " research-located" : ""}`
                             }
                             key={`${x.reference}-${index}`}
                             tabIndex={-1}
@@ -1111,17 +1133,18 @@ function RunResultForId({
                               else explanationNodes.current.delete(x.reference);
                             }}
                           >
-                            <p>
+                            <p className="research-reading-score-row">
                               <strong>
                                 {label}（{x.reference}）
                               </strong>
-                              ：{sentence ? <span className="research-sentence-text" data-quote-reference={x.reference} data-quote-base="machine">
+                              <span className={sentence ? undefined : "research-reading-score"}>{sentence ? <span className="research-sentence-text" data-quote-reference={x.reference} data-quote-base="machine">
                                 {x.text.slice(0, sentence.start + sentence.raw.length - sentence.raw.trimStart().length)}
                                 <mark aria-label={`待核对第 ${location?.number} 句`}>{sentence.raw.trim()}</mark>
                                 {sentence.raw.slice(sentence.raw.trimEnd().length)}{x.text.slice(sentence.end)}
-                              </span> : typeof score === "number" ? score.toFixed(4) : "缺失"}{" "}
+                              </span> : typeof score === "number" ? score.toFixed(4) : "缺失"}</span>
                               {canLocate(x) ? (
                                 <Button
+                                  type="link" size="small"
                                   aria-label={`定位${x.label}的证据（${x.reference}）`}
                                   onClick={event => {
                                     citationReturn.current.evidence = event.currentTarget;
@@ -1251,6 +1274,7 @@ function RunResultForId({
                         onTentativeChange={setTentative}
                         onRequestAttention={() => {
                           setReviewOpen(true);
+                          setTabsCollapsed(false);
                           setTab("review");
                         }}
                       />
@@ -1299,6 +1323,7 @@ function RunResultForId({
                     formalStatus={formalStatus}
                   />
                   </div>
+                </div>
                 </div>
               </div>
             )}
@@ -1401,6 +1426,7 @@ function RunResultForId({
             </Drawer>
             {!displayProgress && <QuoteSelection root={workspace} runId={run.id} onQuote={quote => {
               setFollowupQuote(quote);
+              setTabsCollapsed(false);
               setTab("followups");
               requestAnimationFrame(() => document.getElementById("followup-question")?.focus());
             }} />}
