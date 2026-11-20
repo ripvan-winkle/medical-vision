@@ -2,7 +2,9 @@
 
 ### E3 胸腔积液单项试点 · v0.41 起
 
-**v0.43 开发完成，进入 Owner 验收。** V43-01 准入核查、V43-04 原分回退和外部 16 位 PNG 的离线合成验证已完成。V43-02 拟合与 V43-03 封存终测各有 0 名已核合格患者，待数据放行。深圳 44 张积液标阳片与 88 张同院报告正常对照片已完成实跑，低／中／高分别为 17／12／15 和 81／7／0。132 张已逐片复算。[本机验收步骤](acceptance/v0.43/OWNER-ACCEPTANCE.md) · [开发收口](acceptance/v0.43/CLOSEOUT.md) · [对照验收](acceptance/v0.43/SHENZHEN-CONTROL-LEAD-REPORT.md)
+**v0.43 已通过 Owner 对数据准入与原分回退的验收。** V43-01 准入核查、V43-04 原分回退和外部 16 位 PNG 的离线合成验证已完成。V43-02 拟合与 V43-03 封存终测各有 0 名已核合格患者，待数据放行。深圳 44 张积液标阳片与 88 张同院报告正常对照片已完成实跑，低／中／高分别为 17／12／15 和 81／7／0。132 张已逐片复算。[本机验收步骤](acceptance/v0.43/OWNER-ACCEPTANCE.md) · [开发收口](acceptance/v0.43/CLOSEOUT.md) · [对照验收](acceptance/v0.43/SHENZHEN-CONTROL-LEAD-REPORT.md)
+
+第一版进入 MVP 收尾。Owner 在统一工作台从样例 2 新建研究，完成逐句回证、本机追问、复核、固定报告及 JSON 导出。已逐项核对 19 条 PRD、81 张原型，重点保留单项解释同文、追问与导出路径、三位首次使用者实测（0/3）。[本轮实测、逐图对照及收尾建议](acceptance/v0.43/MVP-OWNER-AUDIT.md)
 
 2026-11-20 已按 Owner 审定的英文稿发送至论文指定的数据联系人 Joseph Chang，发件箱已核对收件人和主题。当前待回信，技术状态为**待补证**。论文报告 600 张（286 阳、314 阴），Vision 已核合格的开发和封存终测患者仍各为 0。收到回执后，由 Vision Lead 核对用途、可执行环境、患者独立性、逐片成人 PA、同片专家阳阴参考及抽样证据，并记录「可启动获准的片级探索／待补证／可提交正式开发准入评审」。资料须留在来源方时，沿用域内代跑与聚合回执。[回执模板](acceptance/v0.43/E3-EXTERNAL-PRESCREEN.md#第一封回信怎么收) · [三种处理状态](acceptance/v0.43/E3-EXTERNAL-PRESCREEN.md#三种处理状态) · [域内代跑](acceptance/v0.43/E3-EXTERNAL-PRESCREEN.md#域内代跑聚合回执)
 
