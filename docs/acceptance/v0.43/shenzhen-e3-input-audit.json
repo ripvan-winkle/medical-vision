@@ -1,0 +1,61 @@
+{
+  "cv_worker_sha256": "78c5d952f3832d7e9b33788c278dbf865c134eed8084c46cf48445ffc846f40c",
+  "formal_patients": {
+    "development": 0,
+    "sealed_test": 0
+  },
+  "max_abs_e3_replay_difference": 0.0,
+  "model_manifest_sha256": "977fd45c190a68b62e5d8cdb3c8772096df2cca87910f8e83916327cba551ebd",
+  "model_weights_sha256": "5784895c0c5f4bb15e73929e6b45d75ba0a48ceca5c106624c7babdcff1acfe4",
+  "strata": {
+    "marked_high": {
+      "median_black_fraction": 0.00013950892857142856,
+      "median_white_fraction": 0.0,
+      "min_distinct_gray_levels": 235,
+      "n": 15,
+      "png_modes": {
+        "P": 15
+      }
+    },
+    "marked_low": {
+      "median_black_fraction": 0.0,
+      "median_white_fraction": 0.0,
+      "min_distinct_gray_levels": 233,
+      "n": 17,
+      "png_modes": {
+        "P": 15,
+        "RGB": 2
+      }
+    },
+    "marked_middle": {
+      "median_black_fraction": 0.00022919323979591838,
+      "median_white_fraction": 0.0,
+      "min_distinct_gray_levels": 235,
+      "n": 12,
+      "png_modes": {
+        "P": 10,
+        "RGB": 2
+      }
+    },
+    "normal_low": {
+      "median_black_fraction": 0.003288424744897959,
+      "median_white_fraction": 0.0,
+      "min_distinct_gray_levels": 234,
+      "n": 81,
+      "png_modes": {
+        "P": 81
+      }
+    },
+    "normal_middle": {
+      "median_black_fraction": 0.0001793686224489796,
+      "median_white_fraction": 0.0,
+      "min_distinct_gray_levels": 240,
+      "n": 7,
+      "png_modes": {
+        "P": 7
+      }
+    }
+  },
+  "unique_preprocessed_224px": 132,
+  "unique_raw_png": 132
+}

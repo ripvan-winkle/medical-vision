@@ -16,6 +16,10 @@ v0.43 完成 V43-01 准入和 V43-04 原分回退验收。v0.41 冻结池的 3,4
 
 Dev 再查本机未找到具备准入证据的新增队列，等候已获准的候选路径、用途范围和数据保管人。样例 2 最终提交组合的同机普通页联合冒烟已通过，Ego Lite 两轮均回到同次 E3 与对应的知识原文，调用回环替身两次，外部模型零次。[数据材料清单](acceptance/v0.43/DATA-NEXT-STEP.md) · [联合冒烟记录](acceptance/v0.43/LEAD-REPORT.md#最终候选联合冒烟)
 
+v0.43 Shenzhen 公开阳性影像探索完成本机实跑与 Lead 对账。成人正位、逐片 PA 未证的 44 张标阳影像全部成功推理，低／中／高分段为 17／12／15。正式校准仍等独立成人 PA 及同片判读参考。[实跑验收与复算](acceptance/v0.43/SHENZHEN-LEAD-REPORT.md)
+
+v0.43 数据准入、原分回退和深圳探索开发已收口。44 张积液标阳片低／中／高为 17／12／15，88 张同片报告整体正常的对照片为 81／7／0。132 张输入散列全部核对，重新推理的全精度分数一致。正式拟合和封存终测待独立数据放行，Chang 申请留待 Owner 决定外发。[对照执行单](versions/v0.43-e3-control-study.md) · [Lead 验收](acceptance/v0.43/SHENZHEN-CONTROL-LEAD-REPORT.md) · [开发收口](acceptance/v0.43/CLOSEOUT.md)
+
 ### v0.34–v0.40 逐版技术交付
 
 2026-11-19，依 [版本规划及逐版验收条件](versions/v0.34-v0.40-result-and-calibration.md)推进至 v0.40。Owner 本机验收并行。本轮真实服务验证和校准数据条件分别保留结论。

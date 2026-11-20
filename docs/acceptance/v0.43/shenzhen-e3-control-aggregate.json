@@ -1,0 +1,108 @@
+{
+  "control_png_inventory_sha256": "0ff188efd71a2a5e18f4d69d0a3b645a55f1c2d8b14277f3abd5df3da9eb2589",
+  "cv_worker_sha256": "78c5d952f3832d7e9b33788c278dbf865c134eed8084c46cf48445ffc846f40c",
+  "excluded_before_reading": {
+    "original_holdout": 22
+  },
+  "formal_development_and_test": [
+    0,
+    0
+  ],
+  "frozen_sample_count": 88,
+  "frozen_sample_sha256": "b3701580e11dd2bea6d0264ba92606495cc0e5fc6d152c76f5855a49799d79ff",
+  "holdout_sha256": "1934117f9e7731bfc3c7ce4b24b419d057822686ca192dfb30535f63e6b6d120",
+  "marked_positive_adult_frontal_pa_unverified": {
+    "bins": {
+      "[0,0.2)": 17,
+      "[0.2,0.5)": 12,
+      "[0.5,1]": 15
+    },
+    "median": 0.30931660532951355,
+    "proportions": {
+      "[0,0.2)": 0.38636363636363635,
+      "[0.2,0.5)": 0.2727272727272727,
+      "[0.5,1]": 0.3409090909090909
+    },
+    "scored": 44
+  },
+  "model": "v0.15-five-label-cnn-v2",
+  "model_manifest_sha256": "977fd45c190a68b62e5d8cdb3c8772096df2cca87910f8e83916327cba551ebd",
+  "model_weights_sha256": "5784895c0c5f4bb15e73929e6b45d75ba0a48ceca5c106624c7babdcff1acfe4",
+  "normal_frame_after_history": 304,
+  "normal_frame_clinical_sha256": "1ddb503be67d55955db4a845ca6dd67a21735c623b308b55936703de5ffa212f",
+  "normal_frame_narrative_e3": {
+    "not_mentioned": 304
+  },
+  "official_frame": 326,
+  "official_index_sha256": "03acfe0b19bd5e101b2e9658e8f74dae864c7f29f97747c55e7bb596246a62e5",
+  "official_statistics_sha256": "bdfe65c44ec5d8a8f4a9843f9dac727bac7b6ced57e9518be957d15206283be5",
+  "old_report_clinical_sha256": "a0fb4fee4d91887a757e58ef246fbff20d936f3136b4fb5a7dc5e1fd52100f13",
+  "positive_above_normal_tie_half": {
+    "estimate": 0.8979855371900827,
+    "percentile_95": [
+      0.8393595041322314,
+      0.9473205061983471
+    ],
+    "resamples": 2000,
+    "seed": 3703
+  },
+  "positive_input_inventory_sha256": "a0f6f44a922c98ed5491e3851e5b108e4847d704ae9b3520c70383e674fc3ae9",
+  "positive_score_cache_sha256": "8d2bf24adca8d096c97ab05b6789efe4a70fb0c1a062841625dcf71c71768baf",
+  "preprocessing": "grayscale-bilinear-224-div255-v1",
+  "prior_323_report_narrative_e3": {
+    "not_mentioned": 319,
+    "positive": 4
+  },
+  "prior_marked_region_report_narrative_e3": {
+    "not_mentioned": 41,
+    "positive": 3
+  },
+  "prior_no_marked_region_report_narrative_e3": {
+    "not_mentioned": 278,
+    "positive": 1
+  },
+  "prior_report_text_mentions": 4,
+  "scored_source_group_overlap": 0,
+  "screen_flow": {
+    "adult_frontal_pa_unverified": 280,
+    "age_unknown": 1,
+    "minor": 23
+  },
+  "source_normal_control_by_view": {
+    "adult_frontal_pa_unverified": {
+      "bins": {
+        "[0,0.2)": 81,
+        "[0.2,0.5)": 7,
+        "[0.5,1]": 0
+      },
+      "median": 0.036973362788558006,
+      "proportions": {
+        "[0,0.2)": 0.9204545454545454,
+        "[0.2,0.5)": 0.07954545454545454,
+        "[0.5,1]": 0.0
+      },
+      "scored": 88,
+      "selected": 88,
+      "status": {
+        "scored": 88
+      }
+    },
+    "adult_pa": {
+      "bins": {
+        "[0,0.2)": 0,
+        "[0.2,0.5)": 0,
+        "[0.5,1]": 0
+      },
+      "median": null,
+      "proportions": {
+        "[0,0.2)": null,
+        "[0.2,0.5)": null,
+        "[0.5,1]": null
+      },
+      "scored": 0,
+      "selected": 0,
+      "status": {}
+    }
+  },
+  "units": "one image per Shenzhen source group"
+}
