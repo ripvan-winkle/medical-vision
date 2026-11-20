@@ -26,5 +26,6 @@ Vision 配对沿用业务候选 `843fbd0`，12 个文件散列全部匹配。Lea
 | 同一分析与正文 | 两轮绑定同一幅样例 2、同一机器原稿与同一上游会话，回合各有独立消息标识。两次 E3 原始分数均为 `0.6880325675010681`，页面显示 `0.6880`。 |
 | 回执与原文 | 两次原操作签名 GET 均与 Vision 保存内容逐字段一致。两轮回到文档 1、第 1 页、修订 6，独立回读的片段各 258 字。续问的首轮引用与首轮原文绑定一致。 |
 | 防串用 | 另一账号和同账号的另一分析均返回 404，错误正文返回 409。Vision 的独立复查新增生成 0 次。 |
+| 撤权与恢复 | Medical LLM Lead 实际撤下文档 1 后，两处旧原文均返回 409，页面保留 E3 原分并隐藏受影响的答复和引用。文档恢复为私有、进入修订 10 后，原页刷新仍提示资料版本变化，旧引用维持 409。回环计数保持为 6。 |
 
-本机脱敏汇总在 Git 忽略目录 `storage/v43-acceptance/pair-final/evidence/`，包含 `final-preflight.json`、`exact-rounds.json` 和 `scope-boundaries.json`。本次数据准入和原分相关定向复验为后端 16 项、前端 38 项通过。正式 E3 校准仍待独立数据放行。[Dev 复查及材料缺口](DATA-NEXT-STEP.md)
+本机脱敏汇总在 Git 忽略目录 `storage/v43-acceptance/pair-final/evidence/`，包含 `final-preflight.json`、`exact-rounds.json` 和 `scope-boundaries.json`。复验后已关闭本轮 Vision 临时前后端，保留隔离数据和证据，原验证站仍就绪。本次数据准入和原分相关定向复验为后端 16 项、前端 38 项通过。正式 E3 校准仍待独立数据放行。[Dev 复查及材料缺口](DATA-NEXT-STEP.md)
