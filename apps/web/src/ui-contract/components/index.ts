@@ -1,5 +1,6 @@
 export { Alert, Button, Input, Select, Switch, Tag, Typography } from 'antd'
-export { Table } from './Table'
+export { Table, defaultTablePageSize } from './Table'
+export { DialogActions } from './DialogActions'
 export { AppShell } from './AppShell'
 export type { AppShellProps, ShellUser } from './AppShell'
 export { EmptyState } from './EmptyState'

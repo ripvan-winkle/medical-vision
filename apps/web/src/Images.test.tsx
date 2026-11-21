@@ -14,6 +14,7 @@ import { DraftMemoryProvider, useDraftMemory } from "./DraftMemory";
 import { Confirm, RecordDetail, Records, Workspace } from "./Images";
 
 beforeEach(() => {
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal("matchMedia", (media: string) => ({
     media, matches: false,
     addEventListener() {}, removeEventListener() {},
@@ -427,16 +428,21 @@ it.each([false, true])("keeps record actions reachable with the correct links (n
     </MemoryRouter>,
   );
   await screen.findByText(longName);
-  expect(Boolean(screen.queryByRole("columnheader", { name: "操作" }))).toBe(!narrow);
-  const rows = narrow ? screen.getAllByRole("listitem") : screen.getAllByRole("row");
+  expect(screen.getByRole("columnheader", { name: "操作" })).toBeTruthy();
+  const rows = screen.getAllByRole("row");
   for (const [source, target] of [
     ["来源甲", "/runs/run-older/history/v1?records="],
     ["来源乙", "/records/record-b"],
   ]) {
     const row = rows.find((candidate) => within(candidate).queryAllByText(source).length > 0);
     expect(row).toBeTruthy();
-    const link = within(row!).getByRole("link", { name: "查看" });
-    expect(link.getAttribute("href")).toBe(target);
+    if (source === "来源甲") {
+      fireEvent.click(within(row!).getByRole("button", { name: "更多" }));
+      const menu = await screen.findByRole("menu");
+      expect(within(menu).getAllByRole("menuitem").map(item => item.textContent)).toEqual(["查看", "继续研究", "记录详情", "重命名", "归档"]);
+    } else {
+      expect(within(row!).getByRole("link", { name: "查看" }).getAttribute("href")).toBe(target);
+    }
     const thumbnail = within(row!).getByRole("link", { name: /的缩略图/ });
     expect(thumbnail.getAttribute("href")).toBe(target);
     expect(thumbnail.querySelector("img")?.getAttribute("src")).toBe(
@@ -449,7 +455,6 @@ it.each([false, true])("keeps record actions reachable with the correct links (n
   expect(container.querySelector('img[src$="record-a/thumbnail"]')).toBeTruthy();
   expect(screen.getByRole("link", { name: /来源乙 的缩略图/ }).getAttribute("href")).toBe("/records/record-b");
   expect(screen.getByText("第 1 次 · 人工 v1")).toBeTruthy();
-  expect(screen.getByRole("link", { name: "继续研究" }).getAttribute("href")).toBe("/runs/run-current?records=");
 });
 
 it("applies keywords with filters, resets pagination and discards delayed search results", async () => {
@@ -463,7 +468,7 @@ it("applies keywords with filters, resets pagination and discards delayed search
     if (keyword === "新 %_" && params.get("cursor") === "next")
       return Promise.resolve(Response.json({ detail: "gone" }, { status: 409 }));
     return Promise.resolve(Response.json({
-      items: [row(keyword ?? "初始条目")], next_cursor: keyword === "新 %_" ? "next" : null,
+      items: [row(keyword ?? "初始条目")], snapshot_cursor: "next",
       counts: { active: 43, archived: 2 }, matched_count: keyword ? 41 : 43,
     }));
   });
@@ -471,7 +476,7 @@ it("applies keywords with filters, resets pagination and discards delayed search
   render(<MemoryRouter initialEntries={["/records?source=upload"]}><Records onIdentityFailure={() => {}} /></MemoryRouter>);
   await screen.findByText("初始条目");
   const keyword = screen.getByLabelText("名称或记录编号");
-  const apply = screen.getByRole("button", { name: "应用筛选" });
+  const apply = screen.getByRole("button", { name: /^确\s*定$/ });
   fireEvent.change(keyword, { target: { value: "迟到" } });
   expect(fetchMock).toHaveBeenCalledTimes(1);
   fireEvent.click(apply);
@@ -488,9 +493,12 @@ it("applies keywords with filters, resets pagination and discards delayed search
   await screen.findByText("记录已变化，请返回第一页。");
   fireEvent.click(screen.getByRole("button", { name: "返回第一页" }));
   await screen.findByText("新 %_");
-  fireEvent.click(screen.getByRole("button", { name: "清空搜索" }));
+  fireEvent.change(keyword, { target: { value: "" } });
+  fireEvent.click(apply);
   await screen.findByText("初始条目");
   expect(new URL(fetchMock.mock.calls.at(-1)![0], "http://localhost").searchParams.get("source")).toBe("upload");
+  fireEvent.click(screen.getByRole("button", { name: /^重\s*置$/ }));
+  await waitFor(() => expect(new URL(fetchMock.mock.calls.at(-1)![0], "http://localhost").searchParams.has("source")).toBe(false));
 });
 
 it("opens sample provenance and read-only preview without staging or starting a run", async () => {
@@ -683,10 +691,10 @@ it("hides old-page actions while the next page loads or fails", async () => {
   vi.stubGlobal("ResizeObserver",class{observe(){} unobserve(){} disconnect(){}});
   let rejectPage!:(reason:Error)=>void;
   const record={id:"first-page",display_name:"第一页唯一名称",source_label:"第一来源",source_kind:"upload",archived:false,metadata_version:0,run_status:null,latest_revision:null,updated_at:"2026-01-01T00:00:00Z"};
-  vi.stubGlobal("fetch",vi.fn((path:string)=>path.includes("cursor=next") ? new Promise<Response>((_,reject)=>{rejectPage=reject;}) : Promise.resolve(new Response(JSON.stringify({items:[record],next_cursor:"next",counts:{active:21,archived:0}})))));
+  vi.stubGlobal("fetch",vi.fn((path:string)=>path.includes("cursor=next") ? new Promise<Response>((_,reject)=>{rejectPage=reject;}) : Promise.resolve(new Response(JSON.stringify({items:[record],snapshot_cursor:"next",matched_count:21,counts:{active:21,archived:0}})))));
   render(<MemoryRouter><Records onIdentityFailure={()=>{}}/></MemoryRouter>);
   expect(await screen.findByText("第一页唯一名称")).toBeTruthy();fireEvent.click(screen.getByRole("button",{name:"下一页"}));
-  expect(screen.getByRole("status").textContent).toContain("加载中");expect(screen.queryByText("第一页唯一名称")).toBeNull();expect(screen.queryByRole("button",{name:"重命名"})).toBeNull();
+  expect(screen.getByText("加载中…")).toBeTruthy();expect(screen.queryByText("第一页唯一名称")).toBeNull();expect(screen.queryByRole("button",{name:"重命名"})).toBeNull();
   rejectPage(Error("network"));await screen.findByText(/network/);expect(screen.queryByText("第一页唯一名称")).toBeNull();expect(screen.queryByRole("button",{name:"重命名"})).toBeNull();
 });
 
@@ -720,7 +728,7 @@ it("keeps unapplied edits across sort and mode, aborts an old query, and restore
   let release!: (response: Response) => void;
   let oldSignal: AbortSignal | null | undefined;
   const first = (count: number, next: string | null = null) =>
-    Response.json({items:[],next_cursor:next,matched_count:count,counts:{active:60,archived:60}});
+    Response.json({items:[],snapshot_cursor:next,matched_count:count,counts:{active:60,archived:60}});
   const fetchMock = vi.fn((path:string, options?:RequestInit) => {
     const q = new URL(path,"http://local").searchParams;
     if (q.get("cursor")) return Promise.resolve(new Response("{}",{status:409}));
@@ -733,25 +741,28 @@ it("keeps unapplied edits across sort and mode, aborts an old query, and restore
   });
   vi.stubGlobal("fetch",fetchMock);
   render(<MemoryRouter><Records onIdentityFailure={()=>{}}/></MemoryRouter>);
-  await screen.findByText(/匹配60条/);
+  await screen.findByText("没有符合条件的记录。");
   const analysis=screen.getByRole("combobox", {name:"分析状态"});
   fireEvent.mouseDown(analysis);
   fireEvent.click(await screen.findByRole("option", {name:"未运行"}));
-  expect(screen.getByText(/待应用更改/)).toBeTruthy();
   expect(fetchMock).toHaveBeenCalledTimes(1);
-  fireEvent.mouseDown(screen.getByRole("combobox", {name:"排序"}));
-  fireEvent.click(await screen.findByRole("option", {name:"更新时间 · 最早"}));
+  fireEvent.click(screen.getByRole("columnheader", { name: "更新时间" }));
+  await waitFor(() => expect(oldSignal).toBeDefined());
   fireEvent.click(screen.getByRole("button",{name:/已归档/}));
-  await screen.findByText(/匹配60条/);
+  await screen.findByText("没有符合条件的记录。");
   expect(oldSignal?.aborted).toBe(true);
   expect(analysis.closest(".ant-select")?.querySelector(".ant-select-content")?.textContent).toContain("未运行");
-  fireEvent.click(screen.getByRole("button",{name:"应用筛选"}));
-  await screen.findByText(/匹配24条/);
+  fireEvent.click(screen.getByRole("button",{name:/^确\s*定$/}));
+  await waitFor(() => expect(new URL(fetchMock.mock.calls.at(-1)![0], "http://local").searchParams.get("analysis")).toBe("unrun"));
+  await screen.findByText("没有符合条件的记录。");
   release(first(99));
   fireEvent.click(screen.getByRole("button",{name:"下一页"}));
   await screen.findByText("记录已变化，请返回第一页。");
-  expect(screen.queryByText(/匹配99条/)).toBeNull();
+  expect(screen.queryByRole("listitem", {name:"5"})).toBeNull();
   fireEvent.click(screen.getByRole("button",{name:"返回第一页"}));
-  await screen.findByText(/匹配24条/);
-  expect(screen.getByText(/已应用：分析状态：未运行/)).toBeTruthy();
+  await screen.findByText("没有符合条件的记录。");
+  const lastQuery = new URL(fetchMock.mock.calls.at(-1)![0], "http://local").searchParams;
+  expect(lastQuery.get("analysis")).toBe("unrun");
+  expect(lastQuery.get("sort")).toBe("updated_desc");
+  expect(lastQuery.get("page")).toBe("1");
 });

@@ -123,7 +123,7 @@ export function EvaluationTable({ run }: { run?: ResearchEvaluationRun }) {
   return <div className="evaluation-table">
     {run?.evidence && <p>本次模型 {run.evidence.model_version || "未记录"} · 预处理 {run.evidence.preprocessing_version || "未记录"}</p>}
     <div className="evaluation-desktop">
-      <Table dataSource={rows} rowKey="reference" size="small" pagination={false} columns={[
+      <Table dataSource={rows} rowKey="reference" size="small" columns={[
         { title: "评价任务", dataIndex: "task", width: "19%", ellipsis: false },
         { title: "来源", dataIndex: "source", width: "25%", ellipsis: false },
         { title: "数据范围", dataIndex: "scope", width: "22%", ellipsis: false },

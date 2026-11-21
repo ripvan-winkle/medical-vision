@@ -29,7 +29,6 @@
   padding: 0;
 }
 
-.report-output-actions,
 .report-route-actions {
   display: flex;
   flex-wrap: wrap;
@@ -37,9 +36,6 @@
   gap: var(--space-2);
 }
 
-.report-output-actions {
-  justify-content: flex-end;
-}
 .vision-report-dialog .ant-btn {
   min-height: var(--page-control-height);
   border-radius: var(--radius-md);
@@ -143,7 +139,6 @@
   .report-layout .studio-page-head,
   .report-layout .report-controls,
   .report-layout .report-screen-feedback,
-  .report-layout .report-output-actions,
   .report-layout .report-json-preview {
     display: none !important;
   }

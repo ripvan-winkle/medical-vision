@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Form, Modal } from "antd";
 import { useDraftMemory } from "./DraftMemory";
-import { Alert, Button, Input } from "./ui-contract/components";
+import { Alert, Button, DialogActions, Input } from "./ui-contract/components";
+import type { TableAction } from "./TableActions";
 
 export type RecordMeta = { id: string; display_name: string; source_label: string; archived: boolean; metadata_version: number };
 const trimName = (raw: string) => raw.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
@@ -10,7 +11,7 @@ const validName = (raw: string) => {
   const length = Array.from(trimName(raw)).length;
   return length >= 1 && length <= 80 ? "" : "名称须为 1–80 个字符。";
 };
-export function RecordOrganization({ record, onChanged, onIdentityFailure, tableActions }: { record: RecordMeta; onChanged: () => void; onIdentityFailure: (reason: "401" | "503") => void; tableActions?: boolean }) {
+export function RecordOrganization({ record, onChanged, onIdentityFailure, renderActions }: { record: RecordMeta; onChanged: () => void; onIdentityFailure: (reason: "401" | "503") => void; renderActions?: (actions: TableAction[]) => ReactNode }) {
   const memory = useDraftMemory();
   const owner = memory?.owner, epoch = memory?.epoch, active = memory?.active;
   const [action, setAction] = useState<"rename" | "archive" | "restore" | null>(null);
@@ -84,11 +85,22 @@ export function RecordOrganization({ record, onChanged, onIdentityFailure, table
     } catch { if (!signal.aborted) { setPhase("unknown"); setError("结果未知，请先查询当前状态。"); } }
     finally { signal.removeEventListener("abort", aborted); inFlight.current = false; }
   }
+  const actions = [
+    { key: "rename", label: "重命名", onClick: () => open("rename") },
+    { key: "archive", label: record.archived ? "恢复" : "归档", onClick: () => open(record.archived ? "restore" : "archive") },
+  ];
+  function cancel() {
+    if (phase !== "busy" && phase !== "unknown") setAction(null);
+  }
   return <>
-    <Button size={tableActions ? "small" : undefined} type={tableActions ? "text" : "default"} color={tableActions ? "primary" : undefined} variant={tableActions ? "text" : undefined} onClick={() => open("rename")}>重命名</Button>{" "}
-    <Button size={tableActions ? "small" : undefined} type={tableActions ? "text" : "default"} color={tableActions ? "primary" : undefined} variant={tableActions ? "text" : undefined} onClick={() => open(record.archived ? "restore" : "archive")}>{record.archived ? "恢复" : "归档"}</Button>
+    {renderActions ? renderActions(actions) : actions.map(item => <Button key={item.key} onClick={item.onClick}>{item.label}</Button>)}
     <Modal className="record-organization-modal" title={action === "rename" ? "重命名记录" : action === "archive" ? "归档记录" : "恢复记录"}
-      open={action !== null} onCancel={() => { if (phase !== "busy" && phase !== "unknown") setAction(null); }} footer={null} destroyOnHidden>
+      open={action !== null} onCancel={cancel} destroyOnHidden
+      footer={<DialogActions cancel={phase !== "unknown" && <Button disabled={phase === "busy"} onClick={cancel}>取消</Button>}>
+        {phase === "unknown" && <Button onClick={() => void query()}>查询当前状态</Button>}
+        {phase === "conflict" && latest && <Button onClick={() => {setBase(latest.metadata_version);setLatest(null);setPhase("ready");setError("");}}>采用最新状态并保留输入</Button>}
+        {phase === "ready" && <Button type="primary" onClick={() => void submit()}>确认{action === "rename" ? "保存" : action === "archive" ? "归档" : "恢复"}</Button>}
+      </DialogActions>}>
       {action === "rename" ? <Form layout="vertical" requiredMark={false} onFinish={() => void submit()}>
         <Form.Item label="记录名称" htmlFor={nameId} validateStatus={nameError ? "error" : undefined}
           help={nameError ? <span id={`${nameId}-error`} role="alert">{nameError}</span> : undefined}
@@ -101,12 +113,6 @@ export function RecordOrganization({ record, onChanged, onIdentityFailure, table
       </Form> : <p>{action === "archive" ? "归档后可随时恢复，影像及已有研究成果会保留。" : "恢复到未归档列表，已有研究成果保持不变。"}</p>}
       {error && <Alert type="warning" showIcon title={error} />}
       {latest && <p>当前服务器名称：{latest.display_name}；状态：{latest.archived ? "已归档" : "未归档"}。</p>}
-      <div className="record-form-actions">
-        {phase === "unknown" && <Button onClick={() => void query()}>查询当前状态</Button>}
-        {phase === "conflict" && latest && <Button onClick={() => {setBase(latest.metadata_version);setLatest(null);setPhase("ready");setError("");}}>采用最新状态并保留输入</Button>}
-        {phase === "ready" && <Button type="primary" onClick={() => void submit()}>确认{action === "rename" ? "保存" : action === "archive" ? "归档" : "恢复"}</Button>}
-        {phase !== "unknown" && <Button disabled={phase === "busy"} onClick={() => setAction(null)}>取消</Button>}
-      </div>
       {phase === "busy" && <p role="status">正在处理…</p>}
     </Modal>
   </>;

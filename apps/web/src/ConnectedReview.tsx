@@ -2,7 +2,7 @@ import { Modal, Space } from "antd";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { carryRecordList } from "./recordQuery";
-import { Alert, Button } from "./ui-contract/components";
+import { Alert, Button, DialogActions, Input } from "./ui-contract/components";
 import { request } from "./identity";
 import { Review, type ReviewOriginal } from "./Review";
 import { SummaryList } from "./SummaryList";
@@ -987,13 +987,11 @@ function DraftReview({
     mask={{ closable: false }}
     closable={!historyBusy}
     footer={confirmDiscard ? (
-      <Space key="confirm-discard" wrap>
-        <Button autoFocus disabled={historyBusy} onClick={() => setConfirmDiscard(false)}>返回</Button>
+      <DialogActions key="confirm-discard" cancel={<Button autoFocus disabled={historyBusy} onClick={() => setConfirmDiscard(false)}>返回</Button>}>
         <Button danger type="primary" loading={historyBusy} onClick={() => void discardForHistory()}>确认放弃并继续</Button>
-      </Space>
+      </DialogActions>
     ) : (
-      <Space key="draft-actions" wrap>
-        <Button disabled={historyBusy} onClick={cancelHistory}>取消</Button>
+      <DialogActions key="draft-actions" cancel={<Button disabled={historyBusy} onClick={cancelHistory}>取消</Button>}>
         <Button danger disabled={historyBusy || savingVersion || checkingDraft || discardStatus === "unknown"}
           onClick={() => { setHistoryError(""); setConfirmDiscard(true); }}>
           {opensHistory ? "放弃草稿并查看历史" : "放弃草稿并继续"}
@@ -1004,7 +1002,7 @@ function DraftReview({
           onClick={saveAndContinue}>
           {opensHistory ? "保存后查看历史" : "保存后继续"}
         </Button>
-      </Space>
+      </DialogActions>
     )}
   >
     {confirmDiscard ? (

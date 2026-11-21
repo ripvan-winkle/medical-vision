@@ -72,6 +72,34 @@ def expected(rows, mode, sort="created_desc", owner="a", **filters):
     return [row["id"] for row in sorted(selected,key=lambda row:(datetime.fromisoformat(row[field]),row["id"]),reverse=direction=="desc")]
 
 
+def test_numbered_pages_keep_a_filtered_snapshot(fixture):
+    client, rows, accounts, engine = fixture
+    login(client, accounts["a"])
+    params = {"page_size": 10, "source": "upload", "sort": "created_desc"}
+    expected_ids = expected(rows, "active", source="upload")
+    assert len(expected_ids) > 20
+    response = client.get(PATH, params=params)
+    assert response.status_code == 200, response.text
+    first = response.json()
+    assert first["matched_count"] == len(expected_ids)
+    assert [item["id"] for item in first["items"]] == expected_ids[:10]
+    snapshot = first["snapshot_cursor"]
+    third = client.get(PATH, params={**params, "page": 3, "cursor": snapshot}).json()
+    assert third["page"] == 3 and third["page_size"] == 10
+    assert [item["id"] for item in third["items"]] == expected_ids[20:30]
+    assert client.get(PATH, params={**params, "page_size": 20, "cursor": snapshot}).status_code == 400
+    rid = expected_ids[0]
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE vision_image_records SET archived=true WHERE id=:id"), {"id": rid})
+    try:
+        assert client.get(PATH, params={**params, "page": 2, "cursor": snapshot}).status_code == 409
+    finally:
+        with engine.begin() as conn:
+            conn.execute(text("UPDATE vision_image_records SET archived=false WHERE id=:id"), {"id": rid})
+    login(client, accounts["b"])
+    assert client.get(PATH, params={**params, "page": 2, "cursor": snapshot}).status_code == 400
+
+
 def test_all_sorts_modes_and_filters(fixture):
     client, rows, accounts, _ = fixture
     login(client, accounts["a"])

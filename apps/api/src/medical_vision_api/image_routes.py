@@ -499,10 +499,15 @@ def confirm(input_id: uuid.UUID, request: Request, body: Confirmation) -> dict:
 
 
 @router.get("/image-records")
-def records(request: Request, page: int | None = None, cursor: str | None = None, mode: str = "active") -> dict:
+def records(request: Request, page: int | None = None, cursor: str | None = None, mode: str = "active",
+            page_size: int | None = None) -> dict:
     validate_fields(request)
     if mode not in {"active", "archived"}:
         raise HTTPException(400, "列表模式无效")
+    if page_size is not None:
+        if not 1 <= page_size <= 100 or (page is not None and not 1 <= page <= 2_147_483_647):
+            raise HTTPException(400, "页码或每页条数无效")
+        return query_records(request, cursor or "", mode, page=page if page is not None else 1, page_size=page_size)
     if page is not None and set(request.query_params) & (PARAMETERS - {"page", "mode"}):
         raise HTTPException(400, "分页参数冲突")
     if page is None:

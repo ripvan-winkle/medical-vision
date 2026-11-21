@@ -31,3 +31,9 @@
 .library-question-row { justify-content: space-between; }
 .library-question-row > div { min-width: 0; overflow-wrap: anywhere; }
 .library-question-row p { margin-block: var(--space-1); }
+
+.library-reader {
+  display: grid;
+  align-content: start;
+  gap: var(--space-4);
+}

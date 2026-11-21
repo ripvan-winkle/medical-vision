@@ -17,9 +17,9 @@ OPTIONS = {
     "analysis": {"unrun", "queued", "running", "succeeded", "failed", "interrupted"},
     "review": {"unsaved", "unreviewed", "partial", "complete"},
     "source": {"sample", "upload"},
-    "sort": {"created_desc", "created_asc", "updated_desc", "updated_asc", "saved_desc"},
+    "sort": {"created_desc", "created_asc", "updated_desc", "updated_asc", "saved_desc", "saved_asc"},
 }
-PARAMETERS = {*OPTIONS, "mode", "cursor", "page", "start", "end", "from", "until", "zone", "q"}
+PARAMETERS = {*OPTIONS, "mode", "cursor", "page", "page_size", "start", "end", "from", "until", "zone", "q"}
 
 BASE = """
 WITH records AS (
@@ -96,7 +96,7 @@ def dates(values):
         raise HTTPException(400, "创建日期、时间范围或时区无效") from exc
 
 
-def query_records(request: Request, cursor: str, mode: str) -> dict:
+def query_records(request: Request, cursor: str, mode: str, *, page: int | None = None, page_size: int = 20) -> dict:
     user = current(request)
     values = request.query_params
     options = {key: values[key] for key in OPTIONS if key in values}
@@ -110,14 +110,16 @@ def query_records(request: Request, cursor: str, mode: str) -> dict:
         raise HTTPException(400, "搜索关键词无效")
     keyword = keyword.lower()
     bounds = dates(values)
-    scope = hashlib.sha256(json.dumps(
-        [mode, sort, options, {key: value.isoformat() for key, value in bounds.items()}, keyword],
-        sort_keys=True,
-    ).encode()).hexdigest()
+    scope_values = [mode, sort, options, {key: value.isoformat() for key, value in bounds.items()}, keyword]
+    if page is not None:
+        scope_values.append(page_size)
+    scope = hashlib.sha256(json.dumps(scope_values, sort_keys=True).encode()).hexdigest()
     session = request.cookies[COOKIE]
-    bound = decode_cursor(cursor, "record_query", user["id"], session, scope) if cursor else None
-    offset = bound["after"] if bound else 0
-    params = {"owner": user["id"], "archived": mode == "archived", **options, **bounds, "offset": offset}
+    kind = "record_snapshot" if page is not None else "record_query"
+    bound = decode_cursor(cursor, kind, user["id"], session, scope) if cursor else None
+    offset = (page - 1) * page_size if page is not None else bound["after"] if bound else 0
+    params = {"owner": user["id"], "archived": mode == "archived", **options, **bounds,
+              "offset": offset, "page_size": page_size}
     if keyword:
         params["keyword"] = keyword
         params["number_prefix"] = keyword.replace("-", "") if re.fullmatch(r"[0-9a-f-]+", keyword) else ""
@@ -141,17 +143,18 @@ def query_records(request: Request, cursor: str, mode: str) -> dict:
             if bound and bound["high"] != digest:
                 raise HTTPException(409, "记录已变化，请返回第一页")
             rows = conn.execute(text(BASE + f"""
-                SELECT * FROM records WHERE {where} ORDER BY {order} LIMIT 20 OFFSET :offset
+                SELECT * FROM records WHERE {where} ORDER BY {order} LIMIT :page_size OFFSET :offset
             """), params).mappings().all()
             counts = conn.execute(text("""
                 SELECT count(*) FILTER (WHERE NOT archived) AS active,
                        count(*) FILTER (WHERE archived) AS archived
                 FROM vision_image_records WHERE owner_id=:owner
             """), params).mappings().one()
-        next_cursor = encode_cursor(
-            {"kind": "record_query", "owner": str(user["id"]), "scope": scope,
-             "high": digest, "after": offset + 20}, session,
-        ) if offset + 20 < count else None
+        cursor_data = {"kind": kind, "owner": str(user["id"]), "scope": scope, "high": digest}
+        has_more = offset + page_size < count
+        paging = {"snapshot_cursor": encode_cursor(cursor_data, session), "page_size": page_size} if page is not None else {
+            "next_cursor": encode_cursor({**cursor_data, "after": offset + page_size}, session) if has_more else None,
+        }
         items = []
         for row in rows:
             item = dict(row)
@@ -169,8 +172,7 @@ def query_records(request: Request, cursor: str, mode: str) -> dict:
             item["latest_saved_revision"] = latest_saved if latest_saved["id"] else None
             item["status"] = item["run_status"] or "未运行"
             items.append(item)
-        return {"items": items, "next_cursor": next_cursor, "counts": dict(counts),
-                "matched_count": count, "mode": mode, "page": offset // 20 + 1,
-                "has_more": next_cursor is not None}
+        return {"items": items, **paging, "counts": dict(counts), "matched_count": count,
+                "mode": mode, "page": offset // page_size + 1, "has_more": has_more}
     except SQLAlchemyError as exc:
         raise HTTPException(503, "服务暂不可用") from exc

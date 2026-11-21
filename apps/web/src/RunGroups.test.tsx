@@ -37,7 +37,8 @@ it("refreshes groups on the same page when the running status becomes terminal",
   const mock=vi.fn(async()=>groupReply(status));
   setupFetch(mock);
   const view=render(wrap("running"));
-  await screen.findByText(/运行中.*当前运行/);
+  await screen.findByText("运行中");
+  expect(screen.getByText("当前运行")).toBeTruthy();
   expect(screen.queryByRole("button",{name:"重新分析"})).toBeNull();
   status="succeeded";
   view.rerender(wrap("succeeded"));

@@ -5,11 +5,13 @@ import {
   useState,
   type FormEvent,
   type PointerEvent,
+  type ReactNode,
 } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 import { useDraftMemory } from "./DraftMemory";
 import { analysisLabels, applyFilters, readFilters, reviewLabels, sortLabels, sourceLabels, withRecordList, type FilterKey } from "./recordQuery";
 import { RecordOrganization } from "./RecordOrganization";
+import { TableActions, type TableAction } from "./TableActions";
 import { useIsMobileViewport } from "./ui-contract/components/useIsMobileViewport";
 import { Checkbox, ConfigProvider, DatePicker, Drawer, Form, Modal, Tooltip, type TableProps } from "antd";
 import zhCN from "antd/locale/zh_CN";
@@ -26,6 +28,8 @@ import {
   Alert,
   Button,
   EmptyState,
+  defaultTablePageSize,
+  DialogActions,
   Input,
   PageFrame,
   PageHeader,
@@ -93,7 +97,7 @@ type RecordRow = {
 };
 type Listing = {
   items: RecordRow[];
-  next_cursor: string | null;
+  snapshot_cursor: string;
   matched_count: number;
   counts: {active:number; archived:number};
 };
@@ -334,7 +338,7 @@ export function Workspace({ onIdentityFailure }: Props) {
         }
         open={sampleDialog !== null}
         onCancel={() => setSampleDialog(null)}
-        footer={<Button type="primary" onClick={() => setSampleDialog(null)}>确定</Button>}
+        footer={<DialogActions><Button type="primary" onClick={() => setSampleDialog(null)}>确定</Button></DialogActions>}
         destroyOnHidden
       >
         {sampleDialog?.kind === "source" && (
@@ -706,6 +710,10 @@ function ConfirmForId({
 }
 type RecentItem = {id:string; display_name:string; source_label:string; run_id:string; status:string; updated_at:string};
 const runLabel = (status: string | null | undefined) => ({queued:"等待",running:"处理中",succeeded:"已完成",failed:"失败",interrupted:"中断"} as Record<string,string>)[status || ""] || "未运行";
+const analysisTagStatus = (status: string | null | undefined) => status === "succeeded" ? "success"
+  : status === "failed" || status === "interrupted" ? "warning"
+  : status && status !== "未运行" ? "info" : "neutral";
+
 function RecentStudies({onIdentityFailure}:Props) {
   const memory=useDraftMemory();
   const [items,setItems]=useState<RecentItem[] | null>(null), [error,setError]=useState(false), [retry,setRetry]=useState(0);
@@ -728,7 +736,6 @@ function RecentStudies({onIdentityFailure}:Props) {
         <Table<RecentItem>
           rowKey="id"
           size="small"
-          pagination={false}
           scroll={{ x: 640 }}
           locale={{ emptyText: "暂无可继续的研究。" }}
           dataSource={items}
@@ -810,6 +817,10 @@ function RecordIdentification({ record, query, includeNumber }: { record: Record
   </div>;
 }
 
+function RecordTime({ value }: { value?: string }) {
+  return value ? <time dateTime={value}>{new Date(value).toLocaleString()}</time> : "—";
+}
+
 function RecordSaved({ record }: { record: RecordRow }) {
   const saved = record.latest_saved_revision;
   return saved ? <div className="record-saved">
@@ -822,7 +833,6 @@ function RecordsMode({onIdentityFailure, params, setParams}: Props & {
   params: URLSearchParams; setParams: (params: URLSearchParams) => void;
 }) {
   const memory = useDraftMemory();
-  const narrow = useIsMobileViewport(768);
   const condensed = useIsMobileViewport(960);
   const query = params.toString();
   const mode = params.get("mode") === "archived" ? "archived" : "active";
@@ -831,12 +841,13 @@ function RecordsMode({onIdentityFailure, params, setParams}: Props & {
   const [editing, setEditing] = useState({key:draftKey, filters:applied});
   const draft = editing.key === draftKey ? editing.filters : applied;
   const [formError,setFormError] = useState("");
-  const [page,setPage] = useState({query,cursors:[""]});
-  const cursors = page.query === query ? page.cursors : [""];
-  const cursor = cursors[cursors.length-1];
+  const [pageSize, setPageSize] = useState(defaultTablePageSize);
+  const [page, setPage] = useState({ query, number: 1, cursor: "" });
+  const current = page.query === query ? page.number : 1;
+  const cursor = page.query === query ? page.cursor : "";
   const [revision,setRevision] = useState(0);
-  const [result,setResult] = useState<{key:string; data?:Listing; error?:string}>({key:""});
-  const pageKey = JSON.stringify([query,cursor,revision]);
+  const [result,setResult] = useState<{key:string; query?:string; data?:Listing; error?:string}>({key:""});
+  const pageKey = JSON.stringify([query, current, pageSize, cursor, revision]);
   const visible = result.key === pageKey ? result.data : undefined;
   const error = result.key === pageKey ? result.error : undefined;
   useEffect(()=>{
@@ -845,9 +856,11 @@ function RecordsMode({onIdentityFailure, params, setParams}: Props & {
     const untrack = memory?.track(controller);
     const requestParams = new URLSearchParams(query);
     // Forward invalid URL parameters to the API so it can reject them explicitly.
-    requestParams.append("cursor",cursor);
+    requestParams.append("page", String(current));
+    requestParams.append("page_size", String(pageSize));
+    if (cursor) requestParams.append("cursor", cursor);
     request<Listing>(`/api/image-records?${requestParams}`,{signal:controller.signal}).then(data=>{
-      if (!controller.signal.aborted) setResult({key:pageKey,data});
+      if (!controller.signal.aborted) setResult({key:pageKey,query,data});
     }).catch((reason:unknown)=>{
       if (controller.signal.aborted) return;
       if (reason instanceof Error && reason.message === "409") {
@@ -859,10 +872,10 @@ function RecordsMode({onIdentityFailure, params, setParams}: Props & {
       }
     });
     return ()=>{controller.abort();untrack?.();};
-  },[query,cursor,pageKey,onIdentityFailure,memory?.active,memory?.owner,memory?.epoch,memory?.track]);
-  const changed = () => {setPage({query,cursors:[""]});setRevision(n=>n+1);};
+  },[query,current,pageSize,cursor,pageKey,onIdentityFailure,memory?.active,memory?.owner,memory?.epoch,memory?.track]);
+  const changed = () => {setPage({query,number:1,cursor:""});setRevision(n=>n+1);};
   const navigate = (next: URLSearchParams) => {
-    setPage({query:next.toString(),cursors:[""]});
+    setPage({query:next.toString(),number:1,cursor:""});
     setRevision(n=>n+1);
     setParams(next);
   };
@@ -890,63 +903,49 @@ function RecordsMode({onIdentityFailure, params, setParams}: Props & {
     ["review","复核状态",reviewLabels],
     ["source","来源",sourceLabels],
   ] as const;
-  const summary = filters.flatMap(([key,label,labels])=>{
-    const value = applied[key];
-    return value ? [`${label}：${(labels as Record<string,string>)[value] ?? value}`] : [];
-  });
-  if (applied.q.trim()) summary.unshift(`关键词：${applied.q.trim()}`);
-  if (applied.start || applied.end) summary.push(`创建日期：${applied.start || "不限"} 至 ${applied.end || "不限"}（${params.get("zone") || "时区无效"}）`);
   const sort = params.get("sort") ?? "created_desc";
   const recordActions = (record: RecordRow) => {
     const { detail, run, view } = recordDestinations(record, query);
-    return <div className="record-row-actions">
-      <RouteButton type="text" size="small" to={view}>查看</RouteButton>
-      {run && <RouteButton type="text" size="small" to={run}>继续研究</RouteButton>}
-      {detail !== view && <RouteButton type="text" size="small" to={detail}>记录详情</RouteButton>}
-      <RecordOrganization tableActions record={{...record,display_name:record.display_name || record.source_label}} onChanged={changed} onIdentityFailure={onIdentityFailure}/>
-    </div>;
+    const links: TableAction[] = [{ key: "view", label: "查看", to: view }];
+    if (run) links.push({ key: "continue", label: "继续研究", to: run });
+    if (detail !== view) links.push({ key: "detail", label: "记录详情", to: detail });
+    return <RecordOrganization record={{...record,display_name:record.display_name || record.source_label}}
+      onChanged={changed} onIdentityFailure={onIdentityFailure}
+      renderActions={actions => <TableActions actions={[...links, ...actions]} />} />;
   };
-  const recordStatus = (record: RecordRow) => <div className="record-status">
-    <div className="record-analysis-status">
-      <StatusTag status={record.run_status === "succeeded" ? "success"
-        : record.run_status === "failed" || record.run_status === "interrupted" ? "warning"
-        : record.run_status ? "info" : "neutral"}>
-        分析 {runLabel(record.run_status)}
-      </StatusTag>
-      {record.run_number && <span>第 {record.run_number} 次</span>}
-    </div>
-    <StatusTag status="neutral">复核 {reviewLabels[record.review_status] || "未保存版本"}</StatusTag>
-  </div>;
-  const recordTimes = (record: RecordRow) => <div className="record-timestamps">
-    {record.created_at && <div>创建时间 <time dateTime={record.created_at}>{new Date(record.created_at).toLocaleString()}</time></div>}
-    <div>更新时间 <time dateTime={record.updated_at}>{new Date(record.updated_at).toLocaleString()}</time></div>
-  </div>;
-  function clearSearch() {
-    const next = new URLSearchParams(params);
-    next.delete("q");
-    navigate(next);
-    setEditing({ key: JSON.stringify(readFilters(next)), filters: { ...draft, q: "" } });
-    setFormError("");
+  function timeColumn(title: string, key: "created" | "updated" | "saved", render: (record: RecordRow) => ReactNode) {
+    const ascending = sort === key + "_asc";
+    const descending = sort === key + "_desc";
+    return {
+      title, key, width: 150, ellipsis: false, sorter: true,
+      sortDirections: ["descend", "ascend", "descend"] as ("descend" | "ascend")[],
+      sortOrder: ascending ? "ascend" as const : descending ? "descend" as const : null,
+      render: (_: unknown, record: RecordRow) => render(record),
+    };
   }
   const recordColumns: NonNullable<TableProps<RecordRow>["columns"]> = [
-    { title: "影像", width: condensed ? "33%" : "21%", ellipsis: false,
+    { title: "影像", width: 220, ellipsis: false,
       render: (_, record) => <RecordIdentification record={record} query={query} includeNumber={condensed} /> },
-    { title: "当前运行", width: condensed ? "19%" : "15%", ellipsis: false,
-      render: (_, record) => recordStatus(record) },
-    { title: "最近保存", width: condensed ? "25%" : "14%", ellipsis: false,
-      render: (_, record) => <>
-        <RecordSaved record={record} />
-        {condensed && <div className="record-table-meta">{recordTimes(record)}</div>}
-      </> },
-    { title: "操作", width: condensed ? "23%" : "18%", ellipsis: false, render: (_, record) => recordActions(record) },
+    ...(!condensed ? [{
+      title: "记录编号", width: 146, ellipsis: false, render: (_: unknown, record: RecordRow) => <RecordNumber identifier={record.id} />,
+    }] : []),
+    { title: "分析状态", width: 100, ellipsis: false, render: (_, record) =>
+      <StatusTag status={analysisTagStatus(record.run_status)}>{runLabel(record.run_status)}</StatusTag> },
+    { title: "复核状态", width: 110, ellipsis: false, render: (_, record) =>
+      <StatusTag status={record.review_status === "complete" ? "success" : "neutral"}>{reviewLabels[record.review_status] || "未保存版本"}</StatusTag> },
+    { title: "次数", width: 62, render: (_, record) => record.run_number ?? "—" },
+    timeColumn("最近保存", "saved", record => <RecordSaved record={record} />),
+    timeColumn("创建时间", "created", record => <RecordTime value={record.created_at} />),
+    timeColumn("更新时间", "updated", record => <RecordTime value={record.updated_at} />),
+    { title: "操作", width: 152, ellipsis: false, render: (_, record) => recordActions(record) },
   ];
-  if (!condensed) {
-    recordColumns.splice(1, 0, {
-      title: "记录编号", width: "14%", ellipsis: false, render: (_, record) => <RecordNumber identifier={record.id} />,
-    });
-    recordColumns.splice(4, 0, {
-      title: "记录时间", width: "18%", ellipsis: false, render: (_, record) => recordTimes(record),
-    });
+  function changePage(number: number, size: number) {
+    if (size !== pageSize) {
+      setPageSize(size);
+      setPage({ query, number: 1, cursor: "" });
+    } else if (visible && number !== current) {
+      setPage({ query, number, cursor: visible.snapshot_cursor });
+    }
   }
   return <ConfigProvider theme={recordsTheme} locale={zhCN}>
     <PageFrame kind="management" className="records-page records-list-page">
@@ -961,10 +960,10 @@ function RecordsMode({onIdentityFailure, params, setParams}: Props & {
     <SurfaceCard className="records-workface" bodyStyle={{ padding: "var(--space-4)" }}>
       <section aria-labelledby="records-filters-title" className="record-filters">
         <h2 id="records-filters-title" className="records-section-heading">筛选记录</h2>
-        <Form layout="vertical" onFinish={() => apply()} requiredMark={false}>
-          <div className="record-filter-fields">
+        <Form layout="inline" className="ui-filter-form" onFinish={() => apply()} requiredMark={false}>
+          <div className="record-filter-fields ui-filter-fields">
             <Form.Item className="record-search" label="名称或记录编号" htmlFor="record-search-keyword">
-              <Input id="record-search-keyword" placeholder="输入名称片段或至少 8 位编号"
+              <Input id="record-search-keyword" allowClear placeholder="输入名称片段或至少 8 位编号"
                 value={draft.q} onChange={event => edit("q", event.target.value)} />
             </Form.Item>
             {filters.map(([key,label,labels]) => <Form.Item key={key} label={label} htmlFor={`record-filter-${key}`}>
@@ -976,29 +975,15 @@ function RecordsMode({onIdentityFailure, params, setParams}: Props & {
                 value={draft[key] && dayjs(draft[key]).isValid() ? dayjs(draft[key]) : null}
                 onChange={value => edit(key, value ? value.format("YYYY-MM-DD") : "")} />
             </Form.Item>)}
-          </div>
-          <div className="record-form-actions">
-            <Button type="primary" htmlType="submit">应用筛选</Button>
-            <Button onClick={()=>apply(true)}>清空筛选</Button>
-            {(draft.q || applied.q) && <Button onClick={clearSearch}>清空搜索</Button>}
+            <div className="record-form-actions">
+              <Button onClick={()=>apply(true)}>重置</Button>
+              <Button type="primary" htmlType="submit">确定</Button>
+            </div>
           </div>
           {formError && <Alert className="record-form-error" type="error" showIcon title={formError} />}
         </Form>
       </section>
-      <section aria-labelledby="records-results-title" className="record-results">
-        <Toolbar className="record-table-toolbar" style={{ gap: "var(--space-2)" }} left={<div>
-          <h2 id="records-results-title" className="records-section-heading">查询结果</h2>
-          {visible && <p>当前模式匹配{visible.matched_count ?? visible.items.length}条／全部{visible.counts?.[mode]}条</p>}
-        </div>} right={<>
-          <label htmlFor="record-sort">排序</label>
-          <Select id="record-sort" aria-label="排序" className="record-sort"
-            value={sort} virtual={false} onChange={value => changeOption("sort",value)}
-            options={Object.entries(sortLabels).map(([value,label]) => ({value,label}))} />
-          <Button onClick={changed}>刷新列表</Button>
-        </>} />
-        <p className="record-applied">
-          已应用：{summary.join(" · ") || "全部条件"}{JSON.stringify(draft)!==draftKey && " · 筛选有待应用更改"}
-        </p>
+      <section aria-label="影像记录列表" className="record-results">
         {error && <div className="record-list-error">
           <Alert type="error" showIcon title={error}/>
           <div className="record-form-actions">
@@ -1007,23 +992,22 @@ function RecordsMode({onIdentityFailure, params, setParams}: Props & {
           </div>
         </div>}
         {!visible&&!error&&<p className="record-loading" role="status">加载中…</p>}
-      {visible && (visible.items.length===0 ? <EmptyState title={(visible.counts?.[mode] ?? 0)>0 ? "没有符合条件的记录。" : mode==="archived"?"暂无已归档记录。":"暂无记录，请先选择影像。"} action={(visible.counts?.[mode] ?? 0)>0 ? <Button onClick={()=>apply(true)}>清空全部筛选</Button> : <RouteButton to="/">返回影像工作台</RouteButton>}/> : narrow ? (
-        <ul className="record-mobile-list">
-          {visible.items.map(record => <li key={record.id}>
-            <RecordIdentification record={record} query={query} includeNumber />
-            <div>{recordStatus(record)}</div>
-            <div>最近保存 <RecordSaved record={record} /></div>
-            <div>{recordTimes(record)}</div>
-            {recordActions(record)}
-          </li>)}
-        </ul>
-      ) : <Table<RecordRow> className="records-table" rowKey="id" dataSource={visible.items}
-        pagination={false} columns={recordColumns} />)}
-        <Toolbar className="record-pagination" style={{ gap: "var(--space-2)" }} right={<>
-          <Button disabled={!visible || cursors.length===1} onClick={()=>setPage({query,cursors:cursors.slice(0,-1)})}>上一页</Button>
-          <span>第 {cursors.length} 页</span>
-          <Button disabled={!visible?.next_cursor} onClick={()=>{if(visible?.next_cursor)setPage({query,cursors:[...cursors,visible.next_cursor]});}}>下一页</Button>
-        </>} />
+        {!error && <Table<RecordRow> className="records-table" rowKey="id" dataSource={visible?.items ?? []}
+          scroll={{ x: condensed ? 1094 : 1240 }}
+          columns={recordColumns}
+          showSorterTooltip={false}
+          locale={{ emptyText: !visible ? null : <EmptyState
+            title={(visible.counts?.[mode] ?? 0) > 0 ? "没有符合条件的记录。" : mode === "archived" ? "暂无已归档记录。" : "暂无记录，请先选择影像。"}
+            action={(visible.counts?.[mode] ?? 0) > 0 ? <Button onClick={()=>apply(true)}>重置筛选</Button> : <RouteButton to="/">返回影像工作台</RouteButton>} /> }}
+          pagination={{
+            current, pageSize, total: result.query === query ? result.data?.matched_count ?? 0 : 0,
+            disabled: !visible, onChange: changePage,
+          }}
+          onChange={(_pagination, _filters, sorter, extra) => {
+            if (extra.action !== "sort" || Array.isArray(sorter) || !sorter.columnKey) return;
+            const nextSort = sorter.columnKey + (sorter.order === "ascend" ? "_asc" : "_desc");
+            if (Object.hasOwn(sortLabels, nextSort)) changeOption("sort", nextSort);
+          }} />}
       </section>
     </SurfaceCard>
     </PageFrame>
@@ -1066,7 +1050,7 @@ function RecordDetailForId({
         title={data?.display_name || "影像记录"}
         leading={<BackIconButton to={`/records${params.size ? "?" + params.toString() : ""}`} label="返回记录" />}
         actions={data && <>
-          <StatusTag status="neutral">{data.status === "未运行" ? "未运行" : runLabel(data.status)}</StatusTag>
+          <StatusTag status={analysisTagStatus(data.status)}>{runLabel(data.status)}</StatusTag>
           {id && data.metadata_version !== undefined && <RecordOrganization
             record={{id,display_name:data.display_name || data.source_label,source_label:data.source_label,archived:!!data.archived,metadata_version:data.metadata_version}}
             onChanged={()=>setRevision(n=>n+1)} onIdentityFailure={onIdentityFailure} />}

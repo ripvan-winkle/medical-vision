@@ -6,7 +6,7 @@ export const sourceLabels = { sample: "样例", upload: "上传" };
 export const sortLabels = {
   created_desc: "创建时间 · 最新", created_asc: "创建时间 · 最早",
   updated_desc: "更新时间 · 最新", updated_asc: "更新时间 · 最早",
-  saved_desc: "最近保存 · 最新",
+  saved_desc: "最近保存 · 最新", saved_asc: "最近保存 · 最早",
 };
 export const filterKeys = ["q", "analysis", "review", "source", "start", "end"] as const;
 export type FilterKey = typeof filterKeys[number];

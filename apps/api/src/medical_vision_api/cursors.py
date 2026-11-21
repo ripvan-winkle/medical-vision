@@ -74,6 +74,9 @@ def decode_cursor(value, kind, owner, session, scope=None):
                 or obj["after"] % 20
             ):
                 raise ValueError("bounds")
+        elif kind == "record_snapshot":
+            if set(obj) != {"kind", "owner", "scope", "high"} or not isinstance(obj["high"], str) or len(obj["high"]) != 32:
+                raise ValueError("snapshot")
         else:
             if set(obj) != {"kind", "owner", "scope", "high", "after"}:
                 raise ValueError("fields")

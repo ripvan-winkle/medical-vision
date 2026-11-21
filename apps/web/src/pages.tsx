@@ -29,6 +29,7 @@ import {
   AppShell,
   Button,
   EmptyState,
+  DialogActions,
   Input,
   PageFrame,
   PageHeader,
@@ -680,7 +681,6 @@ function Users({
             rowKey="id"
             dataSource={items}
             scroll={{ x: 520 }}
-            pagination={false}
             columns={[
               { title: "用户名", dataIndex: "username" },
               { title: "角色", dataIndex: "role" },
@@ -711,12 +711,11 @@ function Users({
         open={target !== null}
         onCancel={() => { if (!disableBusy) setTarget(null); }}
         footer={(
-          <>
-            <Button disabled={disableBusy} onClick={() => setTarget(null)}>取消</Button>
+          <DialogActions cancel={<Button disabled={disableBusy} onClick={() => setTarget(null)}>取消</Button>}>
             <Button danger type="primary" loading={disableBusy} onClick={() => void disable()}>
               确认停用
             </Button>
-          </>
+          </DialogActions>
         )}
       >
         <p>停用后该账号将退出所有会话，无法再次登录。已有研究和报告仍归原账号。</p>

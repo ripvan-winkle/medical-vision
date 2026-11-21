@@ -1,3 +1,4 @@
+import { Drawer } from "antd";
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { BackIconButton } from "./BackIconButton";
@@ -141,8 +142,16 @@ function LibraryView({ owner, study, onIdentityFailure }: {
     setChooseStudy(false);
     setTarget(undefined);
     setTargets(undefined);
+    setDetail(undefined);
     setSelection(old => ({entry,serial:(old?.serial ?? 0) + 1}));
   };
+  function closeReader() {
+    setSelection(undefined);
+    setDetail(undefined);
+    setSelectedSession(undefined);
+    setChooseStudy(false);
+    setAnswerTransfer(undefined);
+  }
   function takeToStudy(runId: string, selected: LibraryEntry | null | undefined, turnId?: string) {
     if (!selected) return;
     navigate(`/runs/${runId}`, {state: {openReview: true, libraryReturn: {
@@ -188,7 +197,32 @@ function LibraryView({ owner, study, onIdentityFailure }: {
       {visible?.status === "no_match" && <p>没有匹配的知识条目。</p>}
       {visible?.items.map(entry => <LibraryRow key={entry.version} entry={entry} onOpen={select} />)}
     </SurfaceCard>
-    {selection && <SurfaceCard title={selection.entry.label}>
+    <SurfaceCard title="我的知识问答">
+      {questions === undefined && <p role="status">正在读取知识问答历史…</p>}
+      {questions === null && <><Alert type="warning" title="知识问答历史读取失败。" /><Button onClick={()=>setQuestionRetry(n=>n+1)}>重试问答历史</Button></>}
+      {questions?.items.length === 0 && <p>还没有知识问答。</p>}
+      {questions?.items.map(item => <div className="library-row library-question-row" key={item.id}>
+        <div>
+          <p>{item.label} · {item.run_id ? "研究抽屉" : "独立知识库"} · 来源版本 {item.source_version}</p>
+          <p>最近问题 {item.latest_question}</p>
+        </div>
+        <Button aria-label={`重开${item.label}问答 · ${item.source_version}`} onClick={()=>openHistory(item)}>重开{item.label}问答</Button>
+      </div>)}
+      {questionPage > 0 && <Button onClick={()=>setQuestionPage(n=>n-20)}>上一页问答</Button>}
+      {questions?.next_offset != null && <Button onClick={()=>setQuestionPage(questions.next_offset!)}>下一页问答</Button>}
+    </SurfaceCard>
+    <SurfaceCard title="我的阅读历史">
+      {history === undefined && <p role="status">正在读取阅读历史…</p>}
+      {history === null && <><Alert type="warning" title="阅读历史暂不可用。" /><Button onClick={()=>setHistoryReload(x=>x+1)}>重试阅读历史</Button></>}
+      {history?.items.length === 0 && <p>还没有阅读记录。</p>}
+      {history?.items.map(entry => <LibraryRow key={entry.version} entry={entry} onOpen={select} />)}
+      {historyOffset > 0 && <Button onClick={()=>setHistoryOffset(value=>value-50)}>上一页阅读历史</Button>}
+      {history?.next_offset != null && <Button onClick={()=>setHistoryOffset(history.next_offset!)}>下一页阅读历史</Button>}
+    </SurfaceCard>
+    <Drawer open={Boolean(selection || selectedSession)} onClose={closeReader} destroyOnHidden
+      title={selection ? selection.entry.label : "知识追问"}
+      size="min(640px, 100vw)" classNames={{ body: "library-reader" }}>
+    {selection && <section aria-label="知识原文">
       {opened === undefined && <p role="status">正在读取所选版本…</p>}
       {opened === null && <><Alert type="warning" title="知识版本读取失败。" /><Button onClick={()=>select(selection.entry)}>重试读取原文</Button></>}
       {opened && <>
@@ -197,7 +231,7 @@ function LibraryView({ owner, study, onIdentityFailure }: {
           ? <Button onClick={()=>takeToStudy(study.runId,opened)}>将此版本带回原研究</Button>
           : <Button onClick={()=>{setAnswerTransfer(undefined);setChooseStudy(true);}}>选择研究以添加摘要</Button>}
       </>}
-    </SurfaceCard>}
+    </section>}
     {(opened || selectedSession) && <SurfaceCard title="知识追问">
       <KnowledgeConversation key={selectedSession ?? `${opened?.version}:${selection?.serial}`} initialId={selectedSession}
         start={opened ? {knowledge_id:opened.knowledge_id,version:opened.version} : undefined} onIdentityFailure={onIdentityFailure}
@@ -224,28 +258,7 @@ function LibraryView({ owner, study, onIdentityFailure }: {
           </>}
         </div>
     </SurfaceCard>}
-    <SurfaceCard title="我的知识问答">
-      {questions === undefined && <p role="status">正在读取知识问答历史…</p>}
-      {questions === null && <><Alert type="warning" title="知识问答历史读取失败。" /><Button onClick={()=>setQuestionRetry(n=>n+1)}>重试问答历史</Button></>}
-      {questions?.items.length === 0 && <p>还没有知识问答。</p>}
-      {questions?.items.map(item => <div className="library-row library-question-row" key={item.id}>
-        <div>
-          <p>{item.label} · {item.run_id ? "研究抽屉" : "独立知识库"} · 来源版本 {item.source_version}</p>
-          <p>最近问题 {item.latest_question}</p>
-        </div>
-        <Button aria-label={`重开${item.label}问答 · ${item.source_version}`} onClick={()=>openHistory(item)}>重开{item.label}问答</Button>
-      </div>)}
-      {questionPage > 0 && <Button onClick={()=>setQuestionPage(n=>n-20)}>上一页问答</Button>}
-      {questions?.next_offset != null && <Button onClick={()=>setQuestionPage(questions.next_offset!)}>下一页问答</Button>}
-    </SurfaceCard>
-    <SurfaceCard title="我的阅读历史">
-      {history === undefined && <p role="status">正在读取阅读历史…</p>}
-      {history === null && <><Alert type="warning" title="阅读历史暂不可用。" /><Button onClick={()=>setHistoryReload(x=>x+1)}>重试阅读历史</Button></>}
-      {history?.items.length === 0 && <p>还没有阅读记录。</p>}
-      {history?.items.map(entry => <LibraryRow key={entry.version} entry={entry} onOpen={select} />)}
-      {historyOffset > 0 && <Button onClick={()=>setHistoryOffset(value=>value-50)}>上一页阅读历史</Button>}
-      {history?.next_offset != null && <Button onClick={()=>setHistoryOffset(history.next_offset!)}>下一页阅读历史</Button>}
-    </SurfaceCard>
+    </Drawer>
   </PageFrame>;
 }
 

@@ -21,6 +21,7 @@ import {
 import {
   Alert,
   Button,
+  DialogActions,
   Disclosure,
   PageFrame,
   SurfaceCard,
@@ -401,7 +402,7 @@ function ReportView({
   const shownSummary = visible?.summary?.filter(item => shown?.presentation.summaryItemIds.includes(item.id));
 
   const footer = visible && !blocked && (
-    <div className="report-output-actions">
+    <DialogActions cancel={<Button onClick={onClose}>关闭</Button>}>
       <Button disabled={busy} aria-pressed={paperPreview} onClick={() => {
         setAttemptPickerOpen(false);
         setPaperPreview(value => !value);
@@ -421,7 +422,7 @@ function ReportView({
       >
         打印 / 另存 PDF
       </Button>
-    </div>
+    </DialogActions>
   );
   return (
     <Modal

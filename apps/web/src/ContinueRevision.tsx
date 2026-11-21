@@ -8,7 +8,7 @@ import {
   useDraftMemory,
 } from "./DraftMemory";
 import { request } from "./identity";
-import { Button } from "./ui-contract/components";
+import { Button, DialogActions } from "./ui-contract/components";
 
 type Receipt = {
   revision: number;
@@ -237,7 +237,30 @@ export function ContinueRevision({
       <Modal
         title={`从旧版 v${sourceNumber} 续编`}
         open={open}
-        footer={null}
+        footer={
+          <DialogActions cancel={<Button disabled={phase === "sending"} onClick={() => setOpen(false)}>取消</Button>}>
+            {phase === "missing" && (
+              <Button onClick={() => void execute()}>重试原续编请求</Button>
+            )}
+            {(phase === "unknown" || (phase === "created" && pending)) && (
+              <Button onClick={() => void execute(true)}>查询续编结果</Button>
+            )}
+            {phase === "rejected" && (
+              <Button onClick={() => void inspect()}>重新核对</Button>
+            )}
+            <Button
+              disabled={phase === "sending"}
+              onClick={() => nav(`/runs/${runId}`, { state: { openReview: true } })}
+            >
+              返回当前草稿
+            </Button>
+            {phase === "ready" && (
+              <Button type="primary" onClick={() => void execute()}>
+                {draft ? "确认替换草稿" : "确认创建草稿"}
+              </Button>
+            )}
+          </DialogActions>
+        }
         onCancel={() => {
           if (phase !== "sending") setOpen(false);
         }}
@@ -257,29 +280,6 @@ export function ContinueRevision({
           </p>
         )}
         {message && <p role="alert">{message}</p>}
-        {phase === "ready" && (
-          <Button type="primary" onClick={() => void execute()}>
-            {draft ? "确认替换草稿" : "确认创建草稿"}
-          </Button>
-        )}
-        {phase === "missing" && (
-          <Button onClick={() => void execute()}>重试原续编请求</Button>
-        )}
-        {(phase === "unknown" || (phase === "created" && pending)) && (
-          <Button onClick={() => void execute(true)}>查询续编结果</Button>
-        )}
-        {phase === "rejected" && (
-          <Button onClick={() => void inspect()}>重新核对</Button>
-        )}
-        <Button
-          disabled={phase === "sending"}
-          onClick={() => nav(`/runs/${runId}`, { state: { openReview: true } })}
-        >
-          返回当前草稿
-        </Button>
-        <Button disabled={phase === "sending"} onClick={() => setOpen(false)}>
-          取消
-        </Button>
       </Modal>
     </>
   );
