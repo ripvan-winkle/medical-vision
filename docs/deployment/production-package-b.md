@@ -1,6 +1,6 @@
 # Medical Vision 生产运行包 B（待独立验收）
 
-这是构建和运行合同，不代表已部署或可对真实用户开放。目标：腾讯云静态前端同源 `https://vision.winklelabs.com`，云端 Caddy 对 `/api/*` 保持前缀并经 Tailscale 代理到 P100 VM 的 `100.112.38.99:18181`。本包不安装或配置云端 Caddy/Tailscale，也不配置旧项目 SSO 或数据库。
+这是构建和运行合同，不代表已部署或可对真实用户开放。目标：腾讯云静态前端同源 `https://vision.winklelabs.com`，云端 Caddy 对 `/api/*` 保持前缀并经 Tailscale 代理到 P100 VM 的 `100.112.38.99:18181`。本包不安装或配置云端 Caddy/Tailscale。Vision 使用自己的账号、会话和 PostgreSQL，Medical LLM 独立运行。
 
 ## 构建与服务合同
 

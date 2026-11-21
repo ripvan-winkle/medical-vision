@@ -8,12 +8,12 @@
 
 | ID | 原型 | 当前能力范围 | 剩余工作或冲突 | 版本与后置阶段 |
 | --- | --- | --- | --- | --- |
-| P01 | [01-login.png](../product/screens/01-login.png) | 独立身份对应流程已有 | 保留独立登录；加载、失败、到期按当前候选复验；旧 SSO 与 PRD 冲突待明确 | 后置 D/F |
-| P02 | [01b-login-loading.png](../product/screens/01b-login-loading.png) | 独立身份对应流程已有 | 保留独立登录；加载、失败、到期按当前候选复验；旧 SSO 与 PRD 冲突待明确 | 后置 D/F |
-| P03 | [01c-login-error.png](../product/screens/01c-login-error.png) | 独立身份对应流程已有 | 保留独立登录；加载、失败、到期按当前候选复验；旧 SSO 与 PRD 冲突待明确 | 后置 D/F |
-| P04 | [01d-login-expired.png](../product/screens/01d-login-expired.png) | 独立身份对应流程已有 | 保留独立登录；加载、失败、到期按当前候选复验；旧 SSO 与 PRD 冲突待明确 | 后置 D/F |
-| P05 | [01e-account-menu.png](../product/screens/01e-account-menu.png) | 菜单部分已有；旧统一设置未做 | Vision 设置、账号停用及应用跳转；是否恢复 SSO/联合退出单独决策 | 后置 D/F |
-| P06 | [01f-account-settings.png](../product/screens/01f-account-settings.png) | 菜单部分已有；旧统一设置未做 | Vision 设置、账号停用及应用跳转；是否恢复 SSO/联合退出单独决策 | 后置 D/F |
+| P01 | [01-login.png](../product/screens/01-login.png) | Vision 受邀账号独立登录 | 按当前候选复验用户名及密码登录 | R01、R18 |
+| P02 | [01b-login-loading.png](../product/screens/01b-login-loading.png) | Vision 独立处理登录请求 | 按当前候选复验等待与重复提交 | R01、R18 |
+| P03 | [01c-login-error.png](../product/screens/01c-login-error.png) | Vision 独立处理登录错误 | 按当前候选复验失败反馈与重试 | R01、R18 |
+| P04 | [01d-login-expired.png](../product/screens/01d-login-expired.png) | Vision 独立校验会话 | 按当前候选复验到期后重新登录与恢复 | R01、R18 |
+| P05 | [01e-account-menu.png](../product/screens/01e-account-menu.png) | Vision 账号菜单 | 核对本人设置入口及退出 | R01、R19 |
+| P06 | [01f-account-settings.png](../product/screens/01f-account-settings.png) | 验收对象为 Vision 本地账号设置 | 核对本人账号、角色与会话信息 | R01、R19 |
 | P07 | [02-workspace.png](../product/screens/02-workspace.png) | 输入已有 | 补最近研究；统一普通上传运行配置，保留来源和失败状态 | v0.9、v0.14 |
 | P08 | [02b-sample-source.png](../product/screens/02b-sample-source.png) | 来源/放大已有 | 本次来源已点击；放大全量复验，真实样例替代旧合成体模 | 后置 F |
 | P09 | [02c-sample-zoom.png](../product/screens/02c-sample-zoom.png) | 来源/放大已有 | 本次来源已点击；放大全量复验，真实样例替代旧合成体模 | 后置 F |
@@ -94,4 +94,4 @@
 
 81 张图没有覆盖完独立受邀账号、账号停用撤销、逐对象授权、并发保存/草稿冲突、迟到响应、重启恢复、权限变化后的引用可访问性。这些继续按 R01–R19 及现有 N01–N10 追溯，不能因为无图就删除。
 
-旧 SSO/联合退出、合成演示开关与当前独立身份/真实处理链存在冲突；对应行保留决策状态。全量承诺须先明确这些差异的实现或接受方式，不能将其标为已完成。
+身份和账户页面以 PRD 的 Vision 独立身份要求为准。合成演示只用于隔离验收；真实处理链仍用获准样例和对应证据核验。
