@@ -16,7 +16,7 @@
 | --- | --- | --- |
 | 前端 | `127.0.0.1:15173` | Vite，启动一个前端 |
 | 后端 | `127.0.0.1:18181` | Uvicorn，普通样例应用 |
-| 样例数据库 | `127.0.0.1:15643` | Docker 容器 `medicalvision-v17-samples-pg`，已到迁移 024 |
+| 样例数据库 | `127.0.0.1:15643` | Docker 容器 `medicalvision-v17-samples-pg`，已到迁移 026 |
 
 历史验收报告里的临时工作区和端口用于保存当时的验证记录。启动时以本节的目录、分支和端口为准。先核对当前源码。
 
@@ -69,6 +69,8 @@ curl -fsS http://127.0.0.1:15173/api/ready
 ```
 
 前后端已运行时可直接打开网页。需要停止时，在两个终端分别按 `Ctrl+C`，再执行 `docker stop medicalvision-v17-samples-pg`。容器与 `storage/v17-samples/images/` 配对保留。
+
+样例 2 的收尾验收以及本次 E3 知识增强的启动配置见[样例 2 本机验收](docs/acceptance/v0.43/MVP-RESEARCH-OWNER.md)。验收库 025、026 为 E3 知识回合的新增表和索引。
 
 ### 首次安装和数据库范围
 

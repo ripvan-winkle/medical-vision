@@ -102,6 +102,7 @@ export function Followups({
   runId,
   ready,
   recordId,
+  isE3PilotSample = false,
   incomingQuote,
   onQuoteReceived,
   onEvidence,
@@ -121,6 +122,7 @@ export function Followups({
   runId: string;
   ready: boolean;
   recordId?: string;
+  isE3PilotSample?: boolean;
   incomingQuote?: QuoteRequest | null;
   onQuoteReceived?: () => void;
   onEvidence: (r: string) => void;
@@ -565,7 +567,8 @@ export function Followups({
       }
     }
   }
-  const modeStatus = modeProfile?.scope === recordScope ? modeProfile.value?.[mode] : undefined;
+  const profile = modeProfile?.scope === recordScope ? modeProfile : undefined;
+  const modeStatus = profile?.value?.[mode];
   const modeReady = mode === "local" || modeStatus === "isolated" || modeStatus === "ready";
   const modeNotice = mode === "local" ? null : modeStatus === "not_configured"
     ? mode === "knowledge" ? "知识服务尚未配置获准的专用身份。可用本机规则继续。" : "Qwen 尚未配置。可用本机规则继续。"
@@ -688,13 +691,18 @@ export function Followups({
         <p>原稿或证据尚未就绪，暂不能追问。</p>
       </SurfaceCard>
     );
-  const modeControls = recordId && <>
-    <Button type="text" size="small" className="followup-mode-button" icon={<ThunderboltOutlined aria-hidden="true" />}
+  const showGeneration = profile?.value?.qwen !== "not_configured";
+  const showKnowledge = profile?.value?.knowledge !== "not_configured";
+  const returnToLocal = !showGeneration && mode !== "local";
+  const modeControls = recordId && (showGeneration || showKnowledge || returnToLocal) && <>
+    {showGeneration && <Button type="text" size="small" className="followup-mode-button" icon={<ThunderboltOutlined aria-hidden="true" />}
       aria-label="使用生成服务" aria-pressed={mode !== "local"} disabled={pending || busy === scope}
-      onClick={() => setMode(mode === "local" ? "qwen" : "local")}>使用生成服务</Button>
-    <Button type="text" size="small" className="followup-mode-button" icon={<BookOutlined aria-hidden="true" />}
+      onClick={() => setMode(mode === "local" ? "qwen" : "local")}>使用生成服务</Button>}
+    {showKnowledge && <Button type="text" size="small" className="followup-mode-button" icon={<BookOutlined aria-hidden="true" />}
       aria-label="知识增强" aria-pressed={mode === "knowledge"} disabled={pending || busy === scope}
-      onClick={() => setMode(mode === "knowledge" ? "qwen" : "knowledge")}>知识增强</Button>
+      onClick={() => setMode(mode === "knowledge" ? (showGeneration ? "qwen" : "local") : "knowledge")}>知识增强</Button>}
+    {returnToLocal && <Button type="text" size="small" className="followup-mode-button"
+      disabled={pending || busy === scope} onClick={() => setMode("local")}>返回本机规则</Button>}
   </>;
   const sendDisabled = !question.trim() || pending || busy === scope || (!modeReady && !readMarker(markerKey));
   const composer = <form className="followups-composer" onSubmit={event => { event.preventDefault(); send(); }}>
@@ -872,7 +880,7 @@ export function Followups({
           )}
           <Button size="small" onClick={() => setReload(x => x + 1)}>重新读取会话</Button>
           </div>
-          {conversationOpen && current.value?.body_key && modeProfile?.scope === recordScope && modeProfile.e3 && (
+          {conversationOpen && current.value?.body_key && isE3PilotSample && profile?.e3 && (
             <E3Pilot key={`e3-pilot:${scope}:${current.value.body_key}`} runId={runId}
               base={current.value.base} bodyKey={current.value.body_key} readOnly={Boolean(readOnly)}
               onEvidence={onEvidence} onIdentityFailure={onIdentityFailure} />

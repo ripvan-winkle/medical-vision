@@ -323,6 +323,10 @@ def read(run_id: uuid.UUID, request: Request, base: str = "machine"):
             "run_id": str(run_id),
             "base": base,
             "body_key": scope["key"],
+            "trials_configured": bool(
+                getattr(request.app.state, "v27_batch_id", None)
+                or getattr(request.app.state, "allow_v19_trials", False)
+            ),
             "items": [view(r) for r in rows],
         }
     except SQLAlchemyError:

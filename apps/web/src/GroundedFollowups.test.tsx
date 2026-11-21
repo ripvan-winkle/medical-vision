@@ -13,8 +13,15 @@ function openPreflight() {
  return result;
 }
 const empty={run_id:"r",base:"machine",body_key:"machine:key",items:[]};
+it("hides the legacy trial panel when the server confirms it is unconfigured and empty", async () => {
+ const fetcher=vi.fn(async()=>new Response(JSON.stringify({...empty,trials_configured:false})));
+ vi.stubGlobal("fetch",fetcher);
+ render(view());
+ expect(fetcher).toHaveBeenCalledTimes(1);
+ await waitFor(()=>expect(screen.queryByRole("button",{name:"获准问题的真实服务验证"})).toBeNull());
+});
 it("loads only GET and keeps unapproved questions local",async()=>{
- const fetcher=vi.fn((_:string,options:RequestInit)=>Promise.resolve(new Response(JSON.stringify(options.method==="POST"?{}:empty),{status:options.method==="POST"?422:200})));
+ const fetcher=vi.fn((_:string,options:RequestInit)=>Promise.resolve(new Response(JSON.stringify(options.method==="POST"?{}:{...empty,trials_configured:true}),{status:options.method==="POST"?422:200})));
  vi.stubGlobal("fetch",fetcher);openPreflight();
  await waitFor(()=>expect(fetcher).toHaveBeenCalledTimes(1));
  expect(fetcher.mock.calls[0][1].method).toBeUndefined();
@@ -24,7 +31,7 @@ it("loads only GET and keeps unapproved questions local",async()=>{
  expect(screen.queryByText("发送已获准的真实请求")).toBeNull();
 });
 it("hides pending and unknown response bodies and has no retry send control",async()=>{
- vi.stubGlobal("fetch",vi.fn(()=>Promise.resolve(new Response(JSON.stringify({...empty,items:[{id:"a",question:"问题",status:"pending_review",answer:{text:"秘密待审内容",references:[]}},{id:"b",question:"问题二",status:"unknown",answer:{text:"未知正文",references:[]}}]})))));
+ vi.stubGlobal("fetch",vi.fn(()=>Promise.resolve(new Response(JSON.stringify({...empty,trials_configured:false,items:[{id:"a",question:"问题",status:"pending_review",answer:{text:"秘密待审内容",references:[]}},{id:"b",question:"问题二",status:"unknown",answer:{text:"未知正文",references:[]}}]})))));
  openPreflight();
  expect(await screen.findByText(/等待独立材料审核/)).toBeTruthy();
  expect(screen.queryByText("秘密待审内容")).toBeNull();expect(screen.queryByText("未知正文")).toBeNull();

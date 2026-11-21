@@ -21,7 +21,7 @@ type Batch = {batch_id: string; case: string};
 type Turn = { v27_batch?: Batch; reviewed_history_replay?:HistoryReplay; safe_check?:{kind:"local_frozen_fact_check";sources:Payload}; schema_repair?:SchemaRepair; quality_fix?:QualityFix; source_completed_delivery_id?: string; diagnostic_batch_id?: string; supersedes_attempt_id?: string | null; recovery_batch_id?: string | null; id: string; question: string; status: string; error_code?: string; answer?: { text: string; references: string[]; next_step?:NextStep }; sources?: Payload };
 function historyReplay(turn:Turn) { return turn.status==="failed"&&turn.reviewed_history_replay?.kind==="independently_reviewed_history_replay"?turn.reviewed_history_replay:undefined; }
 function sourceStep(reference:string,sources:Payload):NextStep { return {reference,action:sources.evidence.some(x=>x.reference===reference)?"open_evidence":sources.sample_source.reference===reference?"open_sample_labels":"open_knowledge"}; }
-type Read = { run_id: string; base: string; body_key: string; items: Turn[] };
+type Read = { run_id: string; base: string; body_key: string; trials_configured?: boolean; items: Turn[] };
 type Recovery = { permit_id: string; batch_id: string; supersedes_attempt_id: string; authorized: boolean };
 type DiagnosticRetest = { permit_id: string; batch_id: string; source_completed_delivery_id: string; authorized: boolean };
 type Preview = { v27_batch?: Batch; slot_used?: boolean; wire_held?: boolean; schema_repair?:SchemaRepair; quality_fix?:QualityFix; diagnostic_retest?: DiagnosticRetest; recovery?: Recovery; body_key: string; request_digest: string; authorized: boolean; payload: Payload };
@@ -119,7 +119,8 @@ export function GroundedFollowups({runId,base,bodyKey,question,onIdentityFailure
       else setNotice(send?"未确认发送结果。请先重新读取状态，不自动重发；本地追问仍可用。":"此问题或配置尚未获真实出站放行；可使用上方本地追问。本次预检没有调用模型。");
     }finally{if(action.current===c){action.current=null;setBusy(false);}}
   }
-  if(!active)return null;
+  const data = current?.data;
+  if (!active || (data?.trials_configured === false && data.items.length === 0)) return null;
   return <section className="grounded-followups" aria-label="获准问题的真实服务验证">
     <Disclosure label="获准问题的真实服务验证">
     <p>仅本轮已审核的测试问句和上下文可以外发。任意自由问题仍走上方本地规则，不代表一般自然问答已经开放。预检和读取不会调用模型。</p>

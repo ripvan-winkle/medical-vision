@@ -107,7 +107,7 @@ export function E3Pilot({ runId, base, bodyKey, readOnly, onEvidence, onIdentity
       if (controller.signal.aborted) return;
       if (error instanceof Error && error.message === "401") onIdentityFailure("401");
       else {
-        setNotice("本机知识请求暂不可用，请重新核对。");
+        setNotice("知识请求暂不可用，请重新核对。");
         if (refreshOnFailure) {
           setTrail(previous => previous && {
             ...previous,
@@ -173,13 +173,14 @@ export function E3Pilot({ runId, base, bodyKey, readOnly, onEvidence, onIdentity
   const newestDefinition = [...trail.items].reverse().find(turn => turn.intent === "definition" && turn.answer?.literature.length);
   const hasPending = trail.items.some(turn => turn.status === "awaiting_receipt");
   const stagedOperation = staged.current;
-  return <Disclosure label="E3 本机知识追问" className="e3-pilot-panel" open={open} onOpenChange={next => {
+  return <Disclosure label="E3 知识增强（固定问题）" className="e3-pilot-panel" open={open} onOpenChange={next => {
     setOpen(next);
     setSource(undefined);
     if (next) setRevision(previous => previous + 1);
   }}>
     {loadedRevision !== revision ? <p role="status">正在重新核对本次引用…</p> : <>
-    <p>文献解释用于理解术语。本图 E3 原始分数未经校准。</p>
+    <p>两条固定问题用于理解术语和核对出处，使用两份获准合成 PDF 的相关片段。胸片和私人复核内容留在 Vision。</p>
+    <p>本图 E3 原始分数未经校准。</p>
     {writable && <Button disabled={busy || hasPending || !!staged.current} onClick={() => send("definition")}>
       {questions.definition}
     </Button>}

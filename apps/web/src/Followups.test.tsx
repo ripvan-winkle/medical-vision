@@ -494,16 +494,75 @@ it("keeps local sending available when the knowledge mode is unconfigured and sh
   expect(screen.getByRole("region", { name: "获准文献" })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "使用生成服务" }));
   expect(await screen.findByText("当前为隔离测试服务。")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "知识增强" }));
-  expect(await screen.findByText(/尚未配置获准的专用身份/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "知识增强" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "依据与检索详情" }));
   fireEvent.change(await screen.findByRole("combobox", { name: "查看依据项" }), { target: { value: "E4" } });
   fireEvent.change(screen.getByRole("textbox", { name: "输入问题" }), { target: { value: "核对 E4" } });
-  expect(screen.getByRole<HTMLButtonElement>("button", { name: "发送问题" }).disabled).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "使用生成服务" }));
   fireEvent.click(screen.getByRole("button", { name: "发送问题" }));
   await waitFor(() => expect(calls).toEqual(["local"]));
   expect(await screen.findByText("以前的知识问题")).toBeTruthy();
+});
+
+it.each([
+  { sample: true, approved: true, denied: false },
+  { sample: false, approved: true, denied: false },
+  { sample: true, approved: false, denied: false },
+  { sample: true, approved: true, denied: true },
+])("scopes the E3 panel to a registered and approved run (%o)", async ({ sample, approved, denied }) => {
+  const { MemoryRouter } = await import("react-router");
+  const binding = { run_id: "run-1", base: "machine", body_key: "machine:key", label: "机器原稿" };
+  const citation = {
+    id: "C1", filename: "合成资料.pdf", page_start: 2, page_end: 2, section_label: "定义",
+    operation_id: "first", assistant_message_id: 1, excerpt_sha256: "fixture",
+    source_generation: "fixture", source_revision: 1,
+  };
+  const fetcher = vi.fn(async (url: string, options?: RequestInit) => {
+    if (url.endsWith("/followup-modes")) return json({
+      run_id: "run-1", modes: { qwen: "not_configured", knowledge: "not_configured" }, e3_pilot: approved,
+    });
+    if (url.endsWith("/record-followups")) return json({ record_id: "record", next_cursor: null, items: [] });
+    if (url.endsWith("/revisions")) return json({ items: [], next_cursor: null });
+    if (url.includes("/e3-pilot?")) {
+      if (denied) return new Response("{}", { status: 403 });
+      return json({ ...binding, read_only: false, items: [{
+        ...binding, operation_id: "first", status: "succeeded", intent: "definition",
+        evidence: { score: 0.4 }, answer: { text: "先前的固定知识回答", literature: [citation] },
+      }] });
+    }
+    if (url.endsWith("/e3-pilot/first/sources/C1")) return json({ citation, excerpt: "回读的合成 PDF 片段" });
+    if (options?.method === "POST") return json({ id: "local-turn" });
+    return json({ ...binding, trials_configured: false, items: [] });
+  });
+  vi.stubGlobal("fetch", fetcher);
+  render(<MemoryRouter><Followups {...props} recordId="record" isE3PilotSample={sample} /></MemoryRouter>);
+  const title = "E3 知识增强（固定问题）";
+  const panelReads = () => fetcher.mock.calls.filter(([url]) => url.includes("/e3-pilot?"));
+  await screen.findByText("本张影像还没有追问。");
+  await waitFor(() => expect(screen.queryByRole("button", { name: "使用生成服务" })).toBeNull());
+  expect(screen.queryByRole("button", { name: "知识增强" })).toBeNull();
+  if (sample && approved) await waitFor(() => expect(panelReads()).toHaveLength(1));
+  if (!(sample && approved) || denied) {
+    expect(screen.queryByRole("button", { name: title })).toBeNull();
+    if (!(sample && approved)) expect(panelReads()).toHaveLength(0);
+    return;
+  }
+  fireEvent.click(await screen.findByRole("button", { name: title }));
+  const first = await screen.findByRole("button", { name: "胸腔积液中的液体积在哪里？" });
+  expect(await screen.findByRole("button", { name: "上轮定义出自哪一段？" })).toBeTruthy();
+  const intro = screen.getByText(/两条固定问题用于理解术语和核对出处/);
+  expect(intro.textContent).toContain("胸片和私人复核内容留在 Vision");
+  expect(intro.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getByText("先前的固定知识回答")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /合成资料\.pdf/ }));
+  expect(await screen.findByText("回读的合成 PDF 片段")).toBeTruthy();
+  const posts = () => fetcher.mock.calls.filter(([, opts]) => opts?.method === "POST");
+  expect(posts()).toHaveLength(0);
+  fireEvent.change(screen.getByRole("textbox", { name: "输入问题" }), { target: { value: "核对本图来源" } });
+  fireEvent.click(screen.getByRole("button", { name: "发送问题" }));
+  await waitFor(() => expect(posts()).toHaveLength(1));
+  expect(posts()[0][0]).toBe("/api/research-runs/run-1/followups");
+  expect(JSON.parse(String(posts()[0][1]?.body))).not.toHaveProperty("mode");
 });
 
 it("keeps basis, suggestions and submission aligned after switching E3 to E4", async () => {

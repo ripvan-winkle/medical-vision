@@ -154,6 +154,23 @@ def send(client, root, q, base="machine", key=None):
     )
 
 
+def test_grounded_trial_status_is_scoped_to_owned_runs(ctx, monkeypatch):
+    root = f"/api/research-runs/{ctx['runs'][0]}/grounded-followups"
+    response = ctx["a"].get(root)
+    assert response.status_code == 200
+    assert response.json()["trials_configured"] is False
+    assert response.json()["items"] == []
+    assert ctx["b"].get(root).status_code == 404
+
+    state = ctx["app"].state
+    with monkeypatch.context() as patch:
+        patch.setattr(state, "allow_v19_trials", True)
+        assert ctx["a"].get(root).json()["trials_configured"] is True
+    with monkeypatch.context() as patch:
+        patch.setattr(state, "v27_batch_id", "synthetic-batch")
+        assert ctx["a"].get(root).json()["trials_configured"] is True
+
+
 def test_three_turns_idempotence_scope_and_forbidden_questions(ctx):
     a, b = ctx["a"], ctx["b"]
     run, other, _ = ctx["runs"]
