@@ -149,7 +149,7 @@
 .followups-full .followups-context > span { flex: 1 1 220px; color: var(--color-text-muted); }
 .followups-full .followups-layout {
   display: grid;
-  grid-template-columns: minmax(0, 0.77fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 3fr) minmax(0, 7fr);
   gap: var(--space-3);
   margin-top: var(--space-3);
 }

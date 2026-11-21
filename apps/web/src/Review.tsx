@@ -142,7 +142,7 @@ export function Review({
   const heading = <ReviewHeading reviewed={reviewed} total={originals.length} />;
   return (
     <div className="review-panel" aria-label="人工复核">
-      <SurfaceCard className="review-summary">
+      <SurfaceCard className="review-summary" style={{ overflow: "visible" }}>
         {syncPanel?.(heading) ?? <>
           {heading}
           <Alert
