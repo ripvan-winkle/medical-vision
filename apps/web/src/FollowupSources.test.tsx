@@ -13,7 +13,7 @@ const data = (base = "machine", score: number | null = 0) => ({
   knowledge: { status: "no_match", entries: [] },
 });
 function ControlledSources({ base }: { base: string }) {
-  const [reference, setReference] = useState("E1");
+  const [reference, setReference] = useState<string | null>("E1");
   return <FollowupSources runId="run" base={base} bodyKey={base + ":key"}
     reference={reference} onReferenceChange={setReference} onIdentityFailure={identity} />;
 }

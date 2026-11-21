@@ -171,6 +171,22 @@ def authorized_projection(pilot, actor, row):
     return project(row)
 
 
+def record_projection(request, run, operation):
+    pilot, actor, row = bound_row(request, run, operation)
+    try:
+        require_access(pilot, actor)
+        value = authorized_projection(pilot, actor, row)
+    except WireError as exc:
+        value = project(row, exc.code)
+    except (TimeoutError, ConnectionError):
+        value = project(row, "UPSTREAM_UNAVAILABLE")
+    fields = ("operation_id", "run_id", "body_key", "status", "intent", "error_code", "evidence", "answer")
+    return {
+        "question": QUESTIONS[row["request"]["intent"]],
+        "turn": {key: value[key] for key in fields if key in value},
+    }
+
+
 @router.get("")
 def current_turns(run_id: uuid.UUID, base: str, body_key: str, request: Request):
     owner = current(request)["id"]

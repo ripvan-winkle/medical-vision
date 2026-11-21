@@ -20,7 +20,7 @@ export type SourceBundle = {
 };
 
 export function FollowupSources({ runId, base, bodyKey, reference, onReferenceChange, onIdentityFailure }: {
-  runId: string; base: string; bodyKey: string; reference: string; onReferenceChange: (reference: string) => void;
+  runId: string; base: string; bodyKey: string; reference: string | null; onReferenceChange?: (reference: string | null) => void;
   onIdentityFailure: (reason: "401" | "503") => void;
 }) {
   const memory = useDraftMemory();
@@ -29,7 +29,7 @@ export function FollowupSources({ runId, base, bodyKey, reference, onReferenceCh
   const [retry, setRetry] = useState(0);
   const [state, setState] = useState<{ scope: string; status: "ready" | "failed" | "changed"; data?: SourceBundle } | null>(null);
   useEffect(() => {
-    if (!active) return;
+    if (!active || !reference) return;
     const controller = new AbortController();
     request<SourceBundle>(`/api/research-runs/${runId}/followup-sources/${reference}?base=${encodeURIComponent(base)}&body_key=${encodeURIComponent(bodyKey)}`, { signal: controller.signal })
       .then(data => {
@@ -47,24 +47,25 @@ export function FollowupSources({ runId, base, bodyKey, reference, onReferenceCh
   const data = current?.data;
   if (!active) return null;
   return <section className="followup-sources" aria-label="所选正文的三类依据">
-    <label>查看依据项 <select aria-label="查看依据项" value={reference} onChange={e => onReferenceChange(e.target.value)}>
+    {onReferenceChange && <label>查看依据项 <select aria-label="查看依据项" value={reference ?? ""} onChange={e => onReferenceChange(e.target.value || null)}>
+      <option value="">选择依据项</option>
       {["肺不张", "心影增大", "积液", "气胸", "肿块"].map((label, i) => <option key={label} value={`E${i + 1}`}>{`E${i + 1} · ${label}`}</option>)}
-    </select></label>
+    </select></label>}
     <p>本图模型数值、数据集原标注与通用知识分别提供依据，不等同于诊断。以下是所选正文的源证据与当前检索资料，不替换历史回答的引用快照。</p>
-    {!current && <p role="status">正在读取本项依据…</p>}
+    {reference && !current && <p role="status">正在读取本项依据…</p>}
     {current?.status === "changed" && <Alert type="warning" title="正文身份已变化，请重新读取会话。" />}
     {current?.status === "failed" && <><Alert type="warning" title="本项依据读取失败，已有会话和数值仍保留。" /><Button onClick={() => { setState(null); setRetry(x => x + 1); }}>重试读取依据</Button></>}
     {data && <>
       <p>依据正文：{data.label} · 当前项 {data.reference}</p>
-      <Disclosure label="本图模型数值（E）">
+      <Disclosure label="本图模型数值（E）" open={onReferenceChange ? undefined : true}>
         <p>{data.evidence.label} · {data.evidence.reference}</p>
         <p>原始分数：{data.evidence.score === null ? "缺失" : String(data.evidence.score)}</p>
         <p>模型：{data.evidence.model_version}；输出未经校准，不是患病概率。区域与侧别未提供。</p>
       </Disclosure>
-      <Disclosure label="样例原标注（数据集来源）">
+      {onReferenceChange && <Disclosure label="样例原标注（数据集来源）">
         {data.sample.status === "matched" && data.sample.data ? <><p>以下为当前登记资料版本，不是历史保存时的资料快照；训练关系仅针对下列具名模型。</p><SampleLearningDetails sample={data.sample.data} /></> : <p>本正文没有可核对的登记样例资料；本人上传、合成输入或未匹配样例不得套用其他样例标注。</p>}
-      </Disclosure>
-      <Disclosure label="当前检索的通用知识（K）">
+      </Disclosure>}
+      {onReferenceChange && <Disclosure label="当前检索的通用知识（K）">
         {data.knowledge.status === "no_match" && <p>当前知识集没有与本项匹配的资料。</p>}
         {data.knowledge.status === "read_failed" && <><p>知识目录读取失败，不等于没有相关知识。模型数值和样例资料仍可读。</p><Button onClick={() => { setState(null); setRetry(x => x + 1); }}>重试读取依据</Button></>}
         {data.knowledge.status === "matched" && data.knowledge.entries.map(entry => <article key={entry.knowledge_id}>
@@ -75,7 +76,7 @@ export function FollowupSources({ runId, base, bodyKey, reference, onReferenceCh
           <a href={entry.source.url} target="_blank" rel="noreferrer">原文：{entry.source.title}</a>{" · "}
           <a href={entry.license.url} target="_blank" rel="noreferrer">{entry.license.name}</a>
         </article>)}
-      </Disclosure>
+      </Disclosure>}
     </>}
   </section>;
 }

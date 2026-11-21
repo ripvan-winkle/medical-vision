@@ -672,6 +672,8 @@ def delete_turn(
 
 @router.get("/research-runs/{run_id}/record-followups")
 def record_turns(run_id: uuid.UUID, request: Request, cursor: str | None = None):
+    from .e3_pilot import record_projection
+
     owner = current(request)["id"]
     session = request.cookies[COOKIE]
     try:
@@ -679,7 +681,19 @@ def record_turns(run_id: uuid.UUID, request: Request, cursor: str | None = None)
             record = str(owned_record(conn, run_id, owner))
             page = decode_cursor(cursor, "record_followups", owner, session, record) if cursor is not None else None
             after_time, after_id = page["after"] if page else (None, None)
-            rows = conn.execute(text("""
+            keys = request.app.state.e3_query_keys
+            pilot = request.app.state.e3_pilot
+            e3_enabled = (keys and owner in keys.owners) or (not keys and pilot and str(owner) in pilot.actors)
+            e3_rows = """
+                UNION ALL
+                SELECT a.operation_id,a.run_id,a.body_key,a.operation_id,a.request->>'intent',a.status,
+                  NULL::jsonb,a.error_code,a.created_at,'[]'::jsonb,NULL::uuid,NULL::text,NULL::jsonb,'e3'
+                FROM vision_e3_pilot_turns a JOIN runs r ON r.id=a.run_id
+                WHERE a.owner_id=:owner AND a.record_id=:record
+            """ if e3_enabled and conn.execute(text(
+                "SELECT EXISTS (SELECT 1 FROM vision_schema_version WHERE version=26)"
+            )).scalar_one() else ""
+            rows = conn.execute(text(f"""
               WITH runs AS (
                 SELECT id, run_number FROM vision_research_runs WHERE record_id=:record AND owner_id=:owner
               ), attempts AS (
@@ -701,6 +715,7 @@ def record_turns(run_id: uuid.UUID, request: Request, cursor: str | None = None)
                 SELECT a.id,a.run_id,a.body_key,a.operation_id,a.question,a.status,
                   CASE WHEN a.status='approved' THEN a.response END,a.error_code,a.created_at,'[]'::jsonb,NULL::uuid,NULL::text,NULL::jsonb,'legacy'
                 FROM vision_grounded_diagnostic_deliveries a JOIN runs r ON r.id=a.run_id WHERE a.owner_id=:owner
+                {e3_rows}
               )
               SELECT a.*,r.run_number,v.number AS revision_number
               FROM attempts a JOIN runs r ON r.id=a.run_id
@@ -710,20 +725,31 @@ def record_turns(run_id: uuid.UUID, request: Request, cursor: str | None = None)
                 (a.created_at,a.id)<(CAST(:after_time AS timestamptz),CAST(:after_id AS uuid)))
               ORDER BY a.created_at DESC,a.id DESC LIMIT 21
             """), {"record": record, "owner": owner, "after_time": after_time, "after_id": after_id}).mappings().all()
-            items = [{
-                **view_turn(row),
-                "run_id": str(row["run_id"]), "run_number": row["run_number"],
+        items = []
+        for row in rows[:20]:
+            view = view_turn(row)
+            if row["source"] == "e3":
+                try:
+                    pilot_view = record_projection(request, row["run_id"], row["operation_id"])
+                except HTTPException as exc:
+                    if exc.status_code not in (403, 404, 409):
+                        raise
+                    continue
+                view.update(question=pilot_view["question"], e3=pilot_view["turn"])
+            items.append({
+                **view, "run_id": str(row["run_id"]), "run_number": row["run_number"],
                 "base": scope_base(row["body_key"]), "body_key": row["body_key"],
                 "label": body_label(row["body_key"], row["revision_number"]), "source": row["source"],
-            } for row in rows[:20]]
-            next_cursor = None
-            if len(rows) > 20:
-                high = page["high"] if page else [items[0]["created_at"], items[0]["id"]]
-                next_cursor = encode_cursor({
-                    "kind": "record_followups", "owner": str(owner), "scope": record,
-                    "high": high, "after": [items[-1]["created_at"], items[-1]["id"]],
-                }, session)
-            return {"record_id": record, "items": items, "next_cursor": next_cursor}
+            })
+        next_cursor = None
+        if len(rows) > 20:
+            def position(row):
+                return [row["created_at"].isoformat(), str(row["id"])]
+            next_cursor = encode_cursor({
+                "kind": "record_followups", "owner": str(owner), "scope": record,
+                "high": page["high"] if page else position(rows[0]), "after": position(rows[19]),
+            }, session)
+        return {"record_id": record, "items": items, "next_cursor": next_cursor}
     except SQLAlchemyError as exc:
         raise HTTPException(503, "影像对话暂不可用") from exc
 
@@ -763,4 +789,6 @@ def followup_modes(run_id: uuid.UUID, request: Request):
         else:
             modes[mode] = "isolated" if services.origin(mode) == "isolated" else "ready"
     keys = request.app.state.e3_query_keys
-    return {"run_id": str(run_id), "modes": modes, **({"e3_pilot": True} if keys and owner in keys.owners else {})}
+    pilot = request.app.state.e3_pilot
+    e3_enabled = owner in keys.owners if keys else pilot and str(owner) in pilot.actors
+    return {"run_id": str(run_id), "modes": modes, **({"e3_pilot": True} if e3_enabled else {})}

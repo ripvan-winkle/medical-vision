@@ -9,6 +9,8 @@ import {
   within,
 } from "@testing-library/react";
 import { Followups } from "./Followups";
+import { useEffect } from "react";
+import { DraftMemoryProvider, useDraftMemory } from "./DraftMemory";
 
 beforeEach(() => {
   vi.stubGlobal("ResizeObserver", class {
@@ -75,6 +77,9 @@ it("suggestion is editable, explicit submission creates one local turn", async (
   vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText: copy } });
   render(<Followups {...props} />);
   await screen.findByText("当前正文还没有追问。");
+  expect(within(screen.getByRole("group", { name: "提问上下文" })).getAllByRole("button")
+    .every(button => button.getAttribute("aria-pressed") === "false")).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "E1 肺不张" }));
   fireEvent.click(screen.getByRole("button", { name: "E1 的分数和来源是什么？" }));
   expect(posts).toBe(0);
   fireEvent.change(screen.getByLabelText("输入问题"), {
@@ -447,12 +452,16 @@ it("pages an owned record conversation and opens a frozen quote from an earlier 
     question: "更早的问题", status: "succeeded", answer: { text: "更早的回答", references: [] },
     quotes: [quote],
   };
+  let pageReads = 0;
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
     if (url.endsWith("/quotes/0")) return json({ quote: { ...quote, body: "这原句可回访。" } });
     if (url.includes("record-followups?")) return json({ record_id: "record", items: [earlier], next_cursor: null });
-    if (url.endsWith("record-followups")) return json({ record_id: "record", items: [{
-      ...earlier, id: "current", run_id: "run-1", run_number: 2, question: "当前问题", quotes: [], created_at: "2026-11-19",
-    }], next_cursor: "page-2" });
+    if (url.endsWith("record-followups")) {
+      pageReads++;
+      return json({ record_id: "record", items: [{
+        ...earlier, id: "current", run_id: "run-1", run_number: 2, question: "当前问题", quotes: [], created_at: "2026-11-19",
+      }], next_cursor: "page-2" });
+    }
     if (url.endsWith("/revisions")) return json({ items: [], next_cursor: null });
     return json({ run_id: "run-1", base: "machine", label: "机器原稿", items: [] });
   }));
@@ -460,9 +469,49 @@ it("pages an owned record conversation and opens a frozen quote from an earlier 
   expect(await screen.findByText("当前问题")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "查看更早对话" }));
   expect(await screen.findByText("更早的问题")).toBeTruthy();
+  expect(Array.from(document.querySelectorAll(".followup-thread time"), item => item.getAttribute("datetime")))
+    .toEqual(["2026-11-18", "2026-11-19"]);
   expect(screen.getByRole("link", { name: "打开来源运行" }).getAttribute("href")).toBe("/runs/older-run");
+  const input = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "输入问题" });
+  fireEvent.change(input, { target: { value: "尚未发送的草稿" } });
   fireEvent.click(screen.getByRole("button", { name: /回到原句/ }));
   await waitFor(() => expect(document.querySelector(".ant-drawer mark")?.textContent).toBe("原句"));
+  fireEvent.click(document.querySelector(".ant-drawer-close")!);
+  fireEvent.focus(window);
+  await waitFor(() => expect(pageReads).toBeGreaterThan(1));
+  expect(screen.getByRole("textbox", { name: "输入问题" })).toBe(input);
+  expect(input.value).toBe("尚未发送的草稿");
+  fireEvent.change(input, { target: { value: "继续输入" } });
+  expect(input.value).toBe("继续输入");
+});
+
+it("keeps the same composer while an authenticated account is revalidated", async () => {
+  const { MemoryRouter } = await import("react-router");
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    if (url.endsWith("/record-followups")) return json({ record_id: "record", items: [], next_cursor: null });
+    if (url.endsWith("/revisions")) return json({ items: [], next_cursor: null });
+    if (url.endsWith("/followup-bases")) return json({ run_id: "run-1", current: null, history: [] });
+    return json({ run_id: "run-1", base: "machine", body_key: "machine:key", label: "机器原稿", items: [] });
+  }));
+  function Session() {
+    const { authorize, suspend } = useDraftMemory()!;
+    useEffect(() => authorize("reviewer"), [authorize]);
+    return <>
+      <button onClick={suspend}>暂时验证</button>
+      <button onClick={() => authorize("reviewer")}>验证完成</button>
+      <Followups {...props} recordId="record" />
+    </>;
+  }
+  render(<MemoryRouter><DraftMemoryProvider><Session /></DraftMemoryProvider></MemoryRouter>);
+  const input = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "输入问题" });
+  fireEvent.change(input, { target: { value: "保留这条未发送问题" } });
+  fireEvent.click(screen.getByRole("button", { name: "暂时验证" }));
+  expect(screen.getByRole("textbox", { name: "输入问题" })).toBe(input);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "发送问题" }).disabled).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "验证完成" }));
+  await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "发送问题" }).disabled).toBe(false));
+  expect(screen.getByRole("textbox", { name: "输入问题" })).toBe(input);
+  expect(input.value).toBe("保留这条未发送问题");
 });
 
 it("keeps local sending available when the knowledge mode is unconfigured and shows generated sources", async () => {
@@ -494,7 +543,8 @@ it("keeps local sending available when the knowledge mode is unconfigured and sh
   expect(screen.getByRole("region", { name: "获准文献" })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "使用生成服务" }));
   expect(await screen.findByText("当前为隔离测试服务。")).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "知识增强" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "知识增强" }));
+  expect(screen.getByText(/通用检索服务尚未配置/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "依据与检索详情" }));
   fireEvent.change(await screen.findByRole("combobox", { name: "查看依据项" }), { target: { value: "E4" } });
   fireEvent.change(screen.getByRole("textbox", { name: "输入问题" }), { target: { value: "核对 E4" } });
@@ -514,21 +564,24 @@ it.each([
   const binding = { run_id: "run-1", base: "machine", body_key: "machine:key", label: "机器原稿" };
   const citation = {
     id: "C1", filename: "合成资料.pdf", page_start: 2, page_end: 2, section_label: "定义",
-    operation_id: "first", assistant_message_id: 1, excerpt_sha256: "fixture",
+    assistant_message_id: 1, excerpt_sha256: "fixture",
     source_generation: "fixture", source_revision: 1,
+  };
+  const firstTurn = {
+    ...binding, operation_id: "first", status: "completed", intent: "definition",
+    evidence: { score: 0.4 }, answer: { text: "先前的固定知识回答", literature: [citation] },
   };
   const fetcher = vi.fn(async (url: string, options?: RequestInit) => {
     if (url.endsWith("/followup-modes")) return json({
       run_id: "run-1", modes: { qwen: "not_configured", knowledge: "not_configured" }, e3_pilot: approved,
     });
-    if (url.endsWith("/record-followups")) return json({ record_id: "record", next_cursor: null, items: [] });
+    if (url.endsWith("/record-followups")) return json({ record_id: "record", next_cursor: null,
+      items: sample && approved && !denied ? [{ ...binding, id: "first", source: "e3", status: "completed",
+        question: "第一次固定提问", e3: firstTurn }] : [] });
     if (url.endsWith("/revisions")) return json({ items: [], next_cursor: null });
     if (url.includes("/e3-pilot?")) {
       if (denied) return new Response("{}", { status: 403 });
-      return json({ ...binding, read_only: false, items: [{
-        ...binding, operation_id: "first", status: "succeeded", intent: "definition",
-        evidence: { score: 0.4 }, answer: { text: "先前的固定知识回答", literature: [citation] },
-      }] });
+      return json({ ...binding, read_only: false, items: [firstTurn] });
     }
     if (url.endsWith("/e3-pilot/first/sources/C1")) return json({ citation, excerpt: "回读的合成 PDF 片段" });
     if (options?.method === "POST") return json({ id: "local-turn" });
@@ -538,22 +591,25 @@ it.each([
   render(<MemoryRouter><Followups {...props} recordId="record" isE3PilotSample={sample} /></MemoryRouter>);
   const title = "E3 知识增强（固定问题）";
   const panelReads = () => fetcher.mock.calls.filter(([url]) => url.includes("/e3-pilot?"));
-  await screen.findByText("本张影像还没有追问。");
+  await screen.findByRole("button", { name: "知识增强" });
   await waitFor(() => expect(screen.queryByRole("button", { name: "使用生成服务" })).toBeNull());
-  expect(screen.queryByRole("button", { name: "知识增强" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "知识增强" }));
   if (sample && approved) await waitFor(() => expect(panelReads()).toHaveLength(1));
   if (!(sample && approved) || denied) {
-    expect(screen.queryByRole("button", { name: title })).toBeNull();
+    if (denied) {
+      expect(await screen.findByText("当前正文的固定知识服务不可用。")).toBeTruthy();
+      expect(screen.getByRole<HTMLButtonElement>("button", { name: "胸腔积液中的液体积在哪里？" }).disabled).toBe(true);
+    } else expect(screen.queryByText(title)).toBeNull();
     if (!(sample && approved)) expect(panelReads()).toHaveLength(0);
     return;
   }
-  fireEvent.click(await screen.findByRole("button", { name: title }));
+  expect(await screen.findByText(title)).toBeTruthy();
   const first = await screen.findByRole("button", { name: "胸腔积液中的液体积在哪里？" });
   expect(await screen.findByRole("button", { name: "上轮定义出自哪一段？" })).toBeTruthy();
   const intro = screen.getByText(/两条固定问题用于理解术语和核对出处/);
   expect(intro.textContent).toContain("胸片和私人复核内容留在 Vision");
   expect(intro.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(screen.getByText("先前的固定知识回答")).toBeTruthy();
+  expect(within(screen.getByLabelText("影像对话消息")).getByText("先前的固定知识回答")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: /合成资料\.pdf/ }));
   expect(await screen.findByText("回读的合成 PDF 片段")).toBeTruthy();
   const posts = () => fetcher.mock.calls.filter(([, opts]) => opts?.method === "POST");
@@ -563,6 +619,7 @@ it.each([
   await waitFor(() => expect(posts()).toHaveLength(1));
   expect(posts()[0][0]).toBe("/api/research-runs/run-1/followups");
   expect(JSON.parse(String(posts()[0][1]?.body))).not.toHaveProperty("mode");
+  expect(JSON.parse(String(posts()[0][1]?.body))).not.toHaveProperty("reference");
 });
 
 it("keeps basis, suggestions and submission aligned after switching E3 to E4", async () => {

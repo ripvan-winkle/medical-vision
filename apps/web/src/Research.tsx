@@ -1289,7 +1289,7 @@ function RunResultForId({
                     requestAnimationFrame(() => questionReturn.current?.focus());
                   }}>{overviewQuestion ? "返回本次结果说明" : "返回本项结果"}</Button>}
                   <Followups
-                    key={`${run.id}:${memory?.owner ?? "anonymous"}:${memory?.epoch ?? 0}`}
+                    key={`${run.id}:${memory?.owner ?? "anonymous"}`}
                     runId={run.id}
                     recordId={run.record_id}
                     isE3PilotSample={learning?.sample_id === "sample-2"}

@@ -215,7 +215,6 @@
   .followups-full .followups-layout { grid-template-columns: minmax(0, 1fr); }
 }
 
-.followup-current-heading,
 .followup-retained h3 {
   margin: 0;
   font-size: 14px;
@@ -227,7 +226,9 @@
   align-items: baseline;
   gap: var(--space-1);
 }
-.followup-next > strong { margin-inline-end: var(--space-1); }
+.followup-context-tags { display: flex; flex-wrap: wrap; gap: var(--space-1); padding: var(--space-1) var(--space-2); }
+.followup-knowledge { padding: var(--space-2); border-top: 1px solid var(--color-border); }
+.followup-message-time { color: var(--color-text-muted); font-size: 12px; }
 .followup-retained { padding-block: var(--space-2); overflow-wrap: anywhere; }
 .followup-retained ul { margin-block: var(--space-1); padding-inline-start: var(--space-4); }
 .followup-retained li p { margin: 0; white-space: pre-wrap; }

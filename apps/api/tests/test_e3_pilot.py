@@ -134,6 +134,40 @@ def send(client, run, key, op, parent=None):
     return client.post(f"/api/research-runs/{run}/e3-pilot", json=data, headers={"Idempotency-Key": str(op)})
 
 
+def test_record_timeline_merges_an_older_run_without_reusing_its_knowledge(isolated):
+    a, b, old_run, _, _, keys, fixture = isolated
+    operation = uuid.uuid4()
+    original = send(a, old_run, keys[old_run], operation).json()
+    record = original["record_id"]
+    started = a.post(f"/api/image-records/{record}/runs",
+                     json={"expected_run_id": str(old_run)},
+                     headers={"Idempotency-Key": str(uuid.uuid4())})
+    assert started.status_code == 200, started.text
+    run = started.json()["id"]
+    root = f"/api/research-runs/{run}"
+    assert a.get(root).json()["status"] == "succeeded"
+    submitted = a.post(root + "/followups", json={"base": "machine", "question": "E4 的分数是什么？"},
+                       headers={"Idempotency-Key": str(uuid.uuid4())})
+    assert submitted.status_code == 202
+    timeline = root + "/record-followups"
+    assert b.get(timeline).status_code == 404
+    turns = a.get(timeline).json()["items"]
+    assert [(row["source"], row["run_id"]) for row in turns] == [("local", run), ("e3", str(old_run))]
+    assert turns[0]["answer"]["references"] == ["E4"]
+    fixed = turns[1]["e3"]
+    assert fixed["answer"]["text"] == original["answer"]["text"]
+    cite = fixed["answer"]["literature"][0]
+    url = f"/api/research-runs/{old_run}/e3-pilot/{operation}/sources/{cite['id']}"
+    assert a.get(url).json()["excerpt"] == EXCERPTS[cite["document_id"]]
+    fixture.revoked = True
+    assert a.get(url).status_code == 403
+    revoked = a.get(timeline).json()["items"][1]["e3"]
+    assert revoked["error_code"] == "ACCESS_CHANGED"
+    assert revoked["answer"]["text"] is None and revoked["answer"]["literature"] == []
+    assert "historical_literature" not in revoked
+    assert len([call for call in fixture.calls if call[1] == RAG]) == 1
+
+
 @pytest.mark.parametrize("variant", ["hit", "not-found", "no-knowledge"])
 def test_continuation_reopens_each_first_turn_source(isolated, variant):
     a, _, run, _, _, keys, fixture = isolated
