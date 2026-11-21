@@ -4,7 +4,7 @@
 
 Owner 已批准 v0.44 五项资料入 Milvus、v0.45 关闭走 Qwen／开启走自由 RAG、v0.46 跨项续问和样例 2 双路验收。medical-llm Lead 与 Vision Lead 分别带 Dev 交付。E3 校准继续单独跟踪。[分版计划与 Owner 复走标准](versions/v0.44-v0.46-five-label-rag.md)
 
-v0.44 已派工。Medical LLM 负责资料准入、真实索引和普通受邀专用接口；Vision Dev 从 `4cceaf1` 并行核对旧追问路径与搭建隔离候选。跨库真实验收待五项、跨项与无命中检索证据，以及查原文与撤权合同。统一入口仍运行已验收的固定问题功能。
+v0.44 检索资料已验收。Medical LLM V6.5 核对五份、十段，五项首位、跨项、无命中、精确原文与撤权均通过。已对齐专用身份和回点合同，正式签名 HTTP 与普通页面联合验收进入 v0.45。[v0.44 验收](acceptance/v0.44/CLOSEOUT.md)
 
 Vision 关闭侧已独立预验。Ego Lite 从合成记录发出 1 次真实北京 Qwen 请求，答复通过原值和引用校验，实际模式随时间线保留；知识检索 0 次。打开侧已验未配置提示和输入保留，待 Medical LLM 真实接线。统一入口的 Owner 样例 2 留待双路验收。[单侧预验及操作对账](acceptance/v0.44/VISION-QWEN-PREFLIGHT.md)
 
