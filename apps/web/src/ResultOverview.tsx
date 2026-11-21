@@ -1,5 +1,5 @@
 import { GenerationSources, generationErrors, type GenerationEvidence, type GenerationOrigin } from "./GenerationSources";
-import type { SampleLearning } from "./SampleLearning";
+import { SampleLearningQuestion, type SampleLearning } from "./SampleLearning";
 import { Button, SurfaceCard } from "./ui-contract/components";
 import "./result-overview.css";
 
@@ -60,6 +60,7 @@ export function ResultOverviewCard({ overview, reading = false, hideReadingLimit
         <strong>{sample ? `研究样例 ${sample.sample_id.split("-").at(-1)} · ${sample.source_entry}` : imageLabel || "本次影像"}</strong>
         {" · "}{overview.available}/{overview.total} 项有分数 · 本地规则根据本次 Evidence 生成
       </p>
+      <SampleLearningQuestion question={sample?.question} />
       {generation}
       {overview.sentences.filter(sentence => !sample || sentence.id !== "next").map(sentence => (
         <p className="result-overview-line" key={sentence.id}>

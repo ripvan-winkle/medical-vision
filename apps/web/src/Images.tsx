@@ -23,7 +23,7 @@ import { request } from "./identity";
 import { RunGroups } from "./RunGroups";
 import { RunEntry, startResearchRun } from "./Research";
 import { canonicalLabels } from "./Review";
-import { SampleLearningDetails, type SampleLearning } from "./SampleLearning";
+import { SampleLearningDetails, SampleLearningQuestion, type SampleLearning } from "./SampleLearning";
 import {
   Alert,
   Button,
@@ -291,13 +291,17 @@ export function Workspace({ onIdentityFailure }: Props) {
           </Typography.Text>
         ) : samples.length ? (
           <div className="sample-grid">
-            {samples.map((sample) => (
+            {samples.map((sample) => {
+              const question = sample.available && sample.sample_learning?.sample_id === sample.id
+                ? sample.sample_learning.question : undefined;
+              const questionId = question ? `workspace-question-${sample.id}` : undefined;
+              return (
               <div key={sample.id} className="sample-card-wrap">
               <SurfaceCard className={`sample-card${selectedSample === sample.id ? " is-selected" : ""}`}
                 style={selectedSample === sample.id ? { background: "var(--color-primary-soft)" } : undefined}
                 bodyStyle={{ padding: "var(--space-4)" }}>
                 <button id={`workspace-${sample.id}`} type="button" className="sample-select" disabled={!sample.available || !!pending}
-                  aria-label={`选择${sample.label}`} aria-pressed={selectedSample === sample.id}
+                  aria-label={`选择${sample.label}`} aria-describedby={questionId} aria-pressed={selectedSample === sample.id}
                   onClick={() => { setSelectedSample(sample.id); void choose(sample.id); }} />
                 {sample.available && (
                   <img
@@ -310,6 +314,7 @@ export function Workspace({ onIdentityFailure }: Props) {
                 <StatusTag status={sample.available ? "info" : "neutral"}>
                   {sample.available ? "可用于本地研究" : "暂不可用"}
                 </StatusTag>
+                <SampleLearningQuestion question={question} id={questionId} />
                 <div className="sample-actions">
                   <Tooltip title="查看来源"><Button type="text" icon={<Eye size={18} />}
                     disabled={!sample.available}
@@ -324,7 +329,8 @@ export function Workspace({ onIdentityFailure }: Props) {
                 </div>
               </SurfaceCard>
               </div>
-            ))}
+              );
+            })}
           </div>
         ) : (
           <EmptyState title="暂无可显示的样例" />
@@ -636,6 +642,7 @@ function ConfirmForId({
               <div className="detail-fact"><dt>分析范围</dt><dd>{Object.values(canonicalLabels).join("、")}</dd></div>
               <div className="detail-fact"><dt>数据去向</dt><dd>影像在本机暂存和分析。外发须另行授权。</dd></div>
             </dl>
+            {isSample && <SampleLearningQuestion question={details.sample_learning?.question} />}
             {modelStatus && <p className="confirm-data-emphasis" role="status">{modelStatus}，详情见「模型与数据去向」。</p>}
             <form onSubmit={submit}>
               <p>点击「开始分析」会创建本人影像记录并启动研究分析。</p>

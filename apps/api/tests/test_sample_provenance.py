@@ -84,3 +84,67 @@ def test_learning_requires_the_registered_image_identity():
     assert for_registered_sample("sample-2", source, approved) is None
     assert for_sample_input("upload", approved) is None
     assert for_sample_input("sample", approved) == lesson
+
+
+def test_all_five_catalog_questions_match_confirmation_and_the_bound_overview(tmp_path, monkeypatch):
+    from medical_vision_api import sample_learning
+    from medical_vision_api.result_overview import result_overview
+    from medical_vision_api.run_contract import evidence_items
+    from medical_vision_api.sample_learning import SAMPLES, for_registered_sample
+
+    entries, registered = [], {}
+    for index, sample_id in enumerate(SAMPLES, 1):
+        approved = tmp_path / f"{sample_id}.png"
+        Image.new("RGB", (8 + index, 7), (index, 0, 0)).save(approved)
+        saved = hashlib.sha256(approved.read_bytes()).hexdigest()
+        source = hashlib.sha256(f"original-{sample_id}".encode()).hexdigest()
+        registered[sample_id] = (source, saved)
+        entries.append({
+            "id": sample_id, "label": sample_id, "path": str(approved), "approved": True,
+            "sha256": saved, "input_sha256": source, "view_evidence": "PA",
+        })
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(json.dumps(entries, ensure_ascii=False))
+    monkeypatch.setenv("VISION_SAMPLE_MANIFEST", str(manifest))
+    monkeypatch.setattr(sample_learning, "REGISTERED_SAMPLE_HASHES", registered)
+    monkeypatch.setattr(image_routes, "current", lambda request: {"id": "owner"})
+    row = {
+        "source_kind": "sample", "source_label": "样例", "view_evidence": "PA",
+        "width": 1024, "height": 1024, "input_sha256": "", "saved_sha256": "",
+    }
+    monkeypatch.setattr(image_routes, "owned_input", lambda *args: row)
+    app = FastAPI()
+    app.include_router(image_routes.router)
+    details_url = "/api/image-inputs/00000000-0000-0000-0000-000000000001"
+    evidence = {"items": evidence_items([0.6, 0.05, 0.69, 0.93, 0.83]), "is_synthetic": False}
+
+    with TestClient(app) as client:
+        catalog = client.get("/api/samples").json()
+        assert {entry["id"] for entry in catalog} == set(SAMPLES)
+        for entry in catalog:
+            sample_id = entry["id"]
+            source, saved = registered[sample_id]
+            expected = for_registered_sample(sample_id, source, saved)
+            assert entry["available"] and entry["sample_learning"] == expected
+            assert entry["sample_learning"]["source_entry"] == SAMPLES[sample_id][0]
+            row["input_sha256"] = saved
+            assert client.get(details_url).json()["sample_learning"] == expected
+            overview = result_overview("run", "sample", {**evidence, "input_sha256": saved})
+            assert overview["sample"] == expected
+            assert overview["sentences"][-1]["text"] == expected["question"]
+
+        row["source_kind"] = "upload"
+        assert "sample_learning" not in client.get(details_url).json()
+        assert result_overview("run", "upload", {**evidence, "input_sha256": row["input_sha256"]})["sample"] is None
+
+        replacement = tmp_path / "unregistered.png"
+        Image.new("RGB", (8, 7), "orange").save(replacement)
+        changed = next(item for item in entries if item["id"] == "sample-2")
+        replacement_hash = hashlib.sha256(replacement.read_bytes()).hexdigest()
+        changed.update(path=str(replacement), sha256=replacement_hash)
+        manifest.write_text(json.dumps(entries, ensure_ascii=False))
+        row.update(source_kind="sample", input_sha256=replacement_hash)
+        changed_card = next(item for item in client.get("/api/samples").json() if item["id"] == "sample-2")
+        assert changed_card["available"] and "sample_learning" not in changed_card
+        assert "sample_learning" not in client.get(details_url).json()
+        assert result_overview("run", "sample", {**evidence, "input_sha256": replacement_hash})["sample"] is None

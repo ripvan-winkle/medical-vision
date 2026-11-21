@@ -12,6 +12,8 @@ import { Link, MemoryRouter, Route, Routes } from "react-router";
 import { useEffect } from "react";
 import { DraftMemoryProvider, useDraftMemory } from "./DraftMemory";
 import { Confirm, RecordDetail, Records, Workspace } from "./Images";
+import { ResultOverviewCard } from "./ResultOverview";
+import type { SampleLearning } from "./SampleLearning";
 
 beforeEach(() => {
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
@@ -765,4 +767,79 @@ it("keeps unapplied edits across sort and mode, aborts an old query, and restore
   expect(lastQuery.get("analysis")).toBe("unrun");
   expect(lastQuery.get("sort")).toBe("updated_desc");
   expect(lastQuery.get("page")).toBe("1");
+});
+
+
+const teachingSamples = Array.from({ length: 5 }, (_, index) => {
+  const number = index + 1;
+  const lesson: SampleLearning = {
+    version: "fixture-learning",
+    sample_id: `sample-${number}`,
+    source_entry: `fixture-${number}.png`,
+    source_name: "登记来源",
+    source_url: "https://example.test",
+    source_metadata_sha256: "fixture-hash",
+    source_view: "PA",
+    source_labels: [],
+    training_model: "fixture-model",
+    training_split: "absent",
+    question: `样例 ${number} 的登记教学问题是什么？`,
+    comparison: "核对本次依据。",
+  };
+  return { id: lesson.sample_id, label: `样例 ${number}`, available: true, sample_learning: lesson };
+});
+
+it.each([...teachingSamples, null])("shows the bound learning question along the single-image flow (%o)", async sample => {
+  const lesson = sample?.sample_learning ?? null;
+  const fetchMock = vi.fn(async (path: string, options?: RequestInit) => {
+    if (path === "/api/samples") return Response.json(teachingSamples);
+    if (path === "/api/image-inputs") {
+      expect((options?.body as FormData).get("sample_id")).toBe(sample?.id ?? null);
+      if (!sample) expect((options?.body as FormData).get("file")).toBeInstanceOf(File);
+      return Response.json({ id: "staging" });
+    }
+    if (path === "/api/image-inputs/staging") return Response.json({
+      source_kind: sample ? "sample" : "upload", source_label: sample?.label ?? "上传",
+      width: 1024, height: 1024, view_evidence: "PA", sample_learning: lesson,
+    });
+    if (path === "/api/image-inputs/staging/confirm") return Response.json({ id: "confirmed" });
+    if (path === "/api/image-records/confirmed/run") return Response.json({ id: "run-a" });
+    return Response.json({}, { status: 404 });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  const { container } = render(<MemoryRouter><Routes>
+    <Route path="/" element={<Workspace onIdentityFailure={() => {}} />} />
+    <Route path="/confirm/:id" element={<Confirm onIdentityFailure={() => {}} />} />
+    <Route path="/runs/:id" element={<ResultOverviewCard reading overview={{
+      version: "run-result-overview-v1", run_id: "run-a", basis: "local_evidence",
+      available: 5, total: 5, model_version: "fixture",
+      sample: lesson, limitation: "研究边界。",
+      sentences: [{ id: "next", text: lesson?.question ?? "查看本图依据。" }],
+    }} />} />
+  </Routes></MemoryRouter>);
+
+  await screen.findByRole("button", { name: "选择样例 1" });
+  for (const item of teachingSamples) {
+    const select = screen.getByRole("button", { name: `选择${item.label}` });
+    expect(document.getElementById(select.getAttribute("aria-describedby")!)?.textContent)
+      .toContain(item.sample_learning.question);
+  }
+  if (sample) fireEvent.click(screen.getByRole("button", { name: `选择${sample.label}` }));
+  else fireEvent.drop(container.querySelector(".ui-upload-zone")!, {
+    dataTransfer: { files: [new File(["fixture"], "upload.png", { type: "image/png" })] },
+  });
+
+  fireEvent.load(await screen.findByAltText("已选择的影像预览"));
+  if (lesson) expect(screen.getAllByText(lesson.question, { exact: false })).toHaveLength(1);
+  else expect(container.querySelector(".sample-learning-question")).toBeNull();
+  fireEvent.click(screen.getByRole("checkbox"));
+  fireEvent.click(screen.getByRole("button", { name: "开始分析" }));
+  await screen.findByRole("heading", { name: "本次结果说明" });
+  if (lesson) expect(screen.getAllByText(lesson.question, { exact: false })).toHaveLength(1);
+  else {
+    expect(screen.getByText("查看本图依据。")).toBeTruthy();
+    expect(container.querySelector(".sample-learning-question")).toBeNull();
+  }
+  expect(fetchMock.mock.calls.filter(([path]) => path === "/api/image-inputs")).toHaveLength(1);
+  expect(fetchMock.mock.calls.filter(([path]) => path === "/api/image-records/confirmed/run")).toHaveLength(1);
 });
