@@ -2,7 +2,7 @@
 
 ### MVP 研究流程收尾（2026-11-21）
 
-Owner 已批准五包验收。五包经 Vision Lead 独立复验，交给 Owner 在统一入口从样例 2 新建到实际导出。首次使用者实测另记。[本机逐步验收](acceptance/v0.43/MVP-RESEARCH-OWNER.md) · [逐包验收计划](versions/mvp-research-handoff.md)
+五包已通过 Lead 技术复验及 Owner 样例 2 业务验收。Owner 在主目录候选 `82809a9` 的统一入口重新建档，核对了跨项续问、研究记录、真实 E3 双轮和两版报告实物。首次使用者实测另记。[Owner 签收与实物](acceptance/v0.43/MVP-RESEARCH-OWNER-RESULT.md) · [本机逐步验收](acceptance/v0.43/MVP-RESEARCH-OWNER.md) · [逐包验收计划](versions/mvp-research-handoff.md)
 
 | 包 | 负责人和当前状态 | 候选与复验 |
 | --- | --- | --- |
@@ -12,7 +12,7 @@ Owner 已批准五包验收。五包经 Vision Lead 独立复验，交给 Owner 
 | 4 · 示例问题前移 | Vision Dev 已交付，Lead 独立复验通过 | 五张样例在工作台、确认与结果说明题目一致。本人上传走独立身份。[验收记录](acceptance/v0.43/MVP-RESEARCH-LEAD.md#第-4-包示例问题前移) |
 | 5 · 受邀用户知识增强 | 独立真实双轮、整链及统一入口复验通过 | 普通受邀页面已验真实双轮、原文回点和普通本机回答。常用入口已核实 `review_a` 权限，样例库更新至 026。Lead 与 Medical LLM Dev 合计真实生成 4 次。[联调记录](acceptance/v0.43/MVP-RESEARCH-LEAD.md#第-5-包真实服务联调) |
 
-统一入口已实走样例 2 至 v1／Check 1。发现 E4 复核正文绑定旧占位，以及追问记录入口在空清单时不可见。两点已回修并由 Lead 复验。该次统一入口真实调用 2 次，首问与续问各 1 次。联调累计 6 次。[回修与对账](acceptance/v0.43/MVP-RESEARCH-LEAD.md#复核正文和追问记录回修)
+首次统一入口复走发现 E4 复核正文绑定旧占位，以及追问记录入口在空清单时不可见。两点已回修，Lead 和 Owner 已复验。Owner 两次新建样例各产生 2 次真实生成，加上前期联调 4 次，共 8 次。[回修与对账](acceptance/v0.43/MVP-RESEARCH-LEAD.md#复核正文和追问记录回修)
 
 ### 独立身份文档核对（2026-11-21）
 
