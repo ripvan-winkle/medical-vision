@@ -2,7 +2,7 @@ import { Modal, Space } from "antd";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { carryRecordList } from "./recordQuery";
-import { Alert, Button, DialogActions } from "./ui-contract/components";
+import { Alert, Button, DialogActions, Input } from "./ui-contract/components";
 import { request } from "./identity";
 import { Review, type ReviewOriginal } from "./Review";
 import { SummaryList } from "./SummaryList";
@@ -18,6 +18,8 @@ import {
   type FrozenWrite,
   type MemoryDraft,
   type NavigationTarget,
+  type SummaryItem,
+  type PersonalRecord,
 } from "./DraftMemory";
 
 type Props = {
@@ -123,6 +125,14 @@ function DraftReview({
   const { owner, active, epoch, drafts, saves, track, historyGrants } = memory;
   const [entry, setEntry] = useState<MemoryDraft | null>(null);
   const [mode, setMode] = useState<Mode>("loading");
+  const [summaryOpen, setSummaryOpen] = useState(false);
+  const [personalEditor, setPersonalEditor] = useState<{ id?: string; text: string } | null>(null);
+  const [removedSummary, setRemovedSummary] = useState<{ item: SummaryItem; index: number } | null>(null);
+  useEffect(() => {
+    setSummaryOpen(false);
+    setPersonalEditor(null);
+    setRemovedSummary(null);
+  }, [active, owner, runId, epoch]);
   const [latest, setLatest] = useState<Snapshot | null>(null);
   const [comparison, setComparison] = useState<{
     scope: string; value: { label: string; texts: Record<string, string> } | null;
@@ -498,24 +508,54 @@ function DraftReview({
     if (mode === "clean" || mode === "dirty" || mode === "rejected")
       setMode("dirty");
   }
+  const changeSummaryItems = useCallback((update: (items: SummaryItem[]) => SummaryItem[]) => {
+    const current = entryRef.current;
+    if (!active || !owner || !current || current.owner !== owner || busy.current || current.pending ||
+        readSaveMarker(runId) || !["clean", "dirty", "rejected"].includes(mode)) return false;
+    const items = current.content.summary ?? [];
+    const next = update(items);
+    if (next === items) return true;
+    generation.current++;
+    historyGrants.delete(runId);
+    setCurrent({ ...current, content: { ...current.content, summary: next }, dirty: true, savedDraftRevision: undefined });
+    setMode("dirty");
+    return true;
+  }, [active, owner, runId, historyGrants, setCurrent, mode]);
+  const removeSummary = useCallback((item: SummaryItem) => changeSummaryItems(items => {
+    const index = items.findIndex(entry => entry.id === item.id);
+    if (index < 0) return items;
+    setRemovedSummary({ item: items[index], index });
+    return items.filter(entry => entry.id !== item.id);
+  }), [changeSummaryItems]);
   useEffect(() => {
     function changeSummary(event: Event) {
       const detail = (event as CustomEvent<SummaryEvent>).detail;
-      const current = entryRef.current;
-      if (!active || !owner || !current || current.owner !== owner || detail.owner !== owner || detail.runId !== runId || busy.current || current.pending || readSaveMarker(runId) || !["clean", "dirty", "rejected"].includes(mode)) return;
-      const items = current.content.summary ?? [];
-      const next = detail.action === "add" ? (items.some(x => x.id === detail.item.id) ? items : [...items, detail.item]) : items.filter(x => x.id !== detail.item.id);
-      detail.handled = true;
-      if (next.length === items.length && next.every((x,i) => x.id === items[i].id)) return;
-      generation.current++;
-      historyGrants.delete(runId);
-      setCurrent({...current, content:{...current.content, summary:next}, dirty:true, savedDraftRevision:undefined});
-      setMode("dirty");
-      window.dispatchEvent(new Event("vision-summary-updated"));
+      if (detail.owner !== owner || detail.runId !== runId) return;
+      detail.handled = detail.action === "remove" ? removeSummary(detail.item) :
+        changeSummaryItems(items => items.some(item => item.id === detail.item.id) ? items : [...items, detail.item]);
     }
     window.addEventListener("vision-summary-change", changeSummary);
     return () => window.removeEventListener("vision-summary-change", changeSummary);
-  }, [active, owner, runId, historyGrants, setCurrent, mode]);
+  }, [owner, runId, changeSummaryItems, removeSummary]);
+  function savePersonalRecord() {
+    if (!personalEditor?.text.trim()) return;
+    const { id, text } = personalEditor;
+    const record: PersonalRecord = {
+      id: id ?? crypto.randomUUID(), kind: "personal", run_id: runId, author: "reviewer", text: text.trim(),
+    };
+    if (changeSummaryItems(items => id
+      ? items.map(item => item.id === id && item.kind === "personal" ? record : item)
+      : [...items, record])) setPersonalEditor(null);
+  }
+  function undoRemoval() {
+    if (!removedSummary) return;
+    if (changeSummaryItems(items => {
+      if (items.some(item => item.id === removedSummary.item.id)) return items;
+      const next = [...items];
+      next.splice(removedSummary.index, 0, removedSummary.item);
+      return next;
+    })) setRemovedSummary(null);
+  }
   useEffect(() => {
     const status =
       mode === "loading"
@@ -1151,15 +1191,23 @@ function DraftReview({
             onConfirmedSave={confirmedSave}
             onStatusChange={onFormalStatusChange}
           />
-          {Boolean(entry.content.summary?.length) && (
-          <details className="ui-native-disclosure">
-            <summary>管理已加入的摘要</summary>
-            <SummaryList items={entry.content.summary ?? []} onRemove={(item) => {
-              const detail: SummaryEvent = { owner, runId, item, action: "remove", handled: false };
-              window.dispatchEvent(new CustomEvent("vision-summary-change", { detail }));
-            }} />
+          <details className="ui-native-disclosure" open={summaryOpen}
+            onToggle={event => setSummaryOpen(event.currentTarget.open)}>
+            <summary>研究摘要与个人记录</summary>
+            <SummaryList items={entry.content.summary ?? []}
+              onRemove={removeSummary}
+              onEdit={item => setPersonalEditor({ id: item.id, text: item.text })} />
+            {removedSummary && <Button htmlType="button" onClick={undoRemoval}>撤销移除摘要</Button>}
+            {personalEditor ? <>
+              <Input.TextArea aria-label="本人记录" placeholder="写下本人的研究记录"
+                value={personalEditor.text} maxLength={8192} autoSize={{ minRows: 2 }}
+                onChange={event => setPersonalEditor({ ...personalEditor, text: event.target.value })} />
+              <Space wrap>
+                <Button htmlType="button" disabled={!personalEditor.text.trim()} onClick={savePersonalRecord}>应用本人记录</Button>
+                <Button htmlType="button" onClick={() => setPersonalEditor(null)}>取消编辑记录</Button>
+              </Space>
+            </> : <Button htmlType="button" onClick={() => setPersonalEditor({ text: "" })}>补写本人记录</Button>}
           </details>
-          )}
           {mode === "unknown" && (
             <>
               <Button onClick={queryAgain}>查询原操作</Button>

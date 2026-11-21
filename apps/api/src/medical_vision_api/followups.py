@@ -12,6 +12,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from . import draft_followup_bases
+from .comparison_followups import answer_comparison, comparison_references
 from .cursors import decode_cursor, encode_cursor
 from .followup_knowledge import answer_question
 from .followup_quotes import Quote, body_label, freeze_quotes, public_quotes, scope_base
@@ -208,6 +209,8 @@ def generate(
             }
         elif sample_answer is not None:
             value = sample_answer
+        elif comparison := (snapshot.get("generation") or {}).get("comparison_references"):
+            value = answer_comparison(comparison, snapshot["evidence"], sample)
         else:
             value = executor(question, snapshot["evidence"], previous, snapshot["model"])
         if not isinstance(value, dict) or set(value) not in (
@@ -238,7 +241,7 @@ def generate(
             or value["focus"] not in (None, *evidence_refs)
         ):
             raise ValueError("invalid local references")
-        if sample_answer is not None:
+        if sample_answer is not None or (sample and (snapshot.get("generation") or {}).get("comparison_references")):
             value["sample_source"] = sample
         elif sample and value["focus"] in evidence_refs and any(word in question for word in ("原标注", "依据", "来源")):
             value["sample_source"] = sample
@@ -502,17 +505,29 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
         frozen_quotes = freeze_quotes(
             conn, user["id"], owned_record(conn, run_id, user["id"]), quotes, context
         )
+    latest = None
+    if mode == "local":
+        latest = conn.execute(text("""
+            SELECT focus, answer->'references' AS refs FROM vision_followup_turns
+            WHERE owner_id=:owner AND run_id=:run AND body_key=:key AND status='succeeded'
+              AND requested_mode='local' AND NOT deleted AND superseded_by IS NULL
+            ORDER BY created_at DESC,id DESC LIMIT 1
+        """), {"owner": user["id"], "run": run_id, "key": scope["key"]}).mappings().first()
     previous = reference or next((
         quote["reference"] for quote in frozen_quotes
         if quote["run_id"] == str(run_id) and quote["body_key"] == scope["key"] and quote["kind"] == "body"
-    ), None) or conn.execute(
-        text(
-            "SELECT focus FROM vision_followup_turns WHERE owner_id=:owner AND run_id=:run AND body_key=:key AND status='succeeded' AND requested_mode='local' ORDER BY created_at DESC,id DESC LIMIT 1"
-        ),
-        {"owner": user["id"], "run": run_id, "key": scope["key"]},
-    ).scalar_one_or_none()
+    ), None) or (latest["focus"] if latest else None)
     generation = None
-    if mode != "local":
+    if mode == "local":
+        if retry_id is not None:
+            comparison = (original["generation"] or {}).get("comparison_references", [])
+        else:
+            prior_refs = (latest["refs"] or []) if latest else []
+            inherited = prior_refs if reference is None or reference in prior_refs else []
+            comparison = comparison_references(question, inherited)
+        if comparison:
+            generation = {"comparison_references": comparison}
+    else:
         if retry_id is not None:
             generation = {"payload": original["generation"]["payload"]}
         else:

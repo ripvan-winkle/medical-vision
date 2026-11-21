@@ -4,7 +4,7 @@ import uuid
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -33,6 +33,16 @@ class SourceRequest(BaseModel):
     knowledge_origin: Literal["study", "library"] | None = None
 
 
+class PersonalRecord(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    id: str
+    kind: Literal["personal"]
+    run_id: str
+    author: Literal["reviewer"]
+    text: str = Field(min_length=1, max_length=8192)
+
+
 def validate_summary(conn, owner, run_id, values):
     if not isinstance(values, list) or len(values) > 100:
         raise HTTPException(422, "摘要清单无效")
@@ -47,6 +57,14 @@ def validate_summary(conn, owner, run_id, values):
         if source_id in seen:
             raise HTTPException(422, "摘要来源重复")
         seen.add(source_id)
+        if value.get("kind") == "personal":
+            try:
+                record = PersonalRecord.model_validate(value)
+            except ValidationError as exc:
+                raise HTTPException(422, "个人记录无效") from exc
+            if record.run_id != str(run_id) or not record.text.strip():
+                raise HTTPException(422, "个人记录与当前运行不一致")
+            continue
         row = conn.execute(
             text(
                 "SELECT snapshot FROM vision_summary_sources WHERE id=:id AND owner_id=:owner AND run_id=:run"

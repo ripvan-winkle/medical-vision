@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { useDraftMemory, type SummaryItem } from "./DraftMemory";
+import { useDraftMemory, type SummarySource } from "./DraftMemory";
 import { Button } from "./ui-contract/components";
 
 export type SummaryEvent = {
   owner: string;
   runId: string;
-  item: SummaryItem;
+  item: SummarySource;
   action: "add" | "remove";
   handled: boolean;
 };
@@ -56,8 +56,8 @@ export function SummaryButton({
     ? (memory?.drafts.get(runId)?.content.summary ?? [])
     : [];
   const selected = entries.find(
-    (x) =>
-      x.kind === (kind === "knowledge_answer" ? "answer" : kind) &&
+    (x): x is SummarySource =>
+      x.kind !== "personal" && x.kind === (kind === "knowledge_answer" ? "answer" : kind) &&
       x.body_key === bodyKey &&
       (kind !== "knowledge"
         ? x.turn_id === turnId
@@ -65,7 +65,7 @@ export function SummaryButton({
             (k) => k.reference === (turnId || knowledgeMode === "library" ? reference : `K${reference?.slice(1)}`) && x.turn_id === turnId && (turnId || k.catalog_sha256 === displaySha),
           )),
   );
-  function dispatch(item: SummaryItem, action: "add" | "remove") {
+  function dispatch(item: SummarySource, action: "add" | "remove") {
     if (!owner) return false;
     const detail: SummaryEvent = { owner, runId, item, action, handled: false };
     window.dispatchEvent(new CustomEvent("vision-summary-change", { detail }));

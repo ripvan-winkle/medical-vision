@@ -576,7 +576,8 @@ export function Followups({
     for (const [reference, label] of Object.entries(canonicalLabels)) {
       if (q.includes(label)) namedReferences.add(reference);
     }
-    if (!saved && namedReferences.size && (namedReferences.size !== 1 || !namedReferences.has(activeReference))) {
+    const comparesItems = mode === "local" && namedReferences.size === 2 && namedReferences.has(activeReference);
+    if (!saved && !comparesItems && namedReferences.size && (namedReferences.size !== 1 || !namedReferences.has(activeReference))) {
       setNotice(`当前依据项是 ${activeReference}，请先切换依据项或修改问题。`);
       return;
     }

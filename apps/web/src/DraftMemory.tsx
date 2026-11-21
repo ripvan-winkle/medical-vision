@@ -14,7 +14,7 @@ export type DraftItem = {
   opinion: "未复核" | "认可" | "存疑" | "不同意";
   reason: string;
 };
-export type SummaryItem = {
+export type SummarySource = {
   id: string;
   kind: "answer" | "knowledge";
   run_id: string;
@@ -41,6 +41,14 @@ export type SummaryItem = {
     };
   }[];
 };
+export type PersonalRecord = {
+  id: string;
+  kind: "personal";
+  run_id: string;
+  author: "reviewer";
+  text: string;
+};
+export type SummaryItem = SummarySource | PersonalRecord;
 export type DraftContent = {
   items: Record<string, DraftItem>;
   note: string;

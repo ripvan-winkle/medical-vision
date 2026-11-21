@@ -261,11 +261,14 @@ it("freezes each version's summary with its E/K source and preserves legacy shap
     }}]
   }];
   const fixed = createReportSnapshot(input);
-  input.revision.content.summary[0].knowledge_refs[0].entry.excerpt.text = "已修改";
-  expect(fixed.summary?.[0].knowledge_refs[0].entry.excerpt.text).toBe("原始长片段");
-  expect(fixed.summary?.[0].evidence[0].score).toBeNull();
+  const source = input.revision.content.summary[0];
+  const saved = fixed.summary?.[0];
+  if (source.kind === "personal" || !saved || saved.kind === "personal") throw Error("missing frozen source");
+  source.knowledge_refs[0].entry.excerpt.text = "已修改";
+  expect(saved.knowledge_refs[0].entry.excerpt.text).toBe("原始长片段");
+  expect(saved.evidence[0].score).toBeNull();
   expect(JSON.parse(JSON.stringify(fixed)).summary).toEqual(fixed.summary);
-  expect(Object.isFrozen(fixed.summary?.[0].knowledge_refs[0].entry)).toBe(true);
+  expect(Object.isFrozen(saved.knowledge_refs[0].entry)).toBe(true);
 });
 
 

@@ -614,3 +614,32 @@ def test_changed_direct_catalog_cannot_rewrite_saved_snapshot(
         ]["text"]
         == before["excerpt"]
     )
+
+
+def test_personal_record_is_owned_scoped_ordered_and_exported(ctx):
+    client = ctx["a"]
+    run = ctx["runs"][0]
+    root = f"/api/research-runs/{run}"
+    head = client.get(root + "/revision-head").json()
+    items = {f"E{i}": {"text": None, "opinion": "未复核", "reason": ""} for i in range(1, 6)}
+    records = [
+        {"id": str(uuid.uuid4()), "kind": "personal", "run_id": run, "author": "reviewer", "text": label}
+        for label in ("记录一", "记录二")
+    ]
+    headers = lambda: {"Idempotency-Key": str(uuid.uuid4())}
+    draft = {"base": head["source_digest"], "expected_revision": 0, "items": items,
+             "note": "", "summary": records}
+    assert client.put(root + "/draft", json=draft, headers=headers()).status_code == 200
+    reloaded = client.get(root + "/draft").json()["draft"]
+    assert reloaded["content"]["summary"] == records
+    form = {"base_revision_id": None, "source_digest": head["source_digest"], "items": items, "note": ""}
+    forged = {**records[0], "run_id": ctx["runs"][1]}
+    assert client.post(root + "/revisions", json={**form, "summary": [forged]}, headers=headers()).status_code == 422
+    assert ctx["b"].put(root + "/draft", json=draft, headers=headers()).status_code == 404
+    records[0]["text"] = "修改记录一"
+    response = client.post(root + "/revisions", json={**form, "summary": records}, headers=headers())
+    assert response.status_code == 201
+    receipt = response.json()
+    report = f"{root}/revisions/{receipt['revision']['id']}/report/attempts/{receipt['initial_check']['attempt_id']}/snapshot"
+    assert client.get(report).json()["revision"]["content"]["summary"] == records
+    assert ctx["b"].get(report).status_code == 404

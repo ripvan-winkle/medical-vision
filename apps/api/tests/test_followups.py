@@ -591,3 +591,42 @@ def test_v36_migration_keeps_legacy_mode_and_does_not_rewrite_question(ctx, tmp_
         row = conn.execute(text("SELECT question,requested_mode,generation FROM vision_followup_turns")).one()
         assert tuple(row) == ("legacy", "local", None)
         assert conn.execute(text("SELECT version FROM vision_schema_version")).scalar_one() == 24
+
+
+def test_two_item_followup_captures_scope_for_retry_and_blocks_other_owners(ctx, monkeypatch):
+    from medical_vision_api import followups
+
+    client = ctx["a"]
+    root = f"/api/research-runs/{ctx['runs'][0]}"
+    question = "为什么气胸分数比积液高，原资料写了什么，该先核对哪里？"
+    sent = send(client, root, question)
+    assert sent.status_code == 202
+    items = client.get(root + "/followups").json()["items"]
+    assert items[-1]["answer"]["references"] == ["E3", "E4"]
+    assert "分数缺失" in items[-1]["answer"]["text"] and "0.7" in items[-1]["answer"]["text"]
+
+    compare = followups.answer_comparison
+
+    def fail(*args):
+        raise RuntimeError("synthetic comparison failure")
+
+    monkeypatch.setattr(followups, "answer_comparison", fail)
+    failed = send(client, root, "那哪个有原标注？").json()["id"]
+    assert client.get(root + "/followups").json()["items"][-1]["status"] == "failed"
+    retry_path = f"{root}/followups/{failed}/retry"
+    key = str(uuid.uuid4())
+    headers = {"Idempotency-Key": key}
+    assert ctx["b"].get(root + "/followups").status_code == 404
+    assert ctx["b"].post(retry_path, json={"base": "machine"}, headers=headers).status_code == 404
+
+    monkeypatch.setattr(followups, "answer_comparison", compare)
+    assert send(client, root, "E1 来源").status_code == 202
+    retried = client.post(retry_path, json={"base": "machine"}, headers=headers)
+    assert retried.status_code == 202
+    duplicate = client.post(retry_path, json={"base": "machine"}, headers=headers)
+    assert duplicate.json() == {"id": retried.json()["id"], "created": False}
+    items = client.get(root + "/followups").json()["items"]
+    assert [row["answer"]["references"] for row in items] == [["E3", "E4"], ["E1"], ["E3", "E4"]]
+    new_root = f"/api/research-runs/{ctx['runs'][1]}"
+    assert send(client, new_root, "那哪个有原标注？").status_code == 202
+    assert client.get(new_root + "/followups").json()["items"][-1]["answer"]["references"] == []

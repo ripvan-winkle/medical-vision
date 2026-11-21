@@ -1,5 +1,5 @@
 import { SavedReading } from "./report/SavedReading";
-import { SummaryList } from "./SummaryList";
+import { SummaryList, summaryItemLabel } from "./SummaryList";
 import { useEffect, useRef, useState } from "react";
 import {
   exportSnapshot, fullPresentation, presentationKey, reportSections,
@@ -543,7 +543,7 @@ function ReportView({
                       disabled={!showSection("summary") || busy} checked={layout.data.summaryItemIds.includes(item.id)}
                       onChange={event=>selectLayout({...layout.data,summaryItemIds:event.target.checked
                         ? [...layout.data.summaryItemIds,item.id] : layout.data.summaryItemIds.filter(id=>id!==item.id)})}>
-                    <span>{index+1}. {item.kind==="answer" ? "问答" : "知识"} · {item.text}</span>
+                    <span>{index+1}. {summaryItemLabel(item)} · {item.text}</span>
                   </Checkbox>)}
                 </fieldset>}
                 <p>JSON 始终包含完整快照，并附本次展示选择。</p>
