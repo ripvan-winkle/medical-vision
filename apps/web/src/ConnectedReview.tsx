@@ -2,7 +2,7 @@ import { Modal, Space } from "antd";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { carryRecordList } from "./recordQuery";
-import { Alert, Button, DialogActions, Input } from "./ui-contract/components";
+import { Alert, Button, DialogActions } from "./ui-contract/components";
 import { request } from "./identity";
 import { Review, type ReviewOriginal } from "./Review";
 import { SummaryList } from "./SummaryList";
