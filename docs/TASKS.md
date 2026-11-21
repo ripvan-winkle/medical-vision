@@ -1,5 +1,9 @@
 # Medical Vision 当前任务
 
+### 五项共用知识增强开关（2026-11-21）
+
+Owner 已批准 v0.44 五项资料入 Milvus、v0.45 关闭走 Qwen／开启走自由 RAG、v0.46 跨项续问和样例 2 双路验收。medical-llm Lead 与 Vision Lead 分别带 Dev 交付。E3 校准继续单独跟踪。[分版计划与 Owner 复走标准](versions/v0.44-v0.46-five-label-rag.md)
+
 ### MVP 研究流程收尾（2026-11-21）
 
 五包已通过 Lead 技术复验及 Owner 样例 2 业务验收。Owner 在主目录候选 `82809a9` 的统一入口重新建档，核对了跨项续问、研究记录、真实 E3 双轮和两版报告实物。首次使用者实测另记。[Owner 签收与实物](acceptance/v0.43/MVP-RESEARCH-OWNER-RESULT.md) · [本机逐步验收](acceptance/v0.43/MVP-RESEARCH-OWNER.md) · [逐包验收计划](versions/mvp-research-handoff.md)
