@@ -8,6 +8,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from .cursors import decode_cursor, encode_cursor
 from .identity import COOKIE, current
+from .result_overview import saved_reading_matches
 from .review_drafts import is_current_run, owned_record
 from .revision_checks import view_check
 
@@ -104,6 +105,8 @@ def detail(run_id: uuid.UUID, revision_id: uuid.UUID, request: Request):
             )
             if not row:
                 raise HTTPException(404, "版本不存在或无权访问")
+            if not saved_reading_matches(row["source_snapshot"]):
+                raise HTTPException(409, "版本解读快照无法核对")
             lineage={}
             if row["continuation_source_id"]:
                 numbers=dict(conn.execute(text("""

@@ -23,6 +23,7 @@ import {
 type Props = {
   runId: string;
   originals: ReviewOriginal[];
+  readingDigest?: string;
   onLocate: (reference: string) => void;
   onIdentityFailure: (reason: "401" | "503") => void;
   onRefreshOriginal: () => void;
@@ -97,6 +98,7 @@ export function ConnectedReview(props: Props) {
 function DraftReview({
   runId,
   originals,
+  readingDigest,
   onLocate,
   onIdentityFailure,
   onRefreshOriginal,
@@ -1136,6 +1138,7 @@ function DraftReview({
             runId={runId}
             entry={entry}
             originals={originals}
+            readingDigest={readingDigest}
             onIdentityFailure={onIdentityFailure}
             onAdopt={adoptFormalBase}
             onInitialize={initializeLatest}

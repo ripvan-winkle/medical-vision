@@ -11,8 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from .identity import current, require_origin
-from .research_generation import saved_generation
-from .result_overview import result_overview
+from .result_overview import result_overview, result_reading
 from .review_drafts import (
     REFERENCES,
     DraftItem,
@@ -65,7 +64,7 @@ class UnchangedReceipt(TypedDict):
 
 
 class StaleReceipt(TypedDict):
-    code: Literal["stale_base", "stale_continuation", "stale_run"]
+    code: Literal["stale_base", "stale_continuation", "stale_run", "stale_reading"]
     current_revision_id: str | None
 
 
@@ -76,6 +75,7 @@ class SaveBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     base_revision_id: uuid.UUID | None
     source_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    reading_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     items: dict[str, DraftItem]
     note: str = Field(max_length=8192)
     summary: list[dict] | None = None
@@ -161,6 +161,8 @@ def request_fingerprint(body):
         }
     if body.summary is not None:
         value["summary"] = body.summary
+    if body.reading_digest is not None:
+        value["reading_digest"] = body.reading_digest
     if body.reanalysis_draft_revision is not None:
         value["reanalysis_draft_revision"] = body.reanalysis_draft_revision
     if body.covered_draft_revision is not None:
@@ -373,10 +375,23 @@ def save(
                 overview = result_overview(run_id, snapshot["source_kind"], {
                     **snapshot, "items": snapshot["evidence"],
                 })
+                check_stage = conn.execute(text("""
+                    SELECT status, result FROM vision_research_stages
+                    WHERE run_id=:run AND name='check'
+                """), {"run": run_id}).mappings().first()
+                check = check_stage["result"] if check_stage else None
                 if overview:
-                    if generated := saved_generation(conn, run_id):
+                    if generated := (check or {}).get("overview_generation"):
                         overview["generation"] = generated
                     snapshot["result_overview"] = overview
+                reading = result_reading(
+                    snapshot["evidence"], snapshot["explanation"], overview,
+                    check if check_stage and check_stage["status"] == "succeeded" else None,
+                )
+                reading_digest = digest([overview, reading])
+                if reading:
+                    snapshot["result_reading"] = reading
+                    snapshot["reading_digest"] = reading_digest
                 originals = {
                     item["reference"]: item for item in snapshot["explanation"]["items"]
                 }
@@ -385,7 +400,9 @@ def save(
                     from .summary_sources import validate_summary
                     validate_summary(conn, user["id"], run_id, body.summary)
                 content = effective_content(prior, body.items, body.note, body.summary)
-                if content == prior:
+                if body.reading_digest is not None and body.reading_digest != reading_digest:
+                    status, receipt = 409, {"code": "stale_reading", "current_revision_id": str(head["id"]) if head else None}
+                elif content == prior:
                     status, receipt = (
                         200,
                         {"outcome": "unchanged", "revision": summary(head)},

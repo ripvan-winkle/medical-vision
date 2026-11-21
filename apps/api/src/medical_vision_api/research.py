@@ -33,8 +33,8 @@ from .research_generation import (
     active_generation_session,
     overview_generation,
 )
-from .result_overview import result_overview
-from .review_drafts import reanalysis_draft_stamp
+from .result_overview import LOCAL_SCORE_LIMITATION, result_overview, result_reading
+from .review_drafts import digest, reanalysis_draft_stamp
 from .run_contract import (
     check_explanations,
     evidence_items,
@@ -281,7 +281,7 @@ def run_stage(
                 return {
                     **item,
                     "text": status
-                    + "这是未经校准的研究模型分数，不代表患病概率、判断把握或病情严重程度；低分也不能排除疾病。",
+                    + LOCAL_SCORE_LIMITATION,
                 }
 
             return {
@@ -506,6 +506,7 @@ def serialize(conn, row):
         .first()
     )
     overview = None
+    reading = None
     evidence_source = None
     if evidence:
         source = conn.execute(
@@ -517,10 +518,16 @@ def serialize(conn, row):
             """),
             {"record": row["record_id"]},
         ).mappings().one()
-        check = next((stage["result"] for stage in stages if stage["name"] == "check"), None)
+        check_stage = next((stage for stage in stages if stage["name"] == "check"), None)
+        check = check_stage["result"] if check_stage else None
+        explanation = next((stage["result"] for stage in stages if stage["name"] == "explanation"), None)
         overview = result_overview(run_id, source["source_kind"], evidence)
         if overview and check and check.get("overview_generation"):
             overview["generation"] = check["overview_generation"]
+        reading = result_reading(
+            evidence["items"], explanation, overview,
+            check if check_stage and check_stage["status"] == "succeeded" else None,
+        )
         evidence_source = {
             "kind": source["source_kind"],
             "label": source["source_label"],
@@ -543,6 +550,7 @@ def serialize(conn, row):
         **({"evidence_source": evidence_source} if evidence_source else {}),
         **({"result_overview": overview} if overview else {}),
         **({"sample_learning": learning} if learning else {}),
+        **({"result_reading": reading, "reading_digest": digest([overview, reading])} if reading else {}),
     }
 
 

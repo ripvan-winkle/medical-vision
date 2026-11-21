@@ -10,6 +10,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from .identity import current
 from .image_routes import private_file
+from .result_overview import saved_reading_matches
 from .review_drafts import digest, owned_record
 
 router = APIRouter(prefix="/api/research-runs/{run_id}/revisions/{revision_id}/report")
@@ -38,6 +39,7 @@ def report_source(value):
             "evidence",
             "explanation",
             "result_overview",
+            "result_reading",
         ),
     )
     if isinstance(result.get("evidence"), list):
@@ -51,6 +53,11 @@ def report_source(value):
             result["explanation"]["items"] = [
                 pick(item, ("reference", "text")) for item in items
             ]
+    if isinstance(result.get("result_reading"), dict):
+        reading = pick(result["result_reading"], ("version", "focus", "items", "limitation", "common_original_limitation"))
+        if isinstance(reading.get("items"), list):
+            reading["items"] = [pick(item, ("reference", "text", "show_original")) for item in reading["items"]]
+        result["result_reading"] = reading
     return result
 
 
@@ -121,6 +128,8 @@ def verify_binding(revision, attempt, run_id):
     source = revision["source_snapshot"]
     if not isinstance(source, dict):
         raise HTTPException(409, "版本来源不可用")
+    if not saved_reading_matches(source):
+        raise HTTPException(409, "版本解读快照无法核对")
     explanation = source.get("explanation")
     if (
         isinstance(source.get("evidence"), list)
@@ -245,11 +254,7 @@ def access(
         ) as conn:
             revision = owned_revision(conn, run_id, revision_id, user["id"])
             attempt = attempt_row(conn, run_id, revision_id, attempt_id)
-            if (
-                attempt["content_digest"] != revision["content_digest"]
-                or attempt["source_digest"] != revision["source_digest"]
-            ):
-                raise HTTPException(409, "保存版本与检查绑定不一致")
+            verify_binding(revision, attempt, run_id)
             return {"authorized": True, "userId": str(user["id"])}
     except SQLAlchemyError as exc:
         raise HTTPException(503, "报告服务暂不可用") from exc

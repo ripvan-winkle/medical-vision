@@ -1,3 +1,4 @@
+import type { ResultReading } from "./report/reading";
 import { useCallback, useEffect, useId, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import { Drawer, Tooltip } from "antd";
@@ -57,6 +58,8 @@ type Run = ResearchEvaluationRun & {
   status: string;
   created_at?: string;
   result_overview?: ResultOverview;
+  result_reading?: ResultReading;
+  reading_digest?: string;
   explanation_focus?: string[] | null;
 };
 const concepts = [
@@ -1069,7 +1072,7 @@ function RunResultForId({
                   {draftNotice && <p role="status">{draftNotice}。解读仍依据本次模型输出。</p>}
                   <section className="research-reading-basis research-reading-callout" aria-label="依据与限制">
                     <h2 className="research-reading-heading">依据与限制</h2>
-                    <p>0.5 仅用于选择解读条目。{runOverview && `${runOverview.limitation}低分也不能排除疾病。`}{" "}
+                    <p>{run.result_reading?.limitation ?? <>0.5 仅用于选择解读条目。{runOverview && `${runOverview.limitation}低分也不能排除疾病。`}</>}{" "}
                       <Button type="link" onClick={() => setDetails("checks")}>运行核对详情</Button>
                     </p>
                   </section>
@@ -1147,11 +1150,12 @@ function RunResultForId({
                             </p>
                             {reading && (
                               <p>
+                                {run.result_reading?.items.find(item => item.reference === reading.reference)?.text ?? <>
                                 {reading.reference === highestEvidence?.reference
                                   ? "本项是本次最高模型响应，因此列入解读。"
                                   : "本项原始分数大于 0.5，因此列入解读。"}
                                 {learning ? `${sourceLabelComparison(learning, reading.reference, reading.label)}。`
-                                  : "本次影像未提供可对照的样例原标注。"}
+                                  : "本次影像未提供可对照的样例原标注。"}</>}
                                 {learning && <Button type="link" aria-label={`查看${reading.label}原标注（${reading.reference}）`}
                                   onClick={event => {
                                     citationReturn.current.sample = event.currentTarget;
@@ -1252,6 +1256,7 @@ function RunResultForId({
                       <ConnectedReview
                         runId={run.id}
                         originals={reviewOriginals}
+                        readingDigest={run.reading_digest}
                         onLocate={(reference) => setSelectedEvidence(reference)}
                         onIdentityFailure={onIdentityFailure}
                         onRefreshOriginal={() => setRevision((x) => x + 1)}

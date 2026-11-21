@@ -38,6 +38,7 @@ type Props = {
   runId: string;
   entry: MemoryDraft;
   originals: ReviewOriginal[];
+  readingDigest?: string;
   onIdentityFailure: (reason: "401" | "503") => void;
   onAdopt: (id: string) => void;
   onInitialize: (id: string, content: DraftContent) => void;
@@ -84,6 +85,7 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
       runId,
       entry,
       originals,
+      readingDigest,
       onIdentityFailure,
       onAdopt,
       onInitialize,
@@ -110,8 +112,8 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
     current.current = entry;
     const verified = useRef(sourceVerified);
     verified.current = sourceVerified;
-    const callbacks = useRef({ onAdopt, onInitialize, onIdentityFailure });
-    callbacks.current = { onAdopt, onInitialize, onIdentityFailure };
+    const callbacks = useRef({ onAdopt, onInitialize, onIdentityFailure, onRefreshOriginal });
+    callbacks.current = { onAdopt, onInitialize, onIdentityFailure, onRefreshOriginal };
     const sequence = useRef(0);
     const inFlight = useRef(false);
     const historyIntent = useRef<string | null>(null);
@@ -330,6 +332,13 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
           setState("ready");
           return;
         }
+        if (response.status === 409 && result.code === "stale_reading") {
+          if (!finish(frozen.key)) { setState("unknown"); return; }
+          setState("ready");
+          setMessage("结果说明已更新，请核对后重新保存。当前输入已保留。");
+          callbacks.current.onRefreshOriginal();
+          return;
+        }
         if (response.status === 409 && result.code === "stale_base") {
           if (!finish(frozen.key)) {
             setState("unknown");
@@ -388,6 +397,7 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
           body: {
             base_revision_id: current.current.formalBase,
             source_digest: head.source_digest,
+            ...(readingDigest ? { reading_digest: readingDigest } : {}),
             ...(current.current.continuation ? {
               continuation_source_id:current.current.continuation.sourceId,
               continuation_draft_revision:current.current.revision,
@@ -450,6 +460,12 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
           ["created", "unchanged"].includes(data.receipt?.outcome)
         )
           await resolved(data.receipt as Receipt, marker.key, signal);
+        else if (data.lookup === "resolved" && data.receipt?.code === "stale_reading") {
+          if (!finish(marker.key)) return;
+          setState("ready");
+          setMessage("结果说明已更新，请核对后重新保存。当前输入已保留。");
+          callbacks.current.onRefreshOriginal();
+        }
         else if (
           data.lookup === "resolved" &&
           data.receipt?.code === "stale_base"

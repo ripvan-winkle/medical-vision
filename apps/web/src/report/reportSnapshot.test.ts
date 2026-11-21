@@ -267,3 +267,32 @@ it("freezes each version's summary with its E/K source and preserves legacy shap
   expect(JSON.parse(JSON.stringify(fixed)).summary).toEqual(fixed.summary);
   expect(Object.isFrozen(fixed.summary?.[0].knowledge_refs[0].entry)).toBe(true);
 });
+
+
+it("attributes only altered sentences and preserves a reason-only version", () => {
+  const first = reportFixture(1, 1);
+  const original = "这是原句。另一机器句。共同限制。";
+  first.revision.source.explanation = { items: [{ reference: "E4", text: original }] };
+  first.revision.source.result_reading = {
+    version: "run-result-reading-v1",
+    focus: ["E4"],
+    items: [{ reference: "E4", text: "E4 是本次最高模型响应。", show_original: false }],
+    common_original_limitation: "共同限制。",
+  };
+  first.revision.content.items = { E4: { text: original, opinion: "存疑", reason: "复核者理由" } };
+  const firstReport = createReportSnapshot(first);
+  expect(firstReport.items[3]).toMatchObject({
+    humanText: null,
+    opinion: "存疑",
+    reason: "复核者理由",
+    reading: { machineReading: "E4 是本次最高模型响应。", machineOriginal: null, humanEdits: [] },
+  });
+
+  const second = structuredClone(first);
+  second.revision.content.items!.E4.text = "这是改句。另一机器句。共同限制。";
+  expect(createReportSnapshot(second).items[3]).toMatchObject({
+    humanText: "这是改句。",
+    reading: { humanEdits: [{ before: "这是原句。", after: "这是改句。" }] },
+  });
+  expect(firstReport.items[3].reading?.humanEdits).toEqual([]);
+});

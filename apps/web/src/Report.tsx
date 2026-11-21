@@ -1,3 +1,4 @@
+import { SavedReading } from "./report/SavedReading";
 import { SummaryList } from "./SummaryList";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -641,7 +642,7 @@ function ReportView({
                     <pre>{JSON.stringify(shown, null, 2)}</pre>
                   </Disclosure>
                 </SurfaceCard>
-                {showSection("evidence") && <ResultOverviewCard overview={visible.result_overview} />}
+                {showSection("evidence") && <ResultOverviewCard overview={visible.result_overview} hideReadingLimitation={Boolean(visible.reading_version)} />}
                 {(showSection("evidence") || showSection("explanation") || showSection("opinions")) && visible.items.map((item) => (
                   <SurfaceCard
                     key={item.reference}
@@ -655,17 +656,18 @@ function ReportView({
                           ? "缺失"
                           : "未知"}
                     </p>}
-                    {showSection("explanation") && <>
+                    {showSection("explanation") && (item.reading ? <SavedReading value={item.reading} /> : <>
                     <p style={{ whiteSpace: "pre-wrap" }}>
                       机器原稿：{show(item.originalText)}
                     </p>
                     <p style={{ whiteSpace: "pre-wrap" }}>
                       人工解释：{show(item.humanText)}
                     </p>
-                    </>}
-                    {showSection("opinions") && <p>
-                      意见：{show(item.opinion)}；原因：{show(item.reason)}
-                    </p>}
+                    </>)}
+                    {showSection("opinions") && (item.reading ? <>
+                      <p>{item.opinion === "未复核" ? "未复核" : `本人意见：${show(item.opinion)}`}</p>
+                      {item.reason && <p style={{whiteSpace: "pre-wrap"}}>本人理由：{item.reason}</p>}
+                    </> : <p>意见：{show(item.opinion)}；原因：{show(item.reason)}</p>)}
                   </SurfaceCard>
                 ))}
                 {showSection("note") && <SurfaceCard title="总体备注">

@@ -235,3 +235,36 @@ def test_report_endpoints_issue_no_mutating_sql(context):
     assert statements and all(
         statement.lstrip().upper().startswith("SELECT") for statement in statements
     )
+
+
+def test_report_saves_the_viewed_reading_and_rejects_a_stale_view(context):
+    client = context["a"]
+    root, body = setup(context)
+    run = client.get(root).json()
+    reading = run["result_reading"]
+    body["items"]["E4"].update(opinion="存疑", reason="只记录理由")
+    stale = post(client, root, {**body, "reading_digest": "0" * 64})
+    assert stale.status_code == 409 and stale.json()["code"] == "stale_reading"
+    assert client.get(root + "/revisions").json()["items"] == []
+
+    body["reading_digest"] = run["reading_digest"]
+    operation = str(uuid.uuid4())
+    created = post(client, root, body, operation)
+    assert created.status_code == 201
+    assert post(client, root, body, operation).json() == created.json()
+    revision = created.json()["revision"]["id"]
+    attempt = created.json()["initial_check"]["attempt_id"]
+    history = f"{root}/revisions/{revision}"
+    snapshot = f"{history}/report/attempts/{attempt}/snapshot"
+    assert context["b"].get(history).status_code == 404
+    assert context["b"].get(snapshot).status_code == 404
+    source = client.get(history).json()["source"]
+    exported_source = client.get(snapshot).json()["revision"]["source"]
+    assert exported_source["result_reading"] == source["result_reading"] == reading
+    assert exported_source["result_overview"] == run["result_overview"]
+
+    body["base_revision_id"] = revision
+    body["items"]["E4"]["text"] = "本人改写其中一句。"
+    second = post(client, root, body)
+    assert second.status_code == 201 and second.json()["revision"]["number"] == 2
+    assert client.get(snapshot).json()["revision"]["source"] == exported_source

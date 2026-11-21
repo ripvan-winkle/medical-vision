@@ -1,3 +1,5 @@
+import { SavedReading } from "./report/SavedReading";
+import { attributedReading, savedReadingLimitations, type ResultReading } from "./report/reading";
 import { useEffect, useState } from "react";
 import type { SummaryItem } from "./DraftMemory";
 import { SummaryList } from "./SummaryList";
@@ -39,6 +41,7 @@ type Snapshot = {
   };
   source: {
     result_overview?: ResultOverview;
+    result_reading?: ResultReading;
     input_id?: string | null;
     source_label?: string | null;
     source_kind?: string | null;
@@ -310,13 +313,13 @@ function HistoryView({
         {detail && (
           <>
             <ResultOverviewCard overview={detail.source.result_overview?.run_id === runId
-              ? detail.source.result_overview : undefined} />
+              ? detail.source.result_overview : undefined} hideReadingLimitation={Boolean(detail.source.result_reading)} />
             <SurfaceCard title="版本来源">
               <p>
                 只读快照；保存于{" "}
                 {new Date(detail.revision.saved_at).toLocaleString()}。
               </p>
-              <ScoreExplanation />
+              {!detail.source.result_reading && <ScoreExplanation />}
               <p>
                 来源：{detail.source.source_label ?? "未知"}（
                 {detail.source.source_kind ?? "未知"}
@@ -372,6 +375,10 @@ function HistoryView({
               const comparisonText = detail.comparison_uses_revision
                 ? detail.comparison?.texts[ev.reference]
                 : original?.text;
+              const reading = detail.source.result_reading;
+              const attributed = reading?.version === "run-result-reading-v1"
+                ? attributedReading(reading, ev.reference, original?.text ?? null, item?.text ?? null)
+                : null;
               return (
                 <SurfaceCard
                   key={ev.reference}
@@ -385,6 +392,7 @@ function HistoryView({
                         ? "缺失"
                         : String(ev.score)}
                   </p>
+                  {attributed ? <SavedReading value={attributed} /> : <>
                   <details className="ui-native-disclosure">
                     <summary>初始解释</summary>
                     <p style={{ whiteSpace: "pre-wrap" }}>机器原稿：{original?.text || "未知"}</p>
@@ -392,7 +400,8 @@ function HistoryView({
                   <p style={{ whiteSpace: "pre-wrap" }}>
                     人工解释：{item?.text ?? "未知"}
                   </p>
-                  {typeof item?.text === "string" && typeof comparisonText === "string" && (
+                  </>}
+                  {(!attributed || attributed.changed) && typeof item?.text === "string" && typeof comparisonText === "string" && (
                     <details className="ui-native-disclosure">
                       <summary>查看句级差异</summary>
                       <SentenceDifferences
@@ -405,13 +414,16 @@ function HistoryView({
                   {detail.comparison_uses_revision && typeof comparisonText !== "string" && (
                     <p>对照版本此项正文暂不可读，已保存正文仍可查看。</p>
                   )}
-                  <p>
-                    意见：{item?.opinion ?? "未知"}；理由：
-                    {item?.reason ?? "未知"}
-                  </p>
+                  {attributed ? <>
+                    <p>{item?.opinion === "未复核" ? "未复核" : `本人意见：${item?.opinion ?? "未知"}`}</p>
+                    {item?.reason && <p style={{whiteSpace: "pre-wrap"}}>本人理由：{item.reason}</p>}
+                  </> : <p>意见：{item?.opinion ?? "未知"}；理由：{item?.reason ?? "未知"}</p>}
                 </SurfaceCard>
               );
             })}
+            {detail.source.result_reading && <SurfaceCard title="使用限制">
+              {savedReadingLimitations(detail.source.result_reading).map(limit => <p key={limit}>{limit}</p>)}
+            </SurfaceCard>}
             <SurfaceCard title="总体备注">
               <p style={{ whiteSpace: "pre-wrap" }}>
                 {detail.content.note || "无"}
@@ -419,7 +431,7 @@ function HistoryView({
             </SurfaceCard>
             {detail.content.summary && <SurfaceCard title="本版本研究摘要"><SummaryList items={detail.content.summary} /></SurfaceCard>}
             <SurfaceCard title="本版本工程核对">
-              <p>工程核对不代表医学正确。</p>
+              {!detail.source.result_reading && <p>工程核对不代表医学正确。</p>}
               {detail.check ? (
                 <>
                   <p>

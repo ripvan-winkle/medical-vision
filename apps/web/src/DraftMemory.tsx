@@ -122,6 +122,7 @@ export type FrozenSave = {
   body: {
     base_revision_id: string | null;
     source_digest: string;
+    reading_digest?: string;
     reanalysis_draft_revision?: number;
     covered_draft_revision?: number;
     continuation_source_id?:string;

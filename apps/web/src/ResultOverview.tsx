@@ -82,13 +82,13 @@ export function ResultOverviewCard({ overview, reading = false, hideReadingLimit
         <span>{overview.available}/{overview.total} 项有分数 · 本地规则根据本次 Evidence 生成</span>
       </p>
       {generation}
-      {overview.sentences.map(sentence => (
+      {overview.sentences.filter(sentence => !hideReadingLimitation || !sample || sentence.id !== "next").map(sentence => (
         <div className="result-overview-sentence" key={sentence.id}><p>{sentence.text}</p></div>
       ))}
       {sample && (
         <p>原标注来源 {sample.source_name} · {sample.version} · {sample.source_entry}（{sample.source_url}）</p>
       )}
-      <p className="result-overview-limit">{overview.limitation}</p>
+      {!hideReadingLimitation && <p className="result-overview-limit">{overview.limitation}</p>}
     </SurfaceCard>
   );
 }

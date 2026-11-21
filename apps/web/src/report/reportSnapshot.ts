@@ -1,3 +1,4 @@
+import { attributedReading, savedReadingLimitations, type ResultReading } from "./reading";
 import type { SummaryItem } from "../DraftMemory";
 import type { ResultOverview } from "../ResultOverview";
 
@@ -11,6 +12,7 @@ type Text = string | null;
 type Status = "queued" | "running" | "completed" | "failed" | "interrupted";
 type Source = {
   result_overview?: ResultOverview;
+  result_reading?: ResultReading;
   source_label?: Text;
   source_kind?: Text;
   view_evidence?: Text;
@@ -215,6 +217,8 @@ export function createReportSnapshot(input: ReportInput) {
     typeof r.source.is_synthetic !== "boolean"
   )
     throw new Error("invalid synthetic flag");
+  const reading = r.source.result_reading?.version === "run-result-reading-v1"
+    ? r.source.result_reading : undefined;
   const items = REFERENCES.map((reference) => {
     const ev = evidence.get(reference),
       original = originals.get(reference),
@@ -225,12 +229,22 @@ export function createReportSnapshot(input: ReportInput) {
     else if (typeof ev.score === "number" && Number.isFinite(ev.score))
       score = { state: "present", value: ev.score };
     else throw new Error("invalid score");
+    const originalText = text(original?.text);
+    const humanText = text(human?.text);
+    const attribution = reading ? attributedReading(reading, reference, originalText, humanText) : undefined;
     return {
       reference,
       label: text(ev?.label),
       score,
-      originalText: text(original?.text),
-      humanText: text(human?.text),
+      originalText: attribution ? attribution.machineOriginal : originalText,
+      humanText: attribution
+        ? attribution.humanEdits.length ? attribution.humanEdits.map(edit => edit.after).filter(Boolean).join("\n") || null : null
+        : humanText,
+      ...(attribution ? {
+        reading: attribution,
+        opinionAuthor: human?.opinion && human.opinion !== "未复核" ? "reviewer" as const : null,
+        reasonAuthor: human?.reason ? "reviewer" as const : null,
+      } : {}),
       opinion: text(human?.opinion),
       reason: text(human?.reason),
     };
@@ -273,7 +287,15 @@ export function createReportSnapshot(input: ReportInput) {
     },
     items,
     ...(r.source.result_overview?.run_id === r.runId
-      ? { result_overview: structuredClone(r.source.result_overview) } : {}),
+      ? { result_overview: {
+          ...structuredClone(r.source.result_overview),
+          ...(reading ? {
+            sentences: r.source.result_overview.sentences.filter(sentence =>
+              !r.source.result_overview?.sample || sentence.id !== "next"),
+            limitation: "",
+          } : {}),
+        } } : {}),
+    ...(reading ? { reading_version: reading.version, reading_focus: [...reading.focus] } : {}),
     note: text(r.content.note),
     ...(r.content.summary !== undefined ? { summary: structuredClone(r.content.summary) } : {}),
     check: c
@@ -290,7 +312,7 @@ export function createReportSnapshot(input: ReportInput) {
             c.ruleVersion === "reference-score-check-v1" ? COVERAGE : null,
         }
       : null,
-    limitations: [...LIMITATIONS],
+    limitations: reading ? savedReadingLimitations(reading) : [...LIMITATIONS],
   });
 }
 export type ReportSnapshot = ReturnType<typeof createReportSnapshot>;
