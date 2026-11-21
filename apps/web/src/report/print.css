@@ -204,3 +204,22 @@
 .report-summary-choices {
   display: grid;
 }
+
+.report-detail-toggle { padding-inline: 0; }
+.report-detail-content { display: grid; gap: var(--space-2); }
+.report-reviewed-count { font-weight: 600; }
+.report-review-passage { white-space: pre-wrap; }
+@media screen {
+  .report-detail-collapsed { display: none; }
+}
+@media print {
+  .report-detail-content { display: block; }
+}
+.report-reading-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.report-reading-toolbar p { margin-block: 0; }

@@ -89,7 +89,7 @@ it("edits five local opinions, preserves reasons and original evidence, and loca
   vi.stubGlobal("fetch", fetchMock);
   renderRun();
   fireEvent.click(await screen.findByRole("tab", { name: "人工复核" }));
-  expect(screen.getByText(/复核对象是/)).toBeTruthy();
+  expect(screen.getByText(/现有依据是否支持这段解释/)).toBeTruthy();
   expect(screen.getByText(/刷新、离开页面或切换账号会丢失/)).toBeTruthy();
   const first = screen.getByRole("group", { name: "肺不张的复核意见" });
   fireEvent.click(within(first).getByLabelText("存疑"));

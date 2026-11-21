@@ -496,7 +496,8 @@ it("keeps local sending available when the knowledge mode is unconfigured and sh
   expect(await screen.findByText("当前为隔离测试服务。")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "知识增强" }));
   expect(await screen.findByText(/尚未配置获准的专用身份/)).toBeTruthy();
-  fireEvent.change(screen.getByRole("combobox", { name: "查看依据项" }), { target: { value: "E4" } });
+  fireEvent.click(screen.getByRole("button", { name: "依据与检索详情" }));
+  fireEvent.change(await screen.findByRole("combobox", { name: "查看依据项" }), { target: { value: "E4" } });
   fireEvent.change(screen.getByRole("textbox", { name: "输入问题" }), { target: { value: "核对 E4" } });
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "发送问题" }).disabled).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "使用生成服务" }));
@@ -519,7 +520,8 @@ it("keeps basis, suggestions and submission aligned after switching E3 to E4", a
   await screen.findByText("当前正文还没有追问。");
   fireEvent.click(screen.getByRole("button", { name: "E3 的分数和来源是什么？" }));
   rerender(<Followups {...props} questionTarget="E4" />);
-  expect((screen.getByRole<HTMLSelectElement>("combobox", { name: "查看依据项" })).value).toBe("E4");
+  fireEvent.click(screen.getByRole("button", { name: "依据与检索详情" }));
+  expect((await screen.findByRole<HTMLSelectElement>("combobox", { name: "查看依据项" })).value).toBe("E4");
   expect((screen.getByRole<HTMLTextAreaElement>("textbox", { name: "输入问题" })).value).toBe("");
   expect(screen.queryByRole("button", { name: /E3 的分数/ })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "E4 的分数和来源是什么？" }));

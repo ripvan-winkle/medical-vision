@@ -607,7 +607,7 @@ def test_two_item_followup_captures_scope_for_retry_and_blocks_other_owners(ctx,
 
     compare = followups.answer_comparison
 
-    def fail(*args):
+    def fail(*args, **kwargs):
         raise RuntimeError("synthetic comparison failure")
 
     monkeypatch.setattr(followups, "answer_comparison", fail)
@@ -627,6 +627,22 @@ def test_two_item_followup_captures_scope_for_retry_and_blocks_other_owners(ctx,
     assert duplicate.json() == {"id": retried.json()["id"], "created": False}
     items = client.get(root + "/followups").json()["items"]
     assert [row["answer"]["references"] for row in items] == [["E3", "E4"], ["E1"], ["E3", "E4"]]
+    assert items[-1]["answer"]["text"] == "本图没有可对照的样例原标注，无法判断哪项有标注。"
+    assert "原始分数" in items[0]["answer"]["text"]
     new_root = f"/api/research-runs/{ctx['runs'][1]}"
     assert send(client, new_root, "那哪个有原标注？").status_code == 202
     assert client.get(new_root + "/followups").json()["items"][-1]["answer"]["references"] == []
+
+
+
+def test_annotation_only_comparison_answers_directly_without_repeating_scores():
+    from medical_vision_api.comparison_followups import answer_comparison
+
+    sample = {"source_labels": [{"reference": "E3", "meaning": "胸腔积液"}]}
+    evidence = evidence_items([0.1, 0.2, 0.6880325675010681, 0.9316211938858032, 0.5])
+    compare = answer_comparison(["E3", "E4"], evidence, sample)
+    followup = answer_comparison(["E3", "E4"], evidence, sample, annotation_only=True)
+    assert followup["references"] == compare["references"] == ["E3", "E4"]
+    assert "E3 的原标注有胸腔积液" in followup["text"]
+    assert "E4（气胸）未列在原标注中" in followup["text"]
+    assert "分数" not in followup["text"] and len(followup["text"]) < len(compare["text"])

@@ -210,7 +210,10 @@ def generate(
         elif sample_answer is not None:
             value = sample_answer
         elif comparison := (snapshot.get("generation") or {}).get("comparison_references"):
-            value = answer_comparison(comparison, snapshot["evidence"], sample)
+            value = answer_comparison(
+                comparison, snapshot["evidence"], sample,
+                annotation_only=not comparison_references(question),
+            )
         else:
             value = executor(question, snapshot["evidence"], previous, snapshot["model"])
         if not isinstance(value, dict) or set(value) not in (

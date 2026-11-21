@@ -4,6 +4,7 @@ import { ArrowUpOutlined, BookOutlined, CopyOutlined, ThunderboltOutlined } from
 import { Link } from "react-router";
 import { useDraftMemory } from "./DraftMemory";
 import { SummaryButton } from "./SummaryButton";
+import { summaryItemLabel } from "./SummaryList";
 import { request } from "./identity";
 import { Alert, Button, Disclosure, Input, Select, SurfaceCard, Tag } from "./ui-contract/components";
 import "./followups.css";
@@ -115,6 +116,7 @@ export function Followups({
   draftStatus,
   formalStatus,
   onSent,
+  onOpenReviewRecords,
 }: {
   runId: string;
   ready: boolean;
@@ -133,12 +135,23 @@ export function Followups({
   draftStatus?: string;
   formalStatus?: string;
   onSent?: () => void;
+  onOpenReviewRecords?: () => void;
 }) {
   const memory = useDraftMemory(),
     active = memory ? memory.active && !!memory.owner : true,
     owner = memory?.owner ?? "standalone",
     epoch = memory?.epoch ?? 0;
   const basisKey = `vision-followup-base:${owner}:${runId}`;
+  const [, setRecordsRevision] = useState(0);
+  const [sourcesOpen, setSourcesOpen] = useState(false);
+  useEffect(() => {
+    const changed = () => setRecordsRevision(value => value + 1);
+    window.addEventListener("vision-summary-updated", changed);
+    return () => window.removeEventListener("vision-summary-updated", changed);
+  }, []);
+  const draft = active ? memory?.drafts.get(runId) : undefined;
+  const savedRecords = draft?.owner === owner ? draft.content.summary ?? [] : [];
+
   const [base, setBase] = useState(() => {
       try {
         return sessionStorage.getItem(basisKey) || "machine";
@@ -459,6 +472,8 @@ export function Followups({
     items = current?.value?.items ?? [],
     pending = items.some((x) => x.status === "pending");
   const visibleTurns = recordId && !historyMode ? recordItems : items;
+  const latestCurrentTurn = historyMode ? undefined : [...visibleTurns].reverse().find(item =>
+    (item.run_id ?? runId) === runId && (!item.body_key || item.body_key === current?.value?.body_key));
   const completedCompactTurn = compact && conversationOpen && current?.status === "ready"
     ? visibleTurns.find(turn => turn.operation_id === compactSubmission && turn.status !== "pending")
     : undefined;
@@ -821,19 +836,38 @@ export function Followups({
           <div className="followups-layout">
           {!compact && <aside className="followups-basis-panel">
             {basisLabel}
-            {sources}
+            {sources && <Disclosure label="依据与检索详情" open={readOnly || sourcesOpen}
+              onOpenChange={setSourcesOpen}>{sources}</Disclosure>}
+            {savedRecords.length > 0 && <section className="followup-retained" aria-label="已保留的研究记录">
+              <h3>已保留的研究记录</h3>
+              <ul>
+              {savedRecords.map(item => {
+                const turn = item.kind === "answer" ? visibleTurns.find(turn => turn.id === item.turn_id) : undefined;
+                return <li key={item.id}>
+                  <strong>{summaryItemLabel(item)}</strong>
+                  {item.kind === "personal" && <p>{item.text}</p>}
+                  {turn && <Button type="link" size="small" onClick={() => {
+                    const target = document.getElementById(`followup-turn-${turn.id}`);
+                    target?.focus({preventScroll: true});
+                    target?.scrollIntoView({block: "nearest"});
+                  }}>{turn.question}</Button>}
+                </li>;
+              })}
+              </ul>
+              {onOpenReviewRecords && <Button type="link" size="small" onClick={onOpenReviewRecords}>管理研究记录</Button>}
+            </section>}
           </aside>}
           <div className="followups-conversation-panel">
           <div className="followups-conversation-toolbar">
-          {conversationOpen && otherConversations && (
-            <Disclosure label={`本次运行的其他正文对话（${otherConversations.length}）`}>
-              {otherConversations.length ? otherConversations.map(item => (
+          {conversationOpen && Boolean(otherConversations?.length) && (
+            <Disclosure label={`本次运行的其他正文对话（${otherConversations?.length}）`}>
+              {otherConversations?.map(item => (
                 <p key={item.body_key}>
                   <Button size="small" onClick={() => openHistory(item)}>
                     只读查看 {item.label} · {item.turns} 问
                   </Button>
                 </p>
-              )) : <p>其他正文暂无可回访对话。</p>}
+              ))}
             </Disclosure>
           )}
           <Button size="small" onClick={() => setReload(x => x + 1)}>重新读取会话</Button>
@@ -854,12 +888,14 @@ export function Followups({
             {(compact ? [...visibleTurns].reverse() : visibleTurns).map((turn) => {
               const turnRun = turn.run_id ?? runId, turnBase = turn.base ?? base;
               const sameBody = turnRun === runId && (!turn.body_key || turn.body_key === current.value?.body_key);
+              const currentTurn = turn === latestCurrentTurn;
               const generatedTurn = !!turn.requested_mode && turn.requested_mode !== "local";
               const answer = turn.status === "succeeded" || turn.status === "approved" ? turn.answer : null;
               const turnRoot = `/api/research-runs/${turnRun}/followups`;
               return (
-              <article className="followup-turn" key={turn.id} tabIndex={compact ? -1 : undefined}
+              <article id={`followup-turn-${turn.id}`} className="followup-turn" key={turn.id} tabIndex={-1}
                 ref={turn === completedCompactTurn ? compactResponse : undefined}>
+                {currentTurn && <h3 className="followup-current-heading">当前问答</h3>}
                 <p className="followup-message-question">{turn.question}</p>
                 <p className="followup-turn-source">
                   {turn.run_number ? `第 ${turn.run_number} 次运行 · ` : ""}{turn.label ?? current.value?.label}
@@ -911,11 +947,14 @@ export function Followups({
                       literature={answer.literature ?? []} noHits={answer.zero_hits}
                       onEvidence={turnRun === runId ? onEvidence : undefined} />}
                     {sameBody && !generatedTurn && canSummarizeAnswer(turn) && <SummaryButton runId={runId} base={base} bodyKey={current?.value?.body_key} kind="answer" turnId={turn.id} onIdentityFailure={onIdentityFailure} />}
+                    {(answer.references?.length || answer.sample_source) && <div className="followup-next">
+                    {currentTurn && <strong>下一步核对</strong>}
                     {sameBody && !generatedTurn && turn.source !== "legacy" && (answer.references ?? [])
                       .filter((x) => /^E[1-5]$/.test(x))
                       .map((x) => (
                         <Button key={x} color="primary" variant="text" onClick={() => {
                           if (historyMode || current.value?.read_only) {
+                            setSourcesOpen(true);
                             setHistoryReference(x);
                             document.querySelector(".followup-sources")?.scrollIntoView({ block: "nearest" });
                           } else onEvidence(x);
@@ -937,6 +976,7 @@ export function Followups({
                     {answer.sample_source && <Button color="primary" variant="text" onClick={() => {
                       if (turn.answer?.sample_source) setSampleSource({ scope, sample: turn.answer.sample_source });
                     }}>查看本例原标注</Button>}
+                    </div>}
                   </>
                 )}
               </article>

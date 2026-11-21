@@ -24,18 +24,32 @@ def comparison_references(question, previous=()):
     return []
 
 
-def answer_comparison(references, evidence, sample):
+def answer_comparison(references, evidence, sample, *, annotation_only=False):
     selected = [item for item in evidence if item["reference"] in references]
     if len(selected) != 2:
         raise ValueError("invalid comparison evidence")
     labels = sample["source_labels"] if sample else []
+    original_by_reference = {label["reference"]: label["meaning"] for label in labels if label["reference"]}
+    if annotation_only:
+        if sample:
+            findings = [
+                f"{item['reference']} 的原标注有{original_by_reference[item['reference']]}"
+                if item["reference"] in original_by_reference
+                else f"{item['reference']}（{item['label']}）未列在原标注中，参考状态未知"
+                for item in selected
+            ]
+            answer = "；".join(findings) + "。"
+        else:
+            answer = "本图没有可对照的样例原标注，无法判断哪项有标注。"
+        return {"text": answer, "references": references, "focus": None}
+
     readings = []
     for item in selected:
         ref, label, score = item["reference"], item["label"], item["score"]
-        original = next((source for source in labels if source["reference"] == ref), None)
+        original = original_by_reference.get(ref)
         score_text = "分数缺失" if score is None else f"原始分数 {score}"
         if original:
-            annotation = f"原标注有{original['meaning']}"
+            annotation = f"原标注有{original}"
         elif sample:
             annotation = f"原标注未列{label}，参考状态未知"
         else:

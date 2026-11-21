@@ -1,6 +1,4 @@
 import { useCallback, useRef, useState, type ReactNode } from "react";
-import { QuestionCircleOutlined } from "@ant-design/icons";
-import { Tooltip } from "antd";
 import { Alert, Button, Input, StatusTag, SurfaceCard } from "./ui-contract/components";
 import type { DraftContent } from "./DraftMemory";
 import { SentenceEditor } from "./SentenceReview";
@@ -30,6 +28,7 @@ type Props = {
   onTentativeChange?: (changed: boolean) => void;
   syncPanel?: (heading: ReactNode) => ReactNode;
   sentenceBasis?: { label: string; texts: Record<string, string> } | null;
+  commonOriginalLimitation?: string | null;
   readOnly?: boolean;
 };
 
@@ -42,6 +41,14 @@ export function ScoreExplanation() {
   );
 }
 
+export function hasReviewOpinion(opinion: string | null, reason: string | null) {
+  return opinion === "认可" || ((opinion === "存疑" || opinion === "不同意") && Boolean(reason?.trim()));
+}
+
+export function reviewPassage(text: string, common?: string | null) {
+  return common && text.endsWith(common) ? text.slice(0, -common.length).trimEnd() || text : text;
+}
+
 function ReviewHeading({ reviewed, total }: { reviewed: number; total: number }) {
   return (
     <div className="review-summary-heading">
@@ -49,7 +56,7 @@ function ReviewHeading({ reviewed, total }: { reviewed: number; total: number })
         <h2>人工复核</h2>
         <span role="status"><StatusTag status="success">已复核 {reviewed}/{total} 项</StatusTag></span>
       </div>
-      <p>复核对象是「本项模型输出与解释」的研究判断，不是疾病诊断标签。每项默认未复核；选「存疑」或「不同意」必须填写原因；你的判断保存为个人意见，不等同医学参考真值。</p>
+      <p>现有依据是否支持这段解释？逐项核对当前解释，选「存疑」或「不同意」时填写理由。意见用于研究复核。</p>
     </div>
   );
 }
@@ -63,6 +70,7 @@ export function Review({
   onTentativeChange,
   syncPanel,
   sentenceBasis,
+  commonOriginalLimitation,
   readOnly = false,
 }: Props) {
   const [items, setItems] = useState<Record<string, Item>>(() =>
@@ -113,7 +121,7 @@ export function Review({
   }
   const reviewed = originals.filter(({ reference }) => {
     const { opinion, reason } = items[reference];
-    return opinion === "认可" || ((opinion === "存疑" || opinion === "不同意") && reason.trim());
+    return hasReviewOpinion(opinion, reason);
   }).length;
   const heading = <ReviewHeading reviewed={reviewed} total={originals.length} />;
   return (
@@ -130,8 +138,8 @@ export function Review({
       </SurfaceCard>
       <div className="review-findings">
       <div className="review-column-headings" aria-hidden="true">
-        <span>项目</span>
-        <span>对「模型输出与解释」的意见</span>
+        <span>项目与对应正文</span>
+        <span>现有依据是否支持</span>
         <span>原因 / 备注</span>
       </div>
       {originals.map((original) => {
@@ -159,17 +167,15 @@ export function Review({
                     setSentenceItem(sentenceItem === original.reference ? null : original.reference);
                   }}
                 >按句对照</Button>}
-                <Tooltip trigger={["hover", "focus"]} title={
-                  <span className="research-sentence-text">{item.text}</span>
-                }>
-                  <Button type="text" size="small" className="review-text-help"
-                    icon={<QuestionCircleOutlined />} aria-label={`查看${original.label}的当前解释`} />
-                </Tooltip>
               </div>
+              <blockquote id={`review-passage-${original.reference}`} className="review-passage">
+                <span>{item.text === original.text ? "机器原句" : "当前解释"} · </span>
+                {reviewPassage(item.text, commonOriginalLimitation)}
+              </blockquote>
             </div>
             <div>
-            <span className="review-mobile-heading" aria-hidden="true">对「模型输出与解释」的意见</span>
-            <fieldset className="review-opinions">
+            <span className="review-mobile-heading" aria-hidden="true">现有依据是否支持</span>
+            <fieldset className="review-opinions" aria-describedby={`review-passage-${original.reference}`}>
               <legend>{original.label}的复核意见</legend>
               {(["未复核", "认可", "存疑", "不同意"] as const).map(
                 (opinion) => (
@@ -249,6 +255,7 @@ export function Review({
         );
       })}
       </div>
+      {commonOriginalLimitation && <p className="review-shared-limit">{commonOriginalLimitation}</p>}
       <Input.TextArea
         id="review-note"
         aria-label="总体备注"

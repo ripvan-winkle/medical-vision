@@ -1,3 +1,5 @@
+import { ReportDetail } from "./report/ReportDetail";
+import { hasReviewOpinion, reviewPassage } from "./Review";
 import { SavedReading } from "./report/SavedReading";
 import { SummaryList, summaryItemLabel } from "./SummaryList";
 import { useEffect, useRef, useState } from "react";
@@ -111,13 +113,15 @@ function ReportView({
   const [report, setReport] = useState<{
     owner: string;
     data: ReportSnapshot;
+    reviewedPassages: ReadonlyMap<string, string>;
   } | null>(null);
   const [presentation, setPresentation] = useState<{key: string; data: ReportPresentation} | null>(null);
   const [paperPreview, setPaperPreview] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const paper = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (paperPreview) paper.current?.scrollIntoView?.({ block: "start" });
-  }, [paperPreview]);
+    if (report) paper.current?.scrollIntoView?.({ block: "start" });
+  }, [paperPreview, report]);
   const presentationRef = useRef(presentation);
   presentationRef.current = presentation;
   const [message, setMessage] = useState("");
@@ -171,9 +175,6 @@ function ReportView({
         if (!controller.signal.aborted) {
           setAttempts(value.items);
           setFormalNumber(value.revisionNumber);
-          setSelected((previous) =>
-            value.items.some((item) => item.id === previous) ? previous : "",
-          );
           setAttemptScope(JSON.stringify([owner, epoch]));
         }
       })
@@ -255,7 +256,10 @@ function ReportView({
     attemptScope === JSON.stringify([owner, epoch]) ? attempts : null;
   const defaultAttempt = scopedAttempts?.length === 1 && scopedAttempts[0].status === "completed"
     ? scopedAttempts[0] : undefined;
-  const selectedAttempt = scopedAttempts?.find(attempt => attempt.id === manualSelection) ?? defaultAttempt;
+  const pinnedAttempt = manualSelection || (report?.owner === owner ? report.data.binding.attemptId : null);
+  const selectedAttempt = pinnedAttempt
+    ? scopedAttempts?.find(attempt => attempt.id === pinnedAttempt)
+    : defaultAttempt;
   async function openReport() {
     const selected = selectedAttempt?.id;
     const signal = life.current?.signal;
@@ -288,7 +292,12 @@ function ReportView({
       const key = presentationKey(owner,data);
       setPresentation({key,data:fullPresentation(data)});
       setPaperPreview(false);
-      setReport({ owner, data });
+      setSettingsOpen(false);
+      const reviewedPassages = new Map(
+        (input.revision.source.explanation?.items ?? []).flatMap(({ reference, text }) =>
+          text ? [[reference, reviewPassage(text, input.revision.source.result_reading?.common_original_limitation)] as const] : []),
+      );
+      setReport({ owner, data, reviewedPassages });
     } catch (e) {
       if (!signal.aborted && generation.current === n) {
         if (e instanceof Error && e.message === "401") onIdentityFailure("401");
@@ -400,11 +409,48 @@ function ReportView({
     setPresentation(next);
   }
   const shownSummary = visible?.summary?.filter(item => shown?.presentation.summaryItemIds.includes(item.id));
+  const reviewedItems = visible?.items.filter(item => hasReviewOpinion(item.opinion, item.reason)) ?? [];
+  const otherItems = visible?.items.filter(item => !hasReviewOpinion(item.opinion, item.reason)) ?? [];
+  const showReportItems = showSection("evidence") || showSection("explanation") || showSection("opinions");
+  function renderItem(item: ReportSnapshot["items"][number], reviewed: boolean) {
+    const matchedPassage = report?.reviewedPassages.get(item.reference);
+    const score = <p>模型原分：{item.score.state === "present"
+      ? String(item.score.value) : item.score.state === "missing" ? "缺失" : "未知"}</p>;
+    return (
+      <SurfaceCard
+        key={item.reference}
+        title={`${show(item.label)}（${item.reference}）`}
+      >
+        {showSection("evidence") && (reviewed
+          ? <ReportDetail label={`查看 ${item.reference} 完整数值`} paper={paperPreview}>{score}</ReportDetail>
+          : score)}
+        {showSection("explanation") && (item.reading ? <>
+          <SavedReading value={item.reading} />
+          {reviewed && !item.reading.machineOriginal && matchedPassage && <p className="report-review-passage">
+            <strong>对应机器原句：</strong>{matchedPassage}
+          </p>}
+        </> : <>
+        <p style={{ whiteSpace: "pre-wrap" }}>
+          机器原稿：{show(item.originalText)}
+        </p>
+        <p style={{ whiteSpace: "pre-wrap" }}>
+          人工解释：{show(item.humanText)}
+        </p>
+        </>)}
+        {showSection("opinions") && (item.reading ? <>
+          <p>{item.opinion === "未复核" ? "未复核" : `本人意见：${show(item.opinion)}`}</p>
+          {item.reason && <p style={{whiteSpace: "pre-wrap"}}>本人理由：{item.reason}</p>}
+        </> : <p>意见：{show(item.opinion)}；原因：{show(item.reason)}</p>)}
+      </SurfaceCard>
+    );
+  }
+
 
   const footer = visible && !blocked && (
     <DialogActions cancel={<Button onClick={onClose}>关闭</Button>}>
       <Button disabled={busy} aria-pressed={paperPreview} onClick={() => {
         setAttemptPickerOpen(false);
+        if (paperPreview) setSettingsOpen(true);
         setPaperPreview(value => !value);
       }}>
         {paperPreview ? "返回栏目设置" : "查看纸张预览"}
@@ -458,6 +504,27 @@ function ReportView({
           }}
         >
           <PageFrame kind="workspace">
+            {message && (
+              <div className="report-screen-feedback">
+                <Alert type="error" showIcon title={message} />
+              </div>
+            )}
+            <div className={visible && layout && shown ? "report-print-content" : undefined} ref={paper}
+              aria-label={visible && layout && shown ? paperPreview ? "A4 纸张预览" : "报告内容" : undefined}>
+              {visible && layout && shown && <SurfaceCard title={`固定报告 · 人工 v${visible.revision.number}`}>
+                <div className="report-reading-toolbar">
+                  <div>
+                    <p>Check {visible.check?.attempt ?? "—"} · {status[visible.check?.status ?? ""] ?? "未知"}</p>
+                    {showReportItems && <p className="report-reviewed-count">已复核 {reviewedItems.length}/{visible.items.length}</p>}
+                  </div>
+                  <Button size="small" className="report-controls" aria-expanded={settingsOpen}
+                    aria-controls="report-settings" onClick={() => {
+                      setAttemptPickerOpen(false);
+                      setSettingsOpen(value => !value);
+                    }}>报告设置</Button>
+                </div>
+              </SurfaceCard>}
+              <div id="report-settings" className="report-controls" hidden={Boolean(visible && (!settingsOpen || paperPreview))}>
             <div className="report-controls report-route-actions">
               <p>
                 报告只包含所选已保存版本及明确选定的一次检查。当前草稿不会纳入报告。
@@ -466,11 +533,6 @@ function ReportView({
                 返回历史版本
               </RouteButton>
             </div>
-            {message && (
-              <div className="report-screen-feedback">
-                <Alert type="error" showIcon title={message} />
-              </div>
-            )}
             <SurfaceCard title="选择版本检查" className="report-controls">
               {!scopedAttempts ? (
                 <>
@@ -484,7 +546,10 @@ function ReportView({
                   )}
                 </>
               ) : scopedAttempts.length === 0 ? (
-                <p>此版本没有可用的检查尝试，无法选择报告快照。</p>
+                <div className="report-attempt-controls">
+                  <p role="status">此版本没有可用的检查尝试。工程核对就绪后可重新读取。</p>
+                  <Button onClick={() => setReload((n) => n + 1)}>重新读取检查</Button>
+                </div>
               ) : (
                 <>
                   <div className="report-attempt-controls">
@@ -510,6 +575,7 @@ function ReportView({
                         title: `创建时间 ${attempt.createdAt}`,
                       }))}
                     />
+                    <Button disabled={busy} onClick={() => setReload((n) => n + 1)}>重新读取检查</Button>
                     <Button
                       disabled={!selectedAttempt || busy}
                       onClick={() => void openReport()}
@@ -517,15 +583,23 @@ function ReportView({
                       {visible ? "切换报告预览" : "打开报告预览"}
                     </Button>
                   </div>
+                  {scopedAttempts.length === 1 && ["queued", "running"].includes(scopedAttempts[0].status) && (
+                    <p role="status">Check {scopedAttempts[0].attempt} · {status[scopedAttempts[0].status]}。完成后可重新读取检查。</p>
+                  )}
+                  {pinnedAttempt && !selectedAttempt && <p role="status">之前选择的检查已不可用，请重新选择。</p>}
                   {selectedAttempt && (
-                    <p>{manualSelection ? "所选" : "已预选"}{formalNumber ? `人工 v${formalNumber}` : `正式版本 ${revisionId}`}
-                      {" · "}Check {selectedAttempt.attempt} · {selectedAttempt.id} · {selectedAttempt.createdAt}</p>
+                    <p>{pinnedAttempt ? "所选" : "已预选"}{formalNumber ? `人工 v${formalNumber}` : `正式版本 ${revisionId}`}
+                      {" · "}Check {selectedAttempt.attempt} · {status[selectedAttempt.status] ?? "未知"}</p>
+                  )}
+                  {selectedAttempt && (
+                    <ReportDetail label="检查尝试标识与时间" paper={false}>
+                      <p>Check ID：{selectedAttempt.id} · {selectedAttempt.createdAt}</p>
+                    </ReportDetail>
                   )}
                 </>
               )}
             </SurfaceCard>
             {visible && layout && shown && (
-              <>
               <SurfaceCard title="选择预览和 PDF 的内容" className="report-controls">
                 <fieldset className="report-choices">
                   <legend>展示栏目</legend>
@@ -549,10 +623,12 @@ function ReportView({
                 <p>JSON 始终包含完整快照，并附本次展示选择。</p>
                 <Button disabled={busy} onClick={()=>selectLayout(fullPresentation(visible))}>恢复完整展示</Button>
               </SurfaceCard>
-              <div className="report-print-content" ref={paper} aria-label={paperPreview ? "A4 纸张预览" : "报告内容"}>
-                <SurfaceCard
-                  title={`固定报告 · 人工 v${visible.revision.number}`}
-                >
+              )}
+              </div>
+              {visible && layout && shown && <>
+                {showReportItems && reviewedItems.map(item => renderItem(item, true))}
+                <SurfaceCard title="影像与来源">
+                  <ReportDetail label="运行与版本详情" paper={paperPreview}>
                   <p>
                     保存于：{visible.revision.savedAt}；报告绑定检查尝试{" "}
                     {visible.check?.attempt}（{visible.check?.id}）。
@@ -573,6 +649,7 @@ function ReportView({
                   </p>
                   <p>展示栏目：{shown.presentation.sections.map(id=>reportSections[id]).join("、") || "基本绑定与使用限制"}。
                   已选摘要 {shown.presentation.summaryItemIds.length} 条。</p>
+                  </ReportDetail>
                   {showSection("image") && <>
                   {imagePending && <p role="status">正在读取报告影像…</p>}
                   {visibleImage?.state === "unavailable" && (
@@ -623,6 +700,7 @@ function ReportView({
                     {show(visible.source.modelVersion)}；预处理：
                     {show(visible.source.preprocessingVersion)}。
                   </p>
+                  <ReportDetail label="影像技术详情" paper={paperPreview}>
                   <p>
                     输入摘要：{show(visible.source.inputSha256)}；保存摘要：
                     {show(visible.source.savedSha256)}；尺寸：
@@ -635,6 +713,7 @@ function ReportView({
                         : "否"}
                     。
                   </p>
+                  </ReportDetail>
                   <Disclosure
                     key={visible.binding.attemptId}
                     className="report-json-preview"
@@ -644,38 +723,17 @@ function ReportView({
                   </Disclosure>
                 </SurfaceCard>
                 {showSection("evidence") && <ResultOverviewCard overview={visible.result_overview} hideReadingLimitation={Boolean(visible.reading_version)} />}
-                {(showSection("evidence") || showSection("explanation") || showSection("opinions")) && visible.items.map((item) => (
-                  <SurfaceCard
-                    key={item.reference}
-                    title={`${show(item.label)}（${item.reference}）`}
-                  >
-                    {showSection("evidence") && <p>
-                      模型分数（未经校准）：
-                      {item.score.state === "present"
-                        ? String(item.score.value)
-                        : item.score.state === "missing"
-                          ? "缺失"
-                          : "未知"}
-                    </p>}
-                    {showSection("explanation") && (item.reading ? <SavedReading value={item.reading} /> : <>
-                    <p style={{ whiteSpace: "pre-wrap" }}>
-                      机器原稿：{show(item.originalText)}
-                    </p>
-                    <p style={{ whiteSpace: "pre-wrap" }}>
-                      人工解释：{show(item.humanText)}
-                    </p>
-                    </>)}
-                    {showSection("opinions") && (item.reading ? <>
-                      <p>{item.opinion === "未复核" ? "未复核" : `本人意见：${show(item.opinion)}`}</p>
-                      {item.reason && <p style={{whiteSpace: "pre-wrap"}}>本人理由：{item.reason}</p>}
-                    </> : <p>意见：{show(item.opinion)}；原因：{show(item.reason)}</p>)}
-                  </SurfaceCard>
-                ))}
+                {showReportItems && otherItems.length > 0 && (
+                  <ReportDetail label={`其他项目（${otherItems.length}）`} paper={paperPreview}>
+                    {otherItems.map(item => renderItem(item, false))}
+                  </ReportDetail>
+                )}
                 {showSection("note") && <SurfaceCard title="总体备注">
                   <p style={{ whiteSpace: "pre-wrap" }}>{show(visible.note)}</p>
                 </SurfaceCard>}
                 {showSection("summary") && !!shownSummary?.length && <SurfaceCard title="本版本研究摘要"><SummaryList items={shownSummary} /></SurfaceCard>}
-                {showSection("check") && <SurfaceCard title="所选工程核对">
+                {showSection("check") && <ReportDetail label="所选工程核对" paper={paperPreview}>
+                  <SurfaceCard title="所选工程核对">
                   <p>
                     尝试 {visible.check?.attempt}；状态：
                     {status[visible.check?.status ?? ""] ?? "未知"}；规则：
@@ -699,16 +757,15 @@ function ReportView({
                       </p>
                     ))
                   )}
-                </SurfaceCard>
-                }
+                  </SurfaceCard>
+                </ReportDetail>}
                 <SurfaceCard title="使用限制">
                   {visible.limitations.map((item) => (
                     <p key={item}>{item}</p>
                   ))}
                 </SurfaceCard>
-              </div>
-              </>
-            )}
+              </>}
+            </div>
           </PageFrame>
         </div>
       )}

@@ -26,6 +26,7 @@ type Props = {
   runId: string;
   originals: ReviewOriginal[];
   readingDigest?: string;
+  commonOriginalLimitation?: string | null;
   onLocate: (reference: string) => void;
   onIdentityFailure: (reason: "401" | "503") => void;
   onRefreshOriginal: () => void;
@@ -93,7 +94,8 @@ const same = (a: unknown, b: unknown) =>
 export function ConnectedReview(props: Props) {
   const memory = useDraftMemory();
   if (!memory)
-    return <Review originals={props.originals} onLocate={props.onLocate} />;
+    return <Review originals={props.originals} onLocate={props.onLocate}
+      commonOriginalLimitation={props.commonOriginalLimitation} />;
   return <DraftReview {...props} />;
 }
 
@@ -101,6 +103,7 @@ function DraftReview({
   runId,
   originals,
   readingDigest,
+  commonOriginalLimitation,
   onLocate,
   onIdentityFailure,
   onRefreshOriginal,
@@ -1129,6 +1132,7 @@ function DraftReview({
     return <>{navigationPrompt}<p role="status">正在核对草稿和身份…</p></>;
   if (latest?.is_current_run === false) {
     return <Review originals={originals} initial={entry.content} onLocate={onLocate} readOnly
+      commonOriginalLimitation={commonOriginalLimitation}
       syncPanel={heading => <>{heading}<Alert type="info" showIcon
         title="此运行已有更新的 Run。可查看本页已有输入和历史版本。"/></>} />;
   }
@@ -1139,6 +1143,7 @@ function DraftReview({
       key={`${runId}:${resetKey}:${latest?.base ?? ""}`}
       originals={originals}
       initial={entry.content}
+      commonOriginalLimitation={commonOriginalLimitation}
       sentenceBasis={comparisonId ? (comparison?.scope === comparisonScope ? comparison.value : null) : undefined}
       onChange={changed}
       onTentativeChange={reportTentative}
@@ -1191,7 +1196,7 @@ function DraftReview({
             onConfirmedSave={confirmedSave}
             onStatusChange={onFormalStatusChange}
           />
-          <details className="ui-native-disclosure" open={summaryOpen}
+          <details id="review-research-records" className="ui-native-disclosure" open={summaryOpen}
             onToggle={event => setSummaryOpen(event.currentTarget.open)}>
             <summary>研究摘要与个人记录</summary>
             <SummaryList items={entry.content.summary ?? []}

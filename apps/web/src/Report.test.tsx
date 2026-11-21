@@ -228,12 +228,15 @@ it("does not show a late image from a previously opened check", async () => {
   await chooseAttempt(select, 1);
   fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
   await screen.findByText(/状态：失败/);
+  fireEvent.click(screen.getByRole("button", { name: "报告设置" }));
   const checkbox = () => screen.getByRole("checkbox", { name: "总体备注" }) as HTMLInputElement;
   fireEvent.click(checkbox());
   expect(checkbox().checked).toBe(false);
   await chooseAttempt(select, 2);
   fireEvent.click(screen.getByRole("button", { name: "切换报告预览" }));
   await screen.findByText(/状态：已完成/);
+  expect(screen.queryByRole("checkbox", { name: "总体备注" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "报告设置" }));
   expect(checkbox().checked).toBe(true);
   const image = await screen.findByAltText("所选报告的保存影像");
   expect(image.getAttribute("src")).toBe("blob:second");
@@ -598,6 +601,7 @@ it("keeps the opened report when another attempt is selected and switches only o
   await chooseAttempt(select, 2);
   fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
   await screen.findByText(/状态：已完成/);
+  fireEvent.click(screen.getByRole("button", { name: "报告设置" }));
   await chooseAttempt(select, 1);
   expect(screen.getByText(/状态：已完成/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "切换报告预览" }));
@@ -696,6 +700,7 @@ it("preserves the frozen report across successful same-account revalidation", as
   await chooseAttempt(await screen.findByLabelText("检查尝试"), 2);
   fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
   await screen.findByText(/固定报告 · 人工 v1/);
+  fireEvent.click(screen.getByRole("button", { name: "报告设置" }));
   await chooseAttempt(screen.getByLabelText("检查尝试"), 1);
   fireEvent.focus(window);
   expect(await screen.findByText(/固定报告 · 人工 v1/)).toBeTruthy();
@@ -829,6 +834,7 @@ it("constrains report and history content while retaining full selected time and
   expect(reportLayout.textContent).toContain(longAttempt);
   expect(reportLayout.textContent).toContain(input.revision.content.note);
   expect(screen.getByRole("button", { name: "下载 JSON" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "报告设置" }));
   expect(screen.getByRole("link", { name: "返回历史版本" })).toBeTruthy();
 });
 
@@ -858,9 +864,11 @@ it("keeps the open snapshot and its selection after the print callback returns w
   await chooseAttempt(select, 2);
   fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
   await dialog.findByText(/状态：已完成/);
+  expect(dialog.queryByRole("checkbox", { name: "五项结果" })).toBeNull();
+  fireEvent.click(dialog.getByRole("button", { name: "报告设置" }));
   const report = within(dialog.getByLabelText("报告内容"));
   for (const [label, content] of [
-    ["五项结果", /模型分数（未经校准）/],
+    ["五项结果", /模型原分/],
     ["解释", /人工解释：/],
     ["个人意见", /意见：.*原因：/],
   ] as const) {
@@ -902,6 +910,7 @@ it("keeps the open snapshot and its selection after the print callback returns w
   await chooseAttempt(await screen.findByLabelText("检查尝试"), 2);
   fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
   await screen.findByText(/状态：已完成/);
+  fireEvent.click(screen.getByRole("button", { name: "报告设置" }));
   expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "总体备注" }).checked).toBe(true);
 });
 
@@ -982,9 +991,87 @@ it.each(["completed", "interrupted"])("preselects only a lone completed Check (%
     expect(screen.queryByText(/已预选/)).toBeNull();
     return;
   }
-  expect(screen.getByText(/已预选人工 v1 · Check 2 · check-1-2/)).toBeTruthy();
+  expect(screen.getByText(/已预选人工 v1 · Check 2 · 已完成/)).toBeTruthy();
   expect(open.disabled).toBe(false);
   fireEvent.click(open);
   await screen.findByText(/固定报告 · 人工 v1/);
   expect(mock.mock.calls.some(([path]) => path.endsWith("/check-1-2/snapshot"))).toBe(true);
+});
+
+it.each([false, true])("rereads an empty Check list and respects explicit selection (multiple: %s)", async multiple => {
+  const completed = attempts.items[1];
+  let reads = 0;
+  const mock = vi.fn((path: string) => {
+    if (path === "/api/auth/me") return ok(user("owner-a"));
+    if (path.endsWith("/report/attempts"))
+      return ok(++reads === 1 ? { items: [] }
+        : { revisionNumber: 1, items: multiple ? attempts.items : [completed] });
+    if (path.endsWith("/check-1-2/snapshot")) return ok(fixture());
+    return ok({}, 404);
+  });
+  vi.stubGlobal("fetch", mock);
+  render(<MemoryRouter initialEntries={["/runs/run-a/history/revision-1/report"]}><App /></MemoryRouter>);
+  await screen.findByText(/此版本没有可用的检查尝试/);
+  fireEvent.click(screen.getByRole("button", { name: "重新读取检查" }));
+  const open = await screen.findByRole<HTMLButtonElement>("button", { name: "打开报告预览" });
+  expect(reads).toBe(2);
+  expect(mock.mock.calls.some(([path]) => path.endsWith("/snapshot"))).toBe(false);
+  expect(open.disabled).toBe(multiple);
+  if (multiple) await chooseAttempt(screen.getByLabelText("检查尝试"), 2);
+  else expect(screen.getByText(/已预选人工 v1 · Check 2/)).toBeTruthy();
+  fireEvent.click(open);
+  await screen.findByText(/固定报告 · 人工 v1/);
+  expect(mock.mock.calls.some(([path]) => path.endsWith("/check-1-2/snapshot"))).toBe(true);
+});
+
+it("keeps the reviewed item and its source sentence first with other fields available on demand", async () => {
+  const input = fixture();
+  input.revision.content.items = {
+    E4: { text: "核对这条机器原句。", opinion: "存疑", reason: "原标注未列气胸" },
+  };
+  input.revision.source.explanation = { items: [{ reference: "E4", text: "核对这条机器原句。" }] };
+  input.revision.source.result_reading = {
+    version: "run-result-reading-v1", focus: ["E4"], common_original_limitation: null,
+    items: [{ reference: "E4", text: "是本次最高响应。", show_original: false }],
+  };
+  vi.stubGlobal("fetch", vi.fn((path: string) => {
+    if (path === "/api/auth/me") return ok(user("owner-a"));
+    if (path.endsWith("/report/attempts")) return ok({ items: [attempts.items[1]] });
+    if (path.endsWith("/check-1-2/snapshot")) return ok(input);
+    if (path.endsWith("/check-1-2/image")) return ok({}, 503);
+    return ok({}, 404);
+  }));
+  render(<MemoryRouter initialEntries={["/runs/run-a/history/revision-1/report"]}><App /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole("button", { name: "打开报告预览" }));
+  await screen.findByText("已复核 1/5");
+  const reportContent = await screen.findByLabelText("报告内容");
+  expect(reportContent.querySelector(".report-review-passage")?.textContent)
+    .toContain("对应机器原句：核对这条机器原句。");
+  expect(screen.getByText(/本人理由：原标注未列气胸/)).toBeTruthy();
+  expect(screen.queryByRole("combobox", { name: "检查尝试" })).toBeNull();
+  expect(screen.queryByRole("checkbox", { name: "五项结果" })).toBeNull();
+  expect(screen.getByRole("button", { name: "报告设置" }).getAttribute("aria-expanded")).toBe("false");
+  const others = screen.getByRole("button", { name: "其他项目（4）" });
+  expect(others.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(others);
+  expect(others.getAttribute("aria-expanded")).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: "查看纸张预览" }));
+  const collapsed = screen.getByLabelText("A4 纸张预览").querySelectorAll(".report-detail-collapsed");
+  expect(Array.from(collapsed).filter(detail => !detail.closest("#report-settings"))).toHaveLength(0);
+});
+
+it("does not replace a manually chosen Check with a different lone completed Check after rereading", async () => {
+  let reads = 0;
+  const mock = vi.fn((path: string) => {
+    if (path === "/api/auth/me") return ok(user("owner-a"));
+    if (path.endsWith("/report/attempts")) return ok(++reads === 1 ? attempts : { items: [attempts.items[1]] });
+    return ok({}, 404);
+  });
+  vi.stubGlobal("fetch", mock);
+  render(<MemoryRouter initialEntries={["/runs/run-a/history/revision-1/report"]}><App /></MemoryRouter>);
+  await chooseAttempt(await screen.findByLabelText("检查尝试"), 1);
+  fireEvent.click(screen.getByRole("button", { name: "重新读取检查" }));
+  await screen.findByText("之前选择的检查已不可用，请重新选择。");
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "打开报告预览" }).disabled).toBe(true);
+  expect(mock.mock.calls.some(([path]) => path.endsWith("/snapshot"))).toBe(false);
 });

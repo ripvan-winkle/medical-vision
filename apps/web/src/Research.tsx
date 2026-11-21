@@ -1257,6 +1257,7 @@ function RunResultForId({
                         runId={run.id}
                         originals={reviewOriginals}
                         readingDigest={run.reading_digest}
+                        commonOriginalLimitation={run.result_reading?.common_original_limitation}
                         onLocate={(reference) => setSelectedEvidence(reference)}
                         onIdentityFailure={onIdentityFailure}
                         onRefreshOriginal={() => setRevision((x) => x + 1)}
@@ -1284,6 +1285,18 @@ function RunResultForId({
                     incomingQuote={followupQuote}
                     onQuoteReceived={() => setFollowupQuote(null)}
                     ready={!!reviewOriginals}
+                    onOpenReviewRecords={() => {
+                      setReviewOpen(true);
+                      setTabsCollapsed(false);
+                      setTab("review");
+                      requestAnimationFrame(() => {
+                        const records = document.querySelector<HTMLDetailsElement>("#review-research-records");
+                        if (!records) return;
+                        records.open = true;
+                        records.querySelector("summary")?.focus({preventScroll: true});
+                        records.scrollIntoView({block: "nearest"});
+                      });
+                    }}
                     onEvidence={setSelectedEvidence}
                     onIdentityFailure={onIdentityFailure}
                     conversationOpen={tab === "followups"}
