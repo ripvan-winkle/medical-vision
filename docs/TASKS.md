@@ -10,6 +10,8 @@ Vision 关闭侧已独立预验。Ego Lite 从合成记录发出 1 次真实北�
 
 v0.45 关闭侧术语已通过隔离真调用及普通受邀账号在统一入口样例 2 的复走。两次语义复验均按「积液、气胸」顺序作答，出站分数均为空，知识查询均为 0。Owner 的一次性许可已用完，旧记录保留原有入口。开启侧和多记录双路仍待正式 V6.6 联调。[术语验收及操作对账](acceptance/v0.45/QWEN-TERMS-PREFLIGHT.md)
 
+Owner 已批准 V6.6 隔离联验，双方 Dev 已进入正式签名接口与 Vision 开启侧接线。按权限和原文就绪、真实首问、父轮续问、多记录回归的顺序检查。关闭侧沿用样例 2 的留存回执。[样例 2 验收顺序](acceptance/v0.46/OWNER-SAMPLE2.md#v66-真实联验顺序)
+
 ### MVP 研究流程收尾（2026-11-21）
 
 五包已通过 Lead 技术复验及 Owner 样例 2 业务验收。Owner 在主目录候选 `82809a9` 的统一入口重新建档，核对了跨项续问、研究记录、真实 E3 双轮和两版报告实物。首次使用者实测另记。[Owner 签收与实物](acceptance/v0.43/MVP-RESEARCH-OWNER-RESULT.md) · [本机逐步验收](acceptance/v0.43/MVP-RESEARCH-OWNER.md) · [逐包验收计划](versions/mvp-research-handoff.md)
