@@ -95,6 +95,22 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("hides the passive saved-draft notice while retaining the version check", async () => {
+  const content = blank();
+  vi.stubGlobal("fetch", vi.fn((path: string) => {
+    if (path.endsWith("/revision-head")) return response({
+      latest: { id: "v1", number: 1 }, source_digest: source, content,
+    });
+    if (path.endsWith("/draft")) return response({
+      base: source, draft: { base_token: source, revision: 1, content }, saved_draft: { id: "v1", content },
+    });
+    return response({ stages: [{ name: "explanation", result: { items: originals } }] });
+  }));
+  mount();
+  await screen.findByRole("region", { name: "版本工程检查" });
+  expect(document.querySelector(".review-summary-status")).toBeNull();
+});
+
 it("keeps later edits when the frozen version is saved and reports queued Check separately", async () => {
   const pending = deferred<Response>();
   let head: unknown = { latest: null, source_digest: source, content: null };

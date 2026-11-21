@@ -10,6 +10,7 @@
 .evidence-detail-row.evidence-learning-row .evidence-concept {
   flex: 1 1 12rem;
   min-width: 0;
+  text-align: start;
   overflow-wrap: anywhere;
 }
 

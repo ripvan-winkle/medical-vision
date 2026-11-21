@@ -38,7 +38,6 @@
 
 .vision-report-dialog .ant-btn {
   min-height: var(--page-control-height);
-  border-radius: var(--radius-md);
   font: 14px/22px var(--font-sans);
 }
 .vision-report-dialog .ant-modal-container { border-radius: var(--radius-lg); }

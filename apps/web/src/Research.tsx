@@ -952,9 +952,6 @@ function RunResultForId({
                             <div className="evidence-summary">
                               <strong>{label}</strong>
                               <span>{reference}</span>
-                              <ResultHelp label={`了解${label}（${reference}）`} active={activeHelp} setActive={setActiveHelp}>
-                                {concepts[Number(reference.slice(1)) - 1]}
-                              </ResultHelp>
                             </div>
                             <strong className="evidence-score">
                               {item
@@ -968,11 +965,12 @@ function RunResultForId({
                                     : "等待"}
                             </strong>
                             <div className="evidence-detail-row evidence-learning-row">
-                              {(item?.score === null || item?.score === 0) && (
-                                <div className="evidence-concept">
-                                  {item.score === null ? "模型未提供本项分数。" : "本次模型输出为数值零。"}
-                                </div>
-                              )}
+                              <div className="evidence-concept">
+                                {concepts[Number(reference.slice(1)) - 1]}
+                                {(item?.score === null || item?.score === 0) && (
+                                  <div>{item.score === null ? "模型未提供本项分数。" : "本次模型输出为数值零。"}</div>
+                                )}
+                              </div>
                               <div className="evidence-actions">
                                 {item && (
                                   <Button

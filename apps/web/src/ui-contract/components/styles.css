@@ -171,8 +171,7 @@ html {
     display: inline-grid;
     place-items: center;
     padding: 0;
-    color: #475569;
-    border-radius: 10px
+    color: #475569
 }
 .app-mobile-nav-button:hover {
     color: #1677ff !important;
@@ -232,7 +231,6 @@ button.app-header-title:hover {
 .app-user-trigger {
     height: 34px;
     padding: 0;
-    border-radius: var(--radius-pill);
     width: 34px
 }
 .app-user-avatar {
@@ -295,8 +293,8 @@ button.app-header-title:hover {
     border-bottom-color: #eef2f6 !important;
     font-size: 12px
 }
-.ant-btn {
-    border-radius: var(--radius-sm)
+.ant-btn:not(:where(.ant-btn-circle, .ant-btn-round)) {
+    border-radius: var(--radius-sm);
 }
 .ant-btn-primary {
     background: var(--color-primary);
@@ -402,7 +400,6 @@ button.app-header-title {
     height: var(--page-control-height);
     padding: 0 var(--space-4);
     border-color: var(--color-border);
-    border-radius: var(--radius-md);
     box-shadow: var(--shadow-flat);
     color: #475569;
     font-size: 12px;

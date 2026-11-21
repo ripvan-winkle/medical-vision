@@ -511,6 +511,7 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
     const formalWarning = state === "unknown" || state === "conflict" || state === "unavailable";
     const showDraftStatus = !formalWarning && (draftStatus?.type === "warning" ||
       (state === "ready" && !message && draftStatus));
+    const hideSavedStatus = state === "ready" && entry.savedDraftRevision && !needsAdoption && !draftStatus && !message;
     return (
       <div aria-label="正式保存">
         <div className="review-summary-header">
@@ -532,8 +533,8 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
             </p>}
           </div>
         </div>
-        <div className="review-summary-status">
-          {showDraftStatus && draftStatus ? (
+        {(!hideSavedStatus || sentencePending) && <div className="review-summary-status">
+          {!hideSavedStatus && (showDraftStatus && draftStatus ? (
             <Alert type={draftStatus.type} title={draftStatus.title} showIcon />
           ) : <Alert
             type={formalWarning ? "warning" : "info"}
@@ -558,11 +559,11 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
                           ? `最新正式版本：人工 v${head.latest.number}。`
                           : "尚无已保存版本。")
             }
-          />}
+          />)}
           {!showDraftStatus && draftStatus?.type === "info" && <p className="review-save-receipt" role="status">{draftStatus.title}</p>}
           {showDraftStatus && state === "ready" && message && <p className="review-save-receipt" role="status">{message}</p>}
           {sentencePending && <p role="status">请先应用或取消正在编辑的句子，再同步或正式保存。</p>}
-        </div>
+        </div>}
         {state === "unavailable" && message && <p role="status">{message}</p>}
         {head?.latest && (
           <RevisionCheck

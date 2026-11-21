@@ -360,7 +360,7 @@ it("shows shared local wording once while preserving each original evidence link
   expect(panel.getByText(/0\.4000/)).toBeTruthy();
 });
 
-it("reads availability from local evidence and provides exclusive score and concept hints", async () => {
+it("reads availability from local evidence and shows each concept next to its actions", async () => {
   vi.stubGlobal("ResizeObserver", class {
     observe() {}
     unobserve() {}
@@ -384,18 +384,18 @@ it("reads availability from local evidence and provides exclusive score and conc
   expect(overview.textContent).toContain("来自本地证据");
   expect(overview.textContent).not.toMatch(/0\.8000|单独保存的原稿/);
   const score = screen.getByRole("button", { name: "如何读分数" });
-  const concept = screen.getByRole("button", { name: "了解肺不张（E1）" });
+  const lung = within(screen.getByLabelText("肺不张的证据 E1"));
+  expect(lung.getByText("肺组织部分或全部含气减少。")).toBeTruthy();
+  expect(lung.getByText("本次模型输出为数值零。")).toBeTruthy();
+  expect(lung.getByRole("button", { name: "查看依据" })).toBeTruthy();
+  const effusion = within(screen.getByLabelText("积液的证据 E3"));
+  expect(effusion.getByText("胸膜腔内出现液体。")).toBeTruthy();
+  expect(effusion.getByText("模型未提供本项分数。")).toBeTruthy();
+  expect(lung.queryByRole("button", { name: "了解肺不张（E1）" })).toBeNull();
   fireEvent.focus(score);
   expect(await screen.findByText(/分数不表示病情严重程度/)).toBeTruthy();
-  fireEvent.click(concept);
-  await screen.findByText("肺组织部分或全部含气减少。");
-  expect(score.hasAttribute("aria-describedby")).toBe(false);
-  expect(concept.hasAttribute("aria-describedby")).toBe(true);
-  fireEvent.click(concept);
-  expect(concept.hasAttribute("aria-describedby")).toBe(false);
-  fireEvent.click(concept);
   fireEvent.click(overview);
-  expect(concept.hasAttribute("aria-describedby")).toBe(false);
+  expect(score.hasAttribute("aria-describedby")).toBe(false);
   expect(fetchMock.mock.calls.every(([, options]) => !options?.method || options.method === "GET")).toBe(true);
 });
 

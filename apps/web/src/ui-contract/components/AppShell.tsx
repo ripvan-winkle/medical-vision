@@ -60,7 +60,7 @@ function UserMenu({ user }: { user: ShellUser }) {
         user.onAction?.(key)
       },
     }}>
-      <Button className="app-user-trigger" type="text" aria-haspopup="menu" aria-expanded={open} aria-label={`${user.name}的用户菜单`}>
+      <Button className="app-user-trigger" type="text" shape="circle" aria-haspopup="menu" aria-expanded={open} aria-label={`${user.name}的用户菜单`}>
         <Avatar className="app-user-avatar" size="small">{user.initials}</Avatar>
       </Button>
     </Dropdown>

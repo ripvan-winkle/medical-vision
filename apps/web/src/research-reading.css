@@ -24,7 +24,6 @@
   width: 24px;
   height: 24px;
   padding: 0;
-  border-radius: var(--radius-md);
   color: var(--color-primary);
 }
 .research-help-trigger { display: inline-flex; flex: 0 0 auto; }
@@ -84,7 +83,6 @@
   flex-wrap: wrap;
   gap: var(--space-2);
 }
-.research-workspace .evidence-detail-row .evidence-actions:first-child { margin-left: auto; }
 @media (max-width: 768px) {
   .ui-page.research-reading-page { padding: var(--space-3); }
   .research-reading-page .research-tabs { flex-wrap: wrap; gap: var(--space-2); }

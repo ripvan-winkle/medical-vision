@@ -25,7 +25,6 @@ export const uiTheme = {
       headerBorderRadius: 0,
     },
     Button: {
-      borderRadius: 8,
       primaryShadow: '0 8px 18px rgba(22, 119, 255, 0.14)',
     },
     Input: {

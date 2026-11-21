@@ -68,7 +68,6 @@
 }
 .followup-composer-send { margin-inline-start: auto; }
 .followup-mode-notice { margin: 0; color: var(--color-text-muted); font-size: 12px; }
-.followups-composer .followup-mode-button { border-radius: 999px; }
 .followups-composer .followup-mode-button[aria-pressed="true"] {
   color: var(--color-primary);
   background: var(--color-primary-soft);

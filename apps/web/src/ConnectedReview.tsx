@@ -1188,10 +1188,10 @@ function DraftReview({
               <Button disabled={(mode !== "dirty" && mode !== "rejected") || historyBusy || tentative}
                 onClick={sync}>暂存草稿</Button>
             }
-            draftStatus={mode !== "clean" || entry.revision ? {
+            draftStatus={mode !== "clean" || (entry.revision && !entry.savedDraftRevision) ? {
               type: mode === "clean" ? "info" : "warning",
               title: mode === "clean"
-                ? entry.savedDraftRevision ? "当前复核内容已保存为正式版本。" : "草稿已同步。"
+                ? "草稿已同步。"
                     : mode === "dirty"
                       ? "有未同步内容；刷新或关闭可能丢失。"
                       : mode === "rejected"
