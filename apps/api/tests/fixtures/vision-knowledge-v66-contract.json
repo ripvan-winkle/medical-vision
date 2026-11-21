@@ -1,0 +1,154 @@
+{
+  "mode": "synthetic contract examples",
+  "signature_vector": {
+    "method": "GET",
+    "path": "/api/v1/vision-knowledge/operations/00000000-0000-4000-8000-000000000005",
+    "body_utf8": "",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "synthetic_hmac_key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "canonical_utf8": "vision-knowledge-v1\nGET\n/api/v1/vision-knowledge/operations/00000000-0000-4000-8000-000000000005\n00000000-0000-4000-8000-000000000001\n00000000-0000-4000-8000-000000000002\n00000000-0000-4000-8000-000000000003\n00000000-0000-4000-8000-000000000004\n399b54cc6648d9efb3f0199e689b76edb39ad8981a897b316ee3f737c018de7d\n1795267200\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "headers": {
+      "x-vision-actor": "00000000-0000-4000-8000-000000000001",
+      "x-vision-record": "00000000-0000-4000-8000-000000000002",
+      "x-vision-run": "00000000-0000-4000-8000-000000000003",
+      "x-vision-conversation": "00000000-0000-4000-8000-000000000004",
+      "x-vision-body-revision": "399b54cc6648d9efb3f0199e689b76edb39ad8981a897b316ee3f737c018de7d",
+      "x-vision-time": "1795267200",
+      "x-vision-signature": "1c8ad1a3fe7e1a67adad1b95d03f1c501897a0e9a7ccba00caabf83e8ccf5763"
+    },
+    "clock_unix_seconds": 1795267200
+  },
+  "initial_submit": {
+    "operation_id": "00000000-0000-4000-8000-000000000005",
+    "question": "学习胸片时，胸腔积液和气胸分别指什么？请先讲积液，再讲气胸。",
+    "labels": [
+      "E3",
+      "E4"
+    ]
+  },
+  "response_examples": {
+    "complete": {
+      "operation_id": "00000000-0000-4000-8000-000000000005",
+      "parent_operation_id": null,
+      "retrieval_run_id": "00000000-0000-4000-8000-000000000006",
+      "retrieval_executed": true,
+      "retrieval_source": "milvus",
+      "state": "complete",
+      "retrieval_status": "hit",
+      "provider_admissions": 1,
+      "response": "胸腔积液指胸膜腔内异常积液。 [来源1]\n\n气胸指气体进入胸膜腔。 [来源2]",
+      "citations": [
+        {
+          "label": "E3",
+          "title": "Fixture pleural effusion",
+          "filename": "E3.pdf",
+          "edition": "r1",
+          "page_start": 1,
+          "page_end": 1,
+          "section": "definition",
+          "source_url": "https://example.test",
+          "chunk_index": 0,
+          "source_generation": "00000000-0000-4000-8000-000000000008",
+          "source_revision": 2,
+          "excerpt_sha256": "350a57312246f802f005598728a21f86f12aa3e141cefd72a0129cdef29faebc",
+          "authors": null,
+          "license_url": null,
+          "upstream_version": null,
+          "citation_id": "46574ab81ecc80b6fcf47e55211931a25b51a6b99dc7b338dc0432044f78ec90"
+        },
+        {
+          "label": "E4",
+          "title": "Fixture topic",
+          "filename": "E4.pdf",
+          "edition": "r1",
+          "page_start": 1,
+          "page_end": 1,
+          "section": "definition",
+          "source_url": "https://example.test",
+          "chunk_index": 0,
+          "source_generation": "00000000-0000-4000-8000-000000000007",
+          "source_revision": 2,
+          "excerpt_sha256": "310547a07c1521a892d98c625e12b85a4b11811c44d3196bcbf8498c661745dd",
+          "authors": null,
+          "license_url": null,
+          "upstream_version": null,
+          "citation_id": "d1067a8365053497169e546d2e47266280f8c01f4a52780830583548412768b9"
+        }
+      ],
+      "answer_sha256": "e9195359a430a60d30a531b8c388bdaf6f9f692c0650286c7fa6f207ae46ffd1"
+    },
+    "no_hit": {
+      "operation_id": "00000000-0000-4000-8000-000000000005",
+      "parent_operation_id": null,
+      "retrieval_run_id": "00000000-0000-4000-8000-000000000006",
+      "retrieval_executed": true,
+      "retrieval_source": "milvus",
+      "state": "complete",
+      "retrieval_status": "no_hit",
+      "provider_admissions": 0,
+      "response": "当前授权教学资料中没有找到相关内容。",
+      "citations": []
+    },
+    "unknown": {
+      "operation_id": "00000000-0000-4000-8000-000000000005",
+      "parent_operation_id": null,
+      "retrieval_run_id": "00000000-0000-4000-8000-000000000006",
+      "retrieval_executed": true,
+      "retrieval_source": "milvus",
+      "state": "unknown",
+      "retrieval_status": "hit",
+      "provider_admissions": 1,
+      "response": null,
+      "citations": [],
+      "error_code": "PROVIDER_OUTCOME_UNKNOWN"
+    },
+    "failed": {
+      "operation_id": "00000000-0000-4000-8000-000000000005",
+      "parent_operation_id": null,
+      "retrieval_run_id": "00000000-0000-4000-8000-000000000006",
+      "retrieval_executed": true,
+      "retrieval_source": "milvus",
+      "state": "failed",
+      "retrieval_status": "hit",
+      "provider_admissions": 1,
+      "response": null,
+      "citations": [],
+      "error_code": "INVALID_ANSWER_STRUCTURE"
+    },
+    "citation_get": {
+      "operation_id": "00000000-0000-4000-8000-000000000005",
+      "label": "E4",
+      "title": "Fixture topic",
+      "filename": "E4.pdf",
+      "edition": "r1",
+      "page_start": 1,
+      "page_end": 1,
+      "section": "definition",
+      "source_url": "https://example.test",
+      "chunk_index": 0,
+      "source_generation": "00000000-0000-4000-8000-000000000007",
+      "source_revision": 2,
+      "excerpt_sha256": "310547a07c1521a892d98c625e12b85a4b11811c44d3196bcbf8498c661745dd",
+      "authors": null,
+      "license_url": null,
+      "upstream_version": null,
+      "citation_id": "d1067a8365053497169e546d2e47266280f8c01f4a52780830583548412768b9",
+      "excerpt": "Approved teaching excerpt E4."
+    }
+  },
+  "status_codes": {
+    "post_complete_or_no_hit": 200,
+    "post_provider_unknown": 503,
+    "post_invalid_answer_structure": 502,
+    "get_owned_operation": 200,
+    "get_other_binding_or_unknown_operation": 404,
+    "invalid_signature_or_expired_invite": 403,
+    "changed_source_or_duplicate_body_conflict": 409,
+    "get_unknown_citation": 404
+  },
+  "parent_recheck": {
+    "retrieval_source": "parent_recheck",
+    "retrieval_executed": false,
+    "new_retrieval_run_id": true
+  }
+}

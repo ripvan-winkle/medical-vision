@@ -925,3 +925,294 @@ def test_scoped_qwen_term_turns_keep_their_order_and_never_dispatch_scores(ctx, 
         "modes": {"qwen": "approval_required", "knowledge": "not_configured"},
     }
     record_property("scoped_qwen_term_operations", json.dumps(proofs))
+
+
+def test_vision_knowledge_signed_receipt_and_explicit_parent(ctx, record_property):
+    import hmac
+    import time
+    from dataclasses import replace
+    from datetime import UTC, datetime, timedelta
+
+    from medical_vision_api.e3_pilot_transport import QueryKeys
+    from medical_vision_api.research_generation import (
+        GenerationServices,
+        Grant,
+        GrantBook,
+    )
+    from medical_vision_api.vision_knowledge import KnowledgeClient, approval_digest
+
+    owner, stranger = ctx["a"], ctx["b"]
+    actor = owner.get("/api/auth/me").json()["id"]
+    run, other_run, _ = ctx["runs"]
+    root = f"/api/research-runs/{run}"
+    first, child, empty, personal = [str(uuid.uuid4()) for _ in range(4)]
+    first_wire = {"question": "学习时，E3 和 E4 分别指什么？", "labels": ["E3", "E4"]}
+    child_wire = {"question": "再解释首轮用到的第二项的位置。"}
+    empty_wire = {"question": "什么是合成材料未覆盖的术语？"}
+    excerpt = "只在回点时返回的合成正文。"
+
+    def expected_citation(operation, index):
+        source = {
+            "title": f"合成资料{index}", "edition": "r1", "filename": f"material-{index}.pdf",
+            "section": "术语", "label": f"K{index}", "source_url": "https://example.org/terms",
+            "page_start": index, "page_end": index, "chunk_index": index - 1,
+            "source_generation": str(uuid.UUID(int=index)), "source_revision": 1,
+            "excerpt_sha256": hashlib.sha256(excerpt.encode()).hexdigest(),
+            "authors": "合成资料作者" if index == 2 else None,
+            "license_url": "https://example.org/license/" if index == 2 else None,
+            "upstream_version": "2026-11" if index == 2 else None,
+        }
+        canonical = json.dumps([operation, source], sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
+        return {**source, "citation_id": hashlib.sha256(canonical).hexdigest()}
+    methods = []
+    scope = ()
+    wire_log = []
+    change_revision = False
+    change_excerpt = False
+    change_attribution = False
+    forbidden_upstream = False
+    signing = b"s" * 32
+    posting = Event()
+    lose_receipt = Event()
+
+    def result(operation):
+        hit, is_child = operation != empty, operation == child
+        answer = "合成检索回答。" if hit else "合成检索没有找到资料。"
+        return {
+            "operation_id": operation, "parent_operation_id": first if is_child else None,
+            "state": "complete", "retrieval_status": "hit" if hit else "no_hit",
+            "retrieval_run_id": str(uuid.uuid4()), "retrieval_executed": not is_child,
+            "retrieval_source": "parent_recheck" if is_child else "milvus",
+            "provider_admissions": int(hit), "response": answer,
+            "citations": [expected_citation(operation, i) for i in (1, 2)] if hit else [],
+            **({"answer_sha256": hashlib.sha256(answer.encode()).hexdigest()} if hit else {}),
+        }
+
+    def provider(request):
+        nonlocal scope
+        assert request.url.host == "127.0.0.1" and request.url.port == 53761 and not request.url.query
+        assert request.headers["authorization"] == "Bearer isolated-fixture-knowledge"
+        names = ("actor", "record", "run", "conversation", "body-revision")
+        fields = tuple(request.headers[f"x-vision-{name}"] for name in names)
+        assert all(str(uuid.UUID(value)) == value for value in fields[:4])
+        assert len(fields[-1]) == 64 and fields[-1] == fields[-1].lower()
+        assert not any(actor in value or run in value for value in fields)
+        if scope:
+            assert scope == fields
+        scope = fields
+        stamp = request.headers["x-vision-time"]
+        assert abs(int(stamp) - time.time()) < 60
+        method, path = request.method, request.url.path
+        signed = "\n".join(("vision-knowledge-v1", method, path, *fields, stamp,
+                            hashlib.sha256(request.content).hexdigest()))
+        assert request.headers["x-vision-signature"] == hmac.digest(signing, signed.encode(), "sha256").hex()
+        methods.append((method, path))
+        if method == "POST":
+            assert path == "/api/v1/vision-knowledge/queries"
+            wire = json.loads(request.content)
+            wire_log.append(wire)
+            operation = wire["operation_id"]
+            expected = {
+                first: first_wire, child: {**child_wire, "parent_operation_id": first}, empty: empty_wire,
+            }[operation]
+            assert wire == {"operation_id": operation, **expected}
+            if operation == first:
+                posting.set()
+                assert lose_receipt.wait(10)
+                raise httpx.ReadTimeout("fixture lost POST reply", request=request)
+            return httpx.Response(200, json=result(operation))
+        assert request.content == b""
+        if path.endswith("/citations/" + expected_citation(first, 2)["citation_id"]):
+            if forbidden_upstream:
+                return httpx.Response(403)
+            source = {**expected_citation(first, 2), "operation_id": first, "excerpt": excerpt}
+            if change_revision:
+                source["source_revision"] = 2
+            if change_excerpt:
+                source["excerpt"] = "替换正文"
+            if change_attribution:
+                source["authors"] = "替换作者"
+            return httpx.Response(200, json=source)
+        assert path == f"/api/v1/vision-knowledge/operations/{first}"
+        return httpx.Response(200, json=result(first))
+
+    client = KnowledgeClient(
+        QueryKeys("isolated-fixture-knowledge", signing, b"p" * 32, frozenset({uuid.UUID(actor)}), 53761),
+        httpx.MockTransport(provider),
+    )
+    until = datetime.now(UTC) + timedelta(minutes=5)
+    grants = [
+        Grant(actor, run, "knowledge", "followup", digest, until) for digest in (
+            approval_digest(first_wire), approval_digest(child_wire, parent_digest=approval_digest(first_wire)),
+            approval_digest(empty_wire),
+        )
+    ]
+    ctx["app"].state.generation_services = GenerationServices(
+        GrantBook([*grants, Grant(actor, run, "knowledge", "revisit", "", until)]),
+        five_label_followups=True, five_label_targets=frozenset({(actor, run)}), vision_knowledge=client,
+    )
+
+    def submit(at, question, op, parent=None, mode="knowledge", base="machine"):
+        return owner.post(at + "/followups", headers={"Idempotency-Key": op}, json={
+            "base": base, "question": question, "mode": mode,
+            **({"generation_contract": "five-label-v1"} if mode == "knowledge" else {}),
+            **({"parent_operation_id": parent} if parent else {}),
+        })
+
+    mode = owner.get(root + "/followup-modes").json()
+    assert mode["vision_knowledge"] and mode["modes"]["knowledge"] == "isolated"
+    other = f"/api/research-runs/{other_run}"
+    assert "composer" not in owner.get(other + "/followup-modes").json()
+    assert submit(other, first_wire["question"], first).status_code == 403
+    assert submit(root, child_wire["question"], child, first).status_code == 409
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        sent = executor.submit(submit, root, first_wire["question"], first)
+        try:
+            assert posting.wait(10)
+            row, = owner.get(root + "/record-followups").json()["items"]
+            assert row["status"] == "pending"
+        finally:
+            lose_receipt.set()
+        assert sent.result(timeout=10).json()["created"] is True
+    assert submit(root, first_wire["question"], first).json()["created"] is False
+    row, = owner.get(root + "/record-followups").json()["items"]
+    assert row["status"] == "awaiting_receipt" and row["operation_id"] == first
+    params = {"base": "machine", "body_key": row["body_key"]}
+    receipt = f"{root}/followup-receipts/{first}"
+    assert stranger.get(receipt, params=params).status_code == 404
+    assert owner.get(receipt, params={**params, "body_key": "wrong"}).status_code == 409
+    assert owner.post(f"{root}/followups/{row['id']}/retry", headers={"Idempotency-Key": str(uuid.uuid4())},
+                      json=params).status_code == 409
+    assert owner.get(receipt, params=params).json()["status"] == "succeeded"
+    assert owner.get(receipt, params=params).json()["status"] == "succeeded"
+    version = owner.post(root + "/revisions", json={
+        "base_revision_id": None, "source_digest": owner.get(root + "/revision-head").json()["source_digest"],
+        "items": {f"E{i}": {"text": None, "opinion": "未复核", "reason": ""} for i in range(1, 6)}, "note": "合成正文版本",
+    }, headers={"Idempotency-Key": str(uuid.uuid4())})
+    assert version.status_code == 201, version.text
+    assert submit(root, child_wire["question"], child, first, base=version.json()["revision"]["id"]).status_code == 409
+    record = owner.get(root).json()["record_id"]
+    rerun = owner.post(f"/api/image-records/{record}/runs", json={"expected_run_id": run},
+                       headers={"Idempotency-Key": str(uuid.uuid4())}).raise_for_status().json()["id"]
+    assert rerun != run
+    original_services = ctx["app"].state.generation_services
+    test_grants = [
+        Grant(actor, extra, "knowledge", purpose, digest, until) for extra in (other_run, rerun)
+        for purpose, digest in (
+            ("revisit", ""), ("followup", approval_digest(child_wire, parent_digest=approval_digest(first_wire))),
+        )
+    ]
+    ctx["app"].state.generation_services = replace(
+        original_services, grants=GrantBook(test_grants),
+        five_label_targets=frozenset({(actor, extra) for extra in (run, other_run, rerun)}),
+    )
+    for target in (other_run, rerun):
+        response = submit(f"/api/research-runs/{target}", child_wire["question"], child, first)
+        assert response.status_code == 409, response.text
+    ctx["app"].state.generation_services = original_services
+    assert submit(root, child_wire["question"], child, first).status_code == 202
+    assert submit(root, empty_wire["question"], empty).status_code == 202
+    assert submit(root, "此问题含未授权私人信息", personal).status_code == 202
+    items = owner.get(root + "/record-followups").json()["items"]
+    assert [item["operation_id"] for item in items] == [personal, empty, child, first]
+    history = owner.get(f"/api/research-runs/{rerun}/record-followups").json()["items"]
+    assert history == items and all(item["run_id"] == run for item in history)
+    assert owner.get(f"{other}/record-followups").json()["items"] == []
+    assert items[0]["status"] == "failed" and items[0]["error_code"] == "not_authorized"
+    assert items[1]["answer"]["zero_hits"] and not items[1]["can_continue"]
+    assert items[-1]["can_continue"]
+    assert not any("excerpt" in source for item in items if item["answer"] for source in item["answer"]["literature"])
+    citations_root = f"{root}/followups/{row['id']}/literature"
+    citation = f"{citations_root}/{expected_citation(first, 2)['citation_id']}"
+    frozen_source = items[-1]["answer"]["literature"][1]
+    assert (frozen_source["authors"], frozen_source["license_url"], frozen_source["upstream_version"]) == (
+        "合成资料作者", "https://example.org/license/", "2026-11",
+    )
+    assert owner.get(citation, params=params).json()["citation"] == {**frozen_source, "excerpt": excerpt}
+    change_attribution = True
+    assert owner.get(citation, params=params).status_code == 409
+    change_attribution = False
+    assert owner.get(f"{citations_root}/{'f' * 64}", params=params).status_code == 404
+    change_excerpt = True
+    assert owner.get(citation, params=params).status_code == 409
+    change_excerpt = False
+    change_revision = True
+    assert owner.get(citation, params=params).status_code == 409
+    forbidden_upstream = True
+    assert owner.get(citation, params=params).status_code == 403
+    ctx["app"].state.generation_services = GenerationServices(
+        GrantBook(), five_label_followups=True, five_label_targets=frozenset({(actor, run)}),
+        vision_knowledge=client,
+    )
+    assert owner.get(citation, params=params).status_code == 403
+    assert owner.get(receipt, params=params).status_code == 403
+    assert [request["operation_id"] for request in wire_log] == [first, child, empty]
+    assert sum(method == "GET" and path.endswith(first) for method, path in methods) == 1
+    record_property("outbound_fields", json.dumps(wire_log, ensure_ascii=False))
+    record_property("real_provider_requests", 0)
+
+
+def test_v66_official_vision_knowledge_fixture(monkeypatch):
+    """Run the published LLM fixture verbatim against the Vision transport and parser."""
+    from pydantic import ValidationError
+
+    from medical_vision_api.e3_pilot_transport import QueryKeys
+    from medical_vision_api.vision_knowledge import (
+        SCOPE_FIELDS,
+        CitationReceipt,
+        KnowledgeClient,
+        remote_result,
+        resolve_citation,
+    )
+
+    fixture = json.loads((Path(__file__).parent / "fixtures/vision-knowledge-v66-contract.json").read_text())
+    vector = fixture["signature_vector"]
+    examples = fixture["response_examples"]
+    monkeypatch.setattr("medical_vision_api.vision_knowledge.time.time", lambda: vector["clock_unix_seconds"])
+    scope = {key: vector["headers"][f"x-vision-{key}"] for key in SCOPE_FIELDS}
+    binding = {"scope": scope, "payload": fixture["initial_submit"]}
+    operation = uuid.UUID(binding["payload"]["operation_id"])
+    expected_source = examples["complete"]["citations"][1]
+    current_example = "complete"
+
+    def provider(request):
+        assert request.method == "GET" and request.content == b""
+        if request.url.path.endswith(expected_source["citation_id"]):
+            return httpx.Response(200, json=examples["citation_get"])
+        assert request.url.path == vector["path"]
+        assert all(request.headers[key] == value for key, value in vector["headers"].items())
+        return httpx.Response(200, json=examples[current_example])
+
+    client = KnowledgeClient(
+        QueryKeys("synthetic-contract-fixture", bytes.fromhex(vector["synthetic_hmac_key_hex"]), b"s" * 32, frozenset()),
+        httpx.MockTransport(provider),
+    )
+    outcome, error = remote_result(client, binding, operation)
+    assert error is None and outcome.answer["text"] == examples["complete"]["response"]
+    assert outcome.proof["citations"] == examples["complete"]["citations"]
+    sources = outcome.answer["literature"]
+    assert [source["id"] for source in sources] == [item["citation_id"] for item in examples["complete"]["citations"]]
+    citation = resolve_citation(client, binding, operation, sources[1], outcome.proof["citations"][1])
+    assert citation["excerpt"] == examples["citation_get"]["excerpt"]
+    assert all(citation[name] is None for name in ("authors", "license_url", "upstream_version"))
+
+    for field, value in (
+        ("authors", ["not a string"]), ("authors", "x" * 501), ("authors", " "),
+        ("license_url", "http://example.test"), ("license_url", "https://user@example.test"),
+        ("source_url", "https:///missing-host"), ("upstream_version", "x" * 151),
+    ):
+        with pytest.raises(ValidationError):
+            CitationReceipt.model_validate(expected_source | {field: value})
+    for field in ("authors", "license_url", "upstream_version"):
+        with pytest.raises(ValidationError):
+            CitationReceipt.model_validate({key: value for key, value in expected_source.items() if key != field})
+
+    current_example = "no_hit"
+    outcome, error = remote_result(client, binding, operation)
+    assert error is None and outcome.answer["zero_hits"] and not outcome.answer["literature"]
+    current_example = "unknown"
+    assert remote_result(client, binding, operation) == (None, None)
+    current_example = "failed"
+    assert remote_result(client, binding, operation) == (None, "invalid_output")
+    examples["failed"] = {**examples["failed"], "error_code": "UPSTREAM_UNAVAILABLE"}
+    assert remote_result(client, binding, operation) == (None, "provider_error")

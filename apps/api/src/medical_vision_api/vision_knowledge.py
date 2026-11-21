@@ -1,0 +1,336 @@
+"""Vision's isolated five-label knowledge protocol and durable receipt handling."""
+
+import hashlib
+import hmac
+import json
+import re
+import time
+import uuid
+from dataclasses import dataclass, field
+from typing import Literal
+from urllib.parse import urlsplit
+
+import httpx
+from fastapi import HTTPException
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from sqlalchemy import text
+
+from .e3_pilot_transport import QueryKeys, request_bytes
+
+PREFIX = "/api/v1/vision-knowledge"
+MARKER = "vision_knowledge"
+PROTOCOL = "vision-knowledge-v1"
+SCOPE_FIELDS = ("actor", "record", "run", "conversation", "body-revision")
+HEX_DIGEST = r"[0-9a-f]{64}"
+
+
+@dataclass(frozen=True)
+class KnowledgeClient:
+    keys: QueryKeys
+    transport: httpx.BaseTransport | None = field(default=None, repr=False)
+
+    def scope(self, owner, record, run, body):
+        def opaque(kind, value):
+            digest = hmac.digest(self.keys.scope_secret, f"{PROTOCOL}/{kind}/{value}".encode(), "sha256")
+            return str(uuid.UUID(bytes=digest[:16], version=4))
+
+        return {
+            "actor": opaque("actor", owner),
+            "record": opaque("record", record),
+            "run": opaque("run", run),
+            "conversation": opaque("conversation", f"{owner}/{record}"),
+            "body-revision": hmac.digest(self.keys.scope_secret, f"{PROTOCOL}/revision/{run}/{body}".encode(), "sha256").hex(),
+        }
+
+    def request(self, scope, operation, *, payload=None, citation=None):
+        operation = str(uuid.UUID(str(operation)))
+        if citation is not None and not re.fullmatch(HEX_DIGEST, citation):
+            raise ValueError("Invalid citation reference")
+        if payload is not None:
+            method, path = "POST", f"{PREFIX}/queries"
+        else:
+            method, path = "GET", f"{PREFIX}/operations/{operation}"
+            if citation is not None:
+                path += f"/citations/{citation}"
+        raw = request_bytes(payload)
+        stamp = str(int(time.time()))
+        fields = "\n".join((PROTOCOL, method, path, *(scope[key] for key in SCOPE_FIELDS), stamp, hashlib.sha256(raw).hexdigest()))
+        headers = {
+            "Authorization": f"Bearer {self.keys.bearer}",
+            **{f"X-Vision-{key.title()}": value for key, value in scope.items()},
+            "X-Vision-Time": stamp,
+            "X-Vision-Signature": hmac.digest(self.keys.signature, fields.encode(), "sha256").hex(),
+        }
+        if raw:
+            headers["Content-Type"] = "application/json"
+        with httpx.Client(
+            transport=self.transport, trust_env=False, follow_redirects=False,
+            timeout=httpx.Timeout(25, connect=2),
+        ) as client:
+            response = client.request(method, f"http://127.0.0.1:{self.keys.port}{path}", headers=headers, content=raw)
+        return response
+
+
+def sha256_text(value):
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+class CitationReceipt(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    citation_id: str = Field(pattern=f"^{HEX_DIGEST}$")
+    label: str = Field(min_length=1, max_length=150)
+    title: str = Field(min_length=1, max_length=300)
+    filename: str = Field(min_length=1, max_length=300)
+    edition: str = Field(min_length=1, max_length=150)
+    page_start: int = Field(ge=1)
+    page_end: int = Field(ge=1)
+    section: str = Field(min_length=1, max_length=300)
+    source_url: str = Field(strict=True, min_length=1, max_length=1000)
+    chunk_index: int = Field(ge=0)
+    source_generation: uuid.UUID
+    source_revision: int = Field(ge=1)
+    excerpt_sha256: str = Field(pattern=f"^{HEX_DIGEST}$")
+    authors: str | None = Field(strict=True, min_length=1, max_length=500)
+    license_url: str | None = Field(strict=True, min_length=1, max_length=1000)
+    upstream_version: str | None = Field(strict=True, min_length=1, max_length=150)
+
+    @field_validator("authors", "upstream_version")
+    @classmethod
+    def validate_attribution(cls, value):
+        if value is not None and (not value.strip() or any(ord(char) < 32 for char in value)):
+            raise ValueError("Attribution must contain printable text")
+        return value
+
+    @field_validator("source_url", "license_url")
+    @classmethod
+    def validate_https(cls, value):
+        if value is None:
+            return value
+        url = urlsplit(value)
+        if (not value.startswith("https://") or not url.hostname or url.username is not None
+                or url.password is not None or any(char.isspace() or char == "\\" or ord(char) < 32 for char in value)):
+            raise ValueError("Citation links must use HTTPS without credentials")
+        # Preserve the exact signed URL, including its spelling and trailing slash.
+        return value
+
+    def proof(self):
+        return self.model_dump(mode="json", include=set(CitationReceipt.model_fields))
+
+    def valid_for(self, operation):
+        fields = self.proof()
+        citation_id = fields.pop("citation_id")
+        canonical = json.dumps([str(operation), fields], sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+        return self.page_end >= self.page_start and hmac.compare_digest(citation_id, sha256_text(canonical))
+
+    def public(self, index):
+        pages = str(self.page_start) if self.page_start == self.page_end else f"{self.page_start}–{self.page_end}"
+        return {
+            "id": self.citation_id, "display_id": str(index), "title": self.title, "version": self.edition,
+            "location": f"第 {pages} 页 · {self.section}", "url": self.source_url,
+            "authors": self.authors, "license_url": self.license_url, "upstream_version": self.upstream_version,
+        }
+
+
+class OperationReceipt(BaseModel):
+    operation_id: uuid.UUID
+    parent_operation_id: uuid.UUID | None
+    state: Literal["unknown", "complete", "failed"]
+    retrieval_status: Literal["pending", "hit", "no_hit"]
+    retrieval_run_id: uuid.UUID | None
+    retrieval_executed: bool
+    retrieval_source: Literal["milvus", "parent_recheck", "empty_scope"] | None
+    provider_admissions: Literal[0, 1]
+    response: str | None = Field(min_length=1, max_length=6000)
+    citations: list[CitationReceipt] = Field(max_length=12)
+    answer_sha256: str | None = Field(default=None, pattern=f"^{HEX_DIGEST}$")
+    error_code: str | None = None
+
+
+class CitationSource(CitationReceipt):
+    operation_id: uuid.UUID
+    excerpt: str = Field(min_length=1, max_length=7000)
+
+
+@dataclass(frozen=True)
+class Outcome:
+    answer: dict
+    proof: dict
+
+
+def approval_digest(payload, *, parent_digest=None):
+    from .research_generation import payload_digest
+
+    approved = {key: value for key, value in payload.items() if key not in ("operation_id", "parent_operation_id")}
+    if parent_digest is not None:
+        approved["parent_digest"] = parent_digest
+    return payload_digest(approved)
+
+
+def scoped_client(services, owner, run):
+    client = services.vision_knowledge if services and services.five_label_for(owner, run) else None
+    return client if client and owner in client.keys.owners else None
+
+
+def prepare(conn, services, owner, record, run, body, operation, question, labels, parent):
+    client = scoped_client(services, owner, run)
+    if not client:
+        raise HTTPException(403, "本轮没有知识增强许可")
+    payload = {"operation_id": str(operation), "question": question}
+    if labels:
+        payload["labels"] = labels
+    scope = client.scope(owner, record, run, body)
+    parent_digest = None
+    if parent is not None:
+        parent_digest = approved_parent(conn, owner, run, body, parent, scope)
+        if not parent_digest or not services.grants.permits(str(owner), str(run), "knowledge", "revisit"):
+            raise HTTPException(409, "续问需绑定当前正文和许可下的知识轮次")
+        payload["parent_operation_id"] = str(parent)
+    return {"scope": scope, "payload": payload, "parent_digest": parent_digest, "dispatched": False}
+
+
+def approved_parent(conn, owner, run, body, operation, scope):
+    previous = conn.execute(text("""
+        SELECT generation->'vision_knowledge' FROM vision_followup_turns
+        WHERE owner_id=:owner AND run_id=:run AND body_key=:body AND operation_id=:operation
+          AND status='succeeded' AND answer->>'zero_hits'='false' AND NOT deleted AND superseded_by IS NULL
+    """), {"owner": owner, "run": run, "body": body, "operation": operation}).scalar_one_or_none()
+    if not previous or previous["scope"] != scope or not previous["dispatched"]:
+        return None
+    return approval_digest(previous["payload"], parent_digest=previous["parent_digest"])
+
+
+def remote_result(client, binding, operation, *, submit=False):
+    try:
+        response = client.request(binding["scope"], operation, payload=binding["payload"] if submit else None)
+    except httpx.TransportError:
+        return None, None
+    if response.status_code == 403:
+        if not submit:
+            raise HTTPException(403, "本轮知识权限已撤销")
+        return None, "not_authorized"
+    if response.status_code == 409:
+        return None, "source_changed"
+    if response.status_code == 422 and submit:
+        return None, "provider_error"
+    if response.status_code not in (200, 202):
+        return None, None
+    try:
+        receipt = OperationReceipt.model_validate_json(response.content)
+        parent = binding["payload"].get("parent_operation_id")
+        if receipt.operation_id != operation or (str(receipt.parent_operation_id) if receipt.parent_operation_id else None) != parent:
+            raise ValueError
+        if receipt.state == "unknown":
+            return None, None
+        if receipt.state == "failed":
+            return None, "invalid_output" if receipt.error_code == "INVALID_ANSWER_STRUCTURE" else "provider_error"
+        ids = [item.citation_id for item in receipt.citations]
+        valid_response = bool(receipt.response and receipt.response.strip())
+        valid_hit = (
+            receipt.retrieval_status == "hit" and ids and receipt.provider_admissions == 1
+            and receipt.answer_sha256 == sha256_text(receipt.response or "")
+            and all(item.valid_for(operation) for item in receipt.citations)
+        )
+        valid_empty = receipt.retrieval_status == "no_hit" and not ids and receipt.provider_admissions == 0
+        expected_source = "parent_recheck" if parent else "milvus"
+        valid_source = (
+            receipt.retrieval_source == expected_source
+            or (not parent and valid_empty and receipt.retrieval_source == "empty_scope")
+        )
+        if not (valid_response and valid_source and receipt.retrieval_run_id
+                and receipt.retrieval_executed == (receipt.retrieval_source == "milvus")
+                and len(set(ids)) == len(ids) and (valid_hit or valid_empty)):
+            raise ValueError
+    except (ValidationError, ValueError):
+        # A malformed POST reply may still follow a completed upstream operation.
+        return (None, None) if submit else (None, "invalid_output")
+    return Outcome(
+        answer={
+            "text": receipt.response, "references": [],
+            "literature": [item.public(index) for index, item in enumerate(receipt.citations, 1)],
+            "evidence": [], "zero_hits": receipt.retrieval_status == "no_hit",
+        },
+        proof=receipt.model_dump(mode="json", exclude={"response"}),
+    ), None
+
+
+def resolve_citation(client, binding, operation, frozen, proof):
+    try:
+        response = client.request(binding["scope"], operation, citation=frozen["id"])
+        if response.status_code in (403, 404, 409):
+            raise HTTPException(response.status_code, "本轮原文不可用")
+        if response.status_code != 200:
+            raise HTTPException(503, "本轮原文暂不可用")
+        source = CitationSource.model_validate_json(response.content)
+        if (source.operation_id != operation or source.proof() != proof or not source.valid_for(operation)
+                or not source.excerpt.strip() or source.excerpt_sha256 != sha256_text(source.excerpt)):
+            raise HTTPException(409, "原文或资料版本已变化")
+    except (httpx.TransportError, ValidationError) as exc:
+        raise HTTPException(503, "本轮原文暂不可用") from exc
+    return {**frozen, "excerpt": source.excerpt}
+
+
+def settle(conn, turn, generation, outcome, error):
+    if outcome is None and error is None:
+        return
+    conn.execute(text("""
+        UPDATE vision_followup_turns
+        SET status=:status, answer=CAST(:answer AS jsonb), error_code=:error, finished_at=now(),
+            generation=CAST(:final AS jsonb)
+        WHERE id=:turn AND status='pending'
+          AND (generation #- '{vision_knowledge,uncertain}') =
+              (CAST(:generation AS jsonb) #- '{vision_knowledge,uncertain}')
+    """), {
+        "turn": turn, "status": "succeeded" if outcome else "failed",
+        "answer": json.dumps(outcome.answer) if outcome else None, "error": error,
+        "generation": json.dumps(generation),
+        "final": json.dumps(generation | {"receipt": outcome.proof} if outcome else generation),
+    })
+
+
+def dispatch(engine, owner, run, turn, body, operation, generation, services, still_bound):
+    client = scoped_client(services, owner, run)
+    binding = generation[MARKER]
+    with engine.begin() as conn:
+        # Serialize duplicate background starters across application workers.
+        row = conn.execute(text("""
+            SELECT generation FROM vision_followup_turns
+            WHERE id=:turn AND status='pending' FOR UPDATE
+        """), {"turn": turn}).scalar_one_or_none()
+        if row != generation:
+            return
+        if not client or not still_bound(conn, binding, client):
+            settle(conn, turn, generation, None, "source_changed")
+            return
+        parent = binding["payload"].get("parent_operation_id")
+        if parent and (
+            approved_parent(conn, owner, run, body, uuid.UUID(parent), binding["scope"]) != binding["parent_digest"]
+        ):
+            settle(conn, turn, generation, None, "source_changed")
+            return
+        if (not services.grants.permits(str(owner), str(run), "knowledge", "revisit")
+                or not services.grants.permits(
+                    str(owner), str(run), "knowledge", "followup",
+                    approval_digest(binding["payload"], parent_digest=binding["parent_digest"]), consume=True,
+                )):
+            settle(conn, turn, generation, None, "not_authorized")
+            return
+        generation = {
+            **generation, MARKER: {**binding, "dispatched": True},
+            "origin": "isolated" if client.transport is not None else "external", "executed_mode": "knowledge",
+        }
+        conn.execute(text("""
+            UPDATE vision_followup_turns SET generation=CAST(:generation AS jsonb)
+            WHERE id=:turn AND body_key=:body
+        """), {"turn": turn, "body": body, "generation": json.dumps(generation)})
+    outcome, error = remote_result(client, binding, operation, submit=True)
+    with engine.begin() as conn:
+        if ((outcome is not None or error is not None) and still_bound(conn, binding, client)
+                and services.grants.permits(str(owner), str(run), "knowledge", "revisit")):
+            settle(conn, turn, generation, outcome, error)
+        else:
+            uncertain = generation | {MARKER: generation[MARKER] | {"uncertain": True}}
+            conn.execute(text("""
+                UPDATE vision_followup_turns SET generation=CAST(:updated AS jsonb)
+                WHERE id=:turn AND status='pending' AND generation=CAST(:generation AS jsonb)
+            """), {"turn": turn, "updated": json.dumps(uncertain), "generation": json.dumps(generation)})

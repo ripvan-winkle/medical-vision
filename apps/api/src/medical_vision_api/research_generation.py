@@ -20,6 +20,7 @@ from sqlalchemy import text
 from .explainer import ExplainerConfig, ExplainerError, validate_url
 from .run_contract import LABELS, evidence_items, prose_sentences
 from .v27_answer_guidance import NUMBER, score_display
+from .vision_knowledge import KnowledgeClient
 
 Mode = Literal["local", "qwen", "knowledge"]
 FIVE_LABEL_CONTRACT = "five-label-v1"
@@ -244,6 +245,7 @@ class GenerationServices:
     isolated_scope: str = "isolated-research"
     five_label_followups: bool = False
     five_label_targets: frozenset[tuple[str, str]] | None = None
+    vision_knowledge: KnowledgeClient | None = None
 
     def __post_init__(self):
         if self.isolated is not None and (self.qwen is not None or self.knowledge is not None):
@@ -252,6 +254,11 @@ class GenerationServices:
             raise ValueError("isolated knowledge requires a source allowlist")
         if self.five_label_followups and self.knowledge is not None:
             raise ValueError("the five-label RAG adapter requires a separate verified contract")
+        if self.vision_knowledge is not None and (
+            not self.five_label_followups or not self.five_label_targets
+            or self.isolated and "knowledge" in self.isolated
+        ):
+            raise ValueError("Vision knowledge requires explicitly targeted five-label runs")
         if self.five_label_targets is not None and not self.five_label_followups:
             raise ValueError("target scope requires the five-label composer")
 

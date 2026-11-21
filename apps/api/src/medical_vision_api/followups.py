@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 import uuid
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Request
@@ -11,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
-from . import draft_followup_bases
+from . import draft_followup_bases, vision_knowledge
 from .comparison_followups import answer_comparison, comparison_references
 from .cursors import decode_cursor, encode_cursor
 from .followup_knowledge import answer_question
@@ -22,9 +23,11 @@ from .knowledge_retrieval import retrieve_by_label
 from .research_generation import (
     FIVE_LABEL_CONTRACT,
     Mode,
+    active_generation_session,
     five_label_payload,
     followup_payload,
     generated_followup,
+    ordered_references,
 )
 from .review_drafts import owned_base, owned_record
 from .revisions import source_snapshot
@@ -48,6 +51,7 @@ class Submission(BaseModel):
     quotes: list[Quote] = Field(default_factory=list, max_length=5)
     mode: Mode = "local"
     generation_contract: Literal["five-label-v1"] | None = None
+    parent_operation_id: uuid.UUID | None = None
 
     @field_validator("question", mode="before")
     @classmethod
@@ -161,7 +165,7 @@ def lock(conn, owner, run_id, key):
 def expire_pending(conn, owner, run_id, key):
     conn.execute(
         text(
-            "UPDATE vision_followup_turns SET status='failed',error_code='interrupted',finished_at=now() WHERE owner_id=:owner AND run_id=:run AND body_key=:key AND status='pending' AND created_at < now()-interval '30 seconds'"
+            "UPDATE vision_followup_turns SET status='failed',error_code='interrupted',finished_at=now() WHERE owner_id=:owner AND run_id=:run AND body_key=:key AND status='pending' AND created_at < now()-interval '30 seconds' AND NOT COALESCE((generation->'vision_knowledge'->>'dispatched')::boolean,false)"
         ),
         {"owner": owner, "run": run_id, "key": key},
     )
@@ -170,6 +174,11 @@ def expire_pending(conn, owner, run_id, key):
 def view_turn(row):
     generation = row.get("generation") or {}
     answer = row["answer"]
+    binding = generation.get(vision_knowledge.MARKER)
+    awaiting_receipt = (
+        row["status"] == "pending" and binding and binding["dispatched"]
+        and (binding.get("uncertain") or row["created_at"] < datetime.now(UTC) - timedelta(seconds=30))
+    )
     five_label = generation.get("contract") == FIVE_LABEL_CONTRACT
     if five_label and isinstance(answer, dict):
         answer = {**answer, "literature": [
@@ -180,7 +189,12 @@ def view_turn(row):
         "id": str(row["id"]),
         "operation_id": str(row["operation_id"]),
         "question": row["question"],
-        "status": row["status"],
+        "status": "awaiting_receipt" if awaiting_receipt else row["status"],
+        **({
+            "vision_knowledge": True,
+            "can_continue": row["status"] == "succeeded" and not answer["zero_hits"],
+            "knowledge_source": (generation.get("receipt") or {}).get("retrieval_source"),
+        } if binding else {}),
         "answer": answer,
         **({"generation_contract": FIVE_LABEL_CONTRACT} if five_label else {}),
         "error_code": row["error_code"],
@@ -372,13 +386,26 @@ def read_generation_citation(
             if scope["key"] != body_key:
                 raise HTTPException(409, "正文身份已变化")
             row = conn.execute(text("""
-                SELECT answer,generation FROM vision_followup_turns
+                SELECT answer,generation,operation_id FROM vision_followup_turns
                 WHERE id=:turn AND run_id=:run AND owner_id=:owner AND body_key=:key
                 AND requested_mode='knowledge' AND status='succeeded' AND NOT deleted
                 AND superseded_by IS NULL
             """), {"turn": turn_id, "run": run_id, "owner": owner, "key": body_key}).mappings().first()
         if not row or (row["generation"] or {}).get("contract") != FIVE_LABEL_CONTRACT:
             raise HTTPException(404, "引用不存在或无权访问")
+        if binding := row["generation"].get(vision_knowledge.MARKER):
+            frozen = next((item for item in row["answer"]["literature"] if item["id"] == citation_id), None)
+            if not frozen:
+                raise HTTPException(404, "引用不存在或无权访问")
+            still_bound = knowledge_binding(request, owner, run_id, base, body_key)
+            with request.app.state.engine.connect() as conn:
+                client = check_knowledge_revisit(conn, services, owner, run_id, binding, still_bound)
+            proof = next((item for item in row["generation"]["receipt"]["citations"]
+                          if item["citation_id"] == citation_id), None)
+            citation = vision_knowledge.resolve_citation(client, binding, row["operation_id"], frozen, proof)
+            with request.app.state.engine.connect() as conn:
+                check_knowledge_revisit(conn, services, owner, run_id, binding, still_bound)
+            return {"run_id": str(run_id), "turn_id": str(turn_id), "body_key": body_key, "citation": citation}
         if (not services or not services.five_label_for(owner, run_id) or not services.configured("knowledge")
                 or not services.grants.permits(str(owner), str(run_id), "knowledge", "revisit")):
             raise HTTPException(403, "本轮原文暂不可用或已撤权")
@@ -478,7 +505,7 @@ def list_turns(run_id: uuid.UUID, request: Request, base: str = "machine", histo
 
 
 def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expected_key=None,
-           reference=None, quotes=(), mode="local", services=None, generation_contract=None):
+           reference=None, quotes=(), mode="local", services=None, generation_contract=None, parent=None):
     scope = context(conn, run_id, user["id"], base)
     if expected_key is not None and expected_key != scope["key"]:
         raise HTTPException(409, "正文已变化，请重新选择")
@@ -506,6 +533,8 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
         )
         if original is None:
             raise HTTPException(404, "问题不存在或无权访问")
+        if (original["generation"] or {}).get(vision_knowledge.MARKER):
+            raise HTTPException(409, "请查看原操作，或从输入框主动提交新问题")
         question = original["question"]
         reference = original["focus"]
         mode = original["requested_mode"]
@@ -517,6 +546,7 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
                 "retry": str(retry_id) if retry_id else None,
                 **({"reference": reference} if reference else {}),
                 **({"quotes": [item.model_dump() for item in quotes]} if quotes else {}),
+                **({"parent": str(parent)} if parent else {}),
                 **({"mode": mode} if mode != "local" else {}),
                 **({"generation_contract": generation_contract} if generation_contract else {}),
             },
@@ -546,11 +576,16 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
         or original["superseded_by"] is not None
     ):
         raise HTTPException(409, "该问题不能重试")
+    rag = bool(mode == "knowledge" and services and services.vision_knowledge)
+    if parent is not None and not rag:
+        raise HTTPException(422, "只可沿获准的知识增强轮次续问")
     pending = conn.execute(
         text(
-            "SELECT EXISTS(SELECT 1 FROM vision_followup_turns WHERE owner_id=:owner AND run_id=:run AND body_key=:key AND status='pending')"
+            "SELECT EXISTS(SELECT 1 FROM vision_followup_turns WHERE owner_id=:owner AND run_id=:run "
+            "AND body_key=:key AND status='pending' AND "
+            "(:rag OR NOT COALESCE((generation->'vision_knowledge'->>'dispatched')::boolean,false)))"
         ),
-        {"owner": user["id"], "run": run_id, "key": scope["key"]},
+        {"owner": user["id"], "run": run_id, "key": scope["key"], "rag": rag},
     ).scalar_one()
     if pending:
         raise HTTPException(409, "请等待当前问题完成")
@@ -587,6 +622,13 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
         if retry_id is not None:
             generation = {key: original["generation"][key] for key in ("payload", "contract")
                           if key in original["generation"]}
+        elif rag:
+            labels = list(dict.fromkeys(([reference] if reference else []) + ordered_references(question)))
+            binding = vision_knowledge.prepare(
+                conn, services, user["id"], owned_record(conn, run_id, user["id"]), run_id, scope["key"],
+                operation_id, question, labels, parent,
+            )
+            generation = {"contract": FIVE_LABEL_CONTRACT, vision_knowledge.MARKER: binding}
         elif generation_contract or (services and services.five_label_for(user["id"], run_id)):
             if not services or not services.five_label_for(user["id"], run_id):
                 generation = {"contract": FIVE_LABEL_CONTRACT, "payload": {}}
@@ -650,16 +692,22 @@ def five_label_generation(conn, user, run_id, scope, question, mode, reference, 
 
 def execute(
     request, background, user, run_id, base, question, operation_id, retry_id=None,
-    expected_key=None, reference=None, quotes=(), mode="local", generation_contract=None,
+    expected_key=None, reference=None, quotes=(), mode="local", generation_contract=None, parent=None,
 ):
     services = request.app.state.generation_services
     try:
         with request.app.state.engine.begin() as conn:
             scope, turn_id, created, previous, question = submit(
                 conn, user, run_id, base, question, operation_id, retry_id, expected_key, reference, quotes,
-                mode, services, generation_contract
+                mode, services, generation_contract, parent
             )
-        if created and scope["requested_mode"] != "local":
+        generation = scope.get("generation") or {}
+        if created and vision_knowledge.MARKER in generation:
+            background.add_task(
+                vision_knowledge.dispatch, request.app.state.engine, user["id"], run_id, turn_id, scope["key"],
+                operation_id, generation, services, knowledge_binding(request, user["id"], run_id, base, scope["key"]),
+            )
+        elif created and scope["requested_mode"] != "local":
             background.add_task(
                 generated_followup, request.app.state.engine, run_id, user["id"], turn_id, base,
                 scope["key"], session_digest(request.cookies[COOKIE]), scope["requested_mode"],
@@ -685,6 +733,66 @@ def execute(
         raise HTTPException(503, "追问服务暂不可用") from exc
 
 
+def knowledge_binding(request, owner, run, base, body_key):
+    session_hash = session_digest(request.cookies[COOKIE])
+    services = request.app.state.generation_services
+
+    def still_bound(conn, binding, client):
+        if (request.app.state.generation_services is not services
+                or not active_generation_session(conn, owner, session_hash)):
+            return False
+        try:
+            scope = context(conn, run, owner, base)
+            record = owned_record(conn, run, owner)
+        except HTTPException:
+            return False
+        return scope["key"] == body_key and binding["scope"] == client.scope(owner, record, run, body_key)
+
+    return still_bound
+
+
+def check_knowledge_revisit(conn, services, owner, run, binding, still_bound):
+    client = vision_knowledge.scoped_client(services, owner, run)
+    if (not client or not services.grants.permits(str(owner), str(run), "knowledge", "revisit")
+            or not still_bound(conn, binding, client)):
+        raise HTTPException(403, "本轮知识权限已撤销或正文已变化")
+    return client
+
+
+@router.get("/research-runs/{run_id}/followup-receipts/{operation_id}")
+def read_followup_receipt(run_id: uuid.UUID, operation_id: uuid.UUID, request: Request, base: str, body_key: str):
+    owner = current(request)["id"]
+    services = request.app.state.generation_services
+    engine = request.app.state.engine
+    try:
+        with engine.connect() as conn:
+            scope = context(conn, run_id, owner, base)
+            if scope["key"] != body_key:
+                raise HTTPException(409, "正文身份已变化")
+            row = conn.execute(text("""
+                SELECT * FROM vision_followup_turns
+                WHERE operation_id=:op AND owner_id=:owner AND run_id=:run AND body_key=:body
+                  AND NOT deleted AND superseded_by IS NULL
+            """), {"op": operation_id, "owner": owner, "run": run_id, "body": body_key}).mappings().first()
+            binding = ((row["generation"] or {}).get(vision_knowledge.MARKER) if row else None)
+            if not binding:
+                raise HTTPException(404, "操作不存在或无权访问")
+            still_bound = knowledge_binding(request, owner, run_id, base, body_key)
+            client = check_knowledge_revisit(conn, services, owner, run_id, binding, still_bound)
+            if row["status"] != "pending" or not binding["dispatched"]:
+                return {"operation_id": str(operation_id), "status": row["status"], "turn": view_turn(row)}
+        answer, error = vision_knowledge.remote_result(client, binding, operation_id)
+        with engine.begin() as conn:
+            check_knowledge_revisit(conn, services, owner, run_id, binding, still_bound)
+            vision_knowledge.settle(conn, row["id"], row["generation"], answer, error)
+            updated = conn.execute(text("SELECT * FROM vision_followup_turns WHERE id=:id"),
+                                   {"id": row["id"]}).mappings().one()
+        turn = view_turn(updated)
+        return {"operation_id": str(operation_id), "status": turn["status"], "turn": turn}
+    except SQLAlchemyError as exc:
+        raise HTTPException(503, "回执暂不可用") from exc
+
+
 @router.post("/research-runs/{run_id}/followups", status_code=202)
 def create_turn(
     run_id: uuid.UUID,
@@ -700,7 +808,7 @@ def create_turn(
     return execute(
         request, background, user, run_id, body.base, body.question, operation_id,
         expected_key=body.body_key, reference=body.reference, quotes=body.quotes, mode=body.mode,
-        generation_contract=body.generation_contract,
+        generation_contract=body.generation_contract, parent=body.parent_operation_id,
     )
 
 
@@ -779,6 +887,7 @@ def record_turns(run_id: uuid.UUID, request: Request, cursor: str | None = None)
               ), attempts AS (
                 SELECT a.id,a.run_id,a.body_key,a.operation_id,a.question,
                   CASE WHEN a.status='pending' AND a.created_at < now()-interval '30 seconds'
+                       AND NOT COALESCE((a.generation->'vision_knowledge'->>'dispatched')::boolean,false)
                        THEN 'failed' ELSE a.status END AS status,
                   a.answer,a.error_code,a.created_at,a.quotes,a.retry_of,a.requested_mode,a.generation,'local' AS source
                 FROM vision_followup_turns a JOIN runs r ON r.id=a.run_id
@@ -862,8 +971,19 @@ def followup_modes(run_id: uuid.UUID, request: Request):
         raise HTTPException(503, "追问模式暂不可用") from exc
     modes = {}
     targeted = bool(services and services.five_label_for(owner, run_id))
+    new_knowledge = vision_knowledge.scoped_client(services, owner, run_id)
     for mode in ("qwen", "knowledge"):
-        if not services or not services.configured(mode):
+        if mode == "knowledge" and services and services.vision_knowledge:
+            if not targeted:
+                modes[mode] = "not_configured"
+            elif not new_knowledge or not (
+                services.grants.permits(str(owner), str(run_id), mode, "followup")
+                and services.grants.permits(str(owner), str(run_id), mode, "revisit")
+            ):
+                modes[mode] = "approval_required"
+            else:
+                modes[mode] = "isolated" if new_knowledge.transport is not None else "ready"
+        elif not services or not services.configured(mode):
             modes[mode] = "not_configured"
         elif not services.grants.permits(str(owner), str(run_id), mode, "followup"):
             modes[mode] = "not_configured" if services.five_label_targets is not None and not targeted else "approval_required"
@@ -874,4 +994,5 @@ def followup_modes(run_id: uuid.UUID, request: Request):
     e3_enabled = owner in keys.owners if keys else pilot and str(owner) in pilot.actors
     return {"run_id": str(run_id), "modes": modes,
             **({"composer": FIVE_LABEL_CONTRACT} if targeted else {}),
+            **({"vision_knowledge": True} if targeted and services.vision_knowledge else {}),
             **({"e3_pilot": True} if e3_enabled else {})}
