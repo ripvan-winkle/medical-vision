@@ -48,6 +48,7 @@ type Props = {
   sourceVerified: boolean;
   onHistorySaved: (content: DraftContent, operationId: string) => void;
   onStatusChange?: (status: string) => void;
+  onHistorySaveStatus?: (status: "saving" | "needs_attention") => void;
   captureSaveProof: () => FrozenSave["proof"];
   onConfirmedSave: (
     frozen: FrozenSave,
@@ -85,6 +86,7 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
       sourceVerified,
       onHistorySaved,
       onStatusChange,
+      onHistorySaveStatus,
       captureSaveProof,
       onConfirmedSave,
     },
@@ -129,6 +131,9 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
                   : "正式版本状态核对中";
       onStatusChange?.(label);
     }, [state, head, onStatusChange]);
+    useEffect(() => {
+      if (historyIntent.current) onHistorySaveStatus?.(state === "sending" ? "saving" : "needs_attention");
+    }, [state, message, onHistorySaveStatus]);
 
     async function request(
       path: string,

@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Drawer, Empty, Tooltip } from "antd";
-import { ArrowUpOutlined, BookOutlined, ThunderboltOutlined } from "@ant-design/icons";
+import { ArrowUpOutlined, BookOutlined, CopyOutlined, ThunderboltOutlined } from "@ant-design/icons";
 import { Link } from "react-router";
 import { useDraftMemory } from "./DraftMemory";
 import { SummaryButton } from "./SummaryButton";
 import { request } from "./identity";
-import { Alert, Button, Disclosure, Input, Select, SurfaceCard } from "./ui-contract/components";
+import { Alert, Button, Disclosure, Input, Select, SurfaceCard, Tag } from "./ui-contract/components";
 import "./followups.css";
 import { FollowupSources } from "./FollowupSources";
 import { canonicalLabels } from "./Review";
@@ -46,6 +46,25 @@ function canSummarizeAnswer(turn: Turn) {
           /^K[1-5]$/.test(reference) && answer.knowledge_refs?.some(source => source.reference === reference)
         ),
       ));
+}
+
+function CopyAnswerButton({ answer }: { answer: string }) {
+  const [status, setStatus] = useState("");
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(answer);
+      setStatus("已复制回答");
+    } catch {
+      setStatus("复制失败，请选中回答正文复制");
+    }
+  }
+
+  return <span className="followup-copy-answer">
+    <Tooltip title="复制回答">
+      <Button type="text" size="small" icon={<CopyOutlined />} aria-label="复制回答" onClick={() => void copy()} />
+    </Tooltip>
+    <span role="status">{status}</span>
+  </span>;
 }
 
 type Response = { run_id: string; base: string; label: string; body_key: string; read_only?: boolean; sample_questions?: string[]; items: Turn[] };
@@ -689,7 +708,6 @@ export function Followups({
       {modeControls && <div className="generation-mode-controls">{modeControls}</div>}
       <div className="followup-composer-meta">
         {recordId && <span>当前模式 {generationModeLabels[mode]}</span>}
-        <span>{question.length} / 500</span>
       </div>
       <Tooltip title="发送问题">
         <Button type="primary" htmlType="submit" shape="circle" icon={<ArrowUpOutlined />}
@@ -705,7 +723,9 @@ export function Followups({
         `${activeReference} 的${canonicalLabels[activeReference]}是什么意思？`,
         `${activeReference} 和样例原标注如何对照？`,
       ].map(text => (
-        <Button size="small" key={text} disabled={pending} onClick={() => setQuestion(text)}>{text}</Button>
+        <button type="button" className="followup-suggestion" key={text} disabled={pending} onClick={() => setQuestion(text)}>
+          <Tag>{text}</Tag>
+        </button>
       ))}
     </div>
     {notice && <p role="alert">{notice}</p>}
@@ -837,6 +857,7 @@ export function Followups({
               const turnRun = turn.run_id ?? runId, turnBase = turn.base ?? base;
               const sameBody = turnRun === runId && (!turn.body_key || turn.body_key === current.value?.body_key);
               const generatedTurn = !!turn.requested_mode && turn.requested_mode !== "local";
+              const answer = turn.status === "succeeded" || turn.status === "approved" ? turn.answer : null;
               const turnRoot = `/api/research-runs/${turnRun}/followups`;
               return (
               <article className="followup-turn" key={turn.id} tabIndex={compact ? -1 : undefined}
@@ -845,6 +866,7 @@ export function Followups({
                 <p className="followup-turn-source">
                   {turn.run_number ? `第 ${turn.run_number} 次运行 · ` : ""}{turn.label ?? current.value?.label}
                   {turnRun !== runId && <> · <Link to={`/runs/${turnRun}`}>打开来源运行</Link></>}
+                  {answer && <span> · <strong>回答来源</strong> · {turn.source === "legacy" ? "历史试验" : generatedTurn ? generationModeLabels[turn.executed_mode ?? "local"] : "本地规则"}</span>}
                 </p>
                 {generatedTurn && <p>本轮模式 {generationModeLabels[turn.executed_mode ?? turn.requested_mode ?? "local"]}
                   {turn.generation_origin === "isolated" ? "（隔离测试）" : ""}
@@ -881,17 +903,17 @@ export function Followups({
                     </>}
                   </>
                 )}
-                {(turn.status === "succeeded" || turn.status === "approved") && turn.answer && (
+                {answer && (
                   <>
-                    <p className="followup-answer-source"><strong>回答来源</strong> · {turn.source === "legacy" ? "历史试验" : generatedTurn ? generationModeLabels[turn.executed_mode ?? "local"] : "本地规则"}</p>
                     <p className="followup-message-answer research-sentence-text"
                       data-quote-reference={turn.id}
-                      data-quote-kind="answer" data-quote-base={turnBase} data-quote-run={turnRun}>{turn.answer.text}</p>
-                    {generatedTurn && <GenerationSources evidence={turn.answer.evidence ?? []}
-                      literature={turn.answer.literature ?? []} noHits={turn.answer.zero_hits}
+                      data-quote-kind="answer" data-quote-base={turnBase} data-quote-run={turnRun}>{answer.text}</p>
+                    <CopyAnswerButton answer={answer.text} />
+                    {generatedTurn && <GenerationSources evidence={answer.evidence ?? []}
+                      literature={answer.literature ?? []} noHits={answer.zero_hits}
                       onEvidence={turnRun === runId ? onEvidence : undefined} />}
                     {sameBody && !generatedTurn && canSummarizeAnswer(turn) && <SummaryButton runId={runId} base={base} bodyKey={current?.value?.body_key} kind="answer" turnId={turn.id} onIdentityFailure={onIdentityFailure} />}
-                    {sameBody && !generatedTurn && turn.source !== "legacy" && (turn.answer.references ?? [])
+                    {sameBody && !generatedTurn && turn.source !== "legacy" && (answer.references ?? [])
                       .filter((x) => /^E[1-5]$/.test(x))
                       .map((x) => (
                         <Button key={x} onClick={() => {
@@ -903,7 +925,7 @@ export function Followups({
                           查看 {x} 依据
                         </Button>
                       ))}
-                    {sameBody && !generatedTurn && turn.source !== "legacy" && (turn.answer.references ?? [])
+                    {sameBody && !generatedTurn && turn.source !== "legacy" && (answer.references ?? [])
                       .filter((x) => /^K[1-5]$/.test(x))
                       .map((x) => (
                         <Button
@@ -913,7 +935,7 @@ export function Followups({
                           查看 {x} 原文
                         </Button>
                       ))}
-                    {turn.answer.sample_source && <Button onClick={() => {
+                    {answer.sample_source && <Button onClick={() => {
                       if (turn.answer?.sample_source) setSampleSource({ scope, sample: turn.answer.sample_source });
                     }}>查看本例原标注</Button>}
                   </>

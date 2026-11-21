@@ -26,6 +26,29 @@
   gap: 8px;
   margin-bottom: 16px;
 }
+.followup-suggestion {
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.followup-suggestion .ant-tag {
+  display: block;
+  margin: 0;
+  padding: 4px 10px;
+  border-radius: inherit;
+  white-space: normal;
+}
+.followup-suggestion:not(:disabled):is(:hover, :focus-visible) .ant-tag {
+  color: var(--color-primary);
+  border-color: var(--color-primary-border);
+  background: var(--color-primary-soft);
+}
+.followup-suggestion:disabled { cursor: not-allowed; opacity: 0.6; }
 .followups-composer {
   display: grid;
   gap: var(--space-2);
@@ -162,7 +185,6 @@
 .followups-conversation-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .followups-conversation-toolbar > .ant-btn { margin-inline-start: auto; }
 .followups-full .followups-suggestions { justify-content: flex-start; margin-bottom: var(--space-2); }
-.followups-full .followups-suggestions .ant-btn { white-space: normal; height: auto; max-width: 100%; }
 .followups .followup-turn {
   display: flex;
   flex-wrap: wrap;
@@ -190,7 +212,14 @@
   border-radius: var(--radius-lg);
   padding: 10px 12px;
 }
-.followup-answer-source { color: var(--color-text-muted); font-size: 12px; }
+.followup-copy-answer {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+.followup-copy-answer > span:not(:empty) { margin-inline-start: var(--space-1); }
 
 @media (max-width: 960px) {
   .followups-full .followups-layout { grid-template-columns: minmax(0, 1fr); }

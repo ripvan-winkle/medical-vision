@@ -1,3 +1,4 @@
+import { Modal, Space } from "antd";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { carryRecordList } from "./recordQuery";
@@ -131,8 +132,8 @@ function DraftReview({
   const [discardStatus,setDiscardStatus] = useState<"unknown"|"missing"|null>(null);
   const pendingDiscard = useRef<{key:string; frozen:MemoryDraft; generation:number}|null>(null);
   const [historyError, setHistoryError] = useState("");
+  const [historySaveStatus, setHistorySaveStatus] = useState<"saving" | "needs_attention" | null>(null);
   const saveRef = useRef<FormalSaveHandle>(null);
-  const historyDialogRef = useRef<HTMLDivElement>(null);
   const destination = useRef<NavigationTarget>({
     to: `/runs/${runId}/history`,
   });
@@ -162,9 +163,6 @@ function DraftReview({
   const busy = useRef(false);
   const entryRef = useRef<MemoryDraft | null>(null);
   const baseUrl = `/api/research-runs/${runId}`;
-  useEffect(() => {
-    if (historyPrompt) historyDialogRef.current?.focus();
-  }, [historyPrompt]);
   const setCurrent = useCallback(
     (value: MemoryDraft) => {
       entryRef.current = value;
@@ -552,16 +550,18 @@ function DraftReview({
       ) {
         destination.current = target;
         setEmptyExit(true);
-      } else target.rejectWithoutPrompt?.();
-      onRequestAttention?.();
+      } else {
+        target.rejectWithoutPrompt?.();
+        onRequestAttention?.();
+      }
       return true;
     }
     const unsettled = () => tentativeRef.current || busy.current || readMarker(runId) || readSaveMarker(runId);
     const showProtection = () => {
       destination.current = target;
       setHistoryError("");
+      setHistorySaveStatus(null);
       setHistoryPrompt(true);
-      onRequestAttention?.();
     };
     const signal = life.current?.signal;
     const historyPath = `/runs/${runId}/history`;
@@ -908,6 +908,70 @@ function DraftReview({
       });
     return () => { controller.abort(); untrack(); };
   }, [active, owner, runId, comparisonId, copyBasis, comparisonScope, latest?.is_current_run, onIdentityFailure, track]);
+  function cancelHistory() {
+    if (historyBusy) return;
+    if (pendingDiscard.current) {
+      setHistoryError("请先查询放弃结果，避免误清除草稿。");
+      return;
+    }
+    saveRef.current?.cancelHistory();
+    historySaveGeneration.current = null;
+    historySaveOperation.current = null;
+    historySourceGeneration.current = null;
+    destination.current.cancel?.();
+    setHistoryPrompt(false);
+  }
+
+  const opensHistory = destination.current.to.includes(`/runs/${runId}/history`);
+  const navigationPrompt = <Modal
+    open={historyPrompt}
+    title={opensHistory ? "切换历史前处理草稿" : "离开前处理草稿"}
+    onCancel={cancelHistory}
+    mask={{ closable: false }}
+    closable={!historyBusy}
+    footer={
+      <Space wrap>
+        <Button disabled={historyBusy} onClick={cancelHistory}>取消</Button>
+        <Button danger disabled={historyBusy || historySaveStatus === "saving" || discardStatus === "unknown"}
+          onClick={() => void discardForHistory()}>
+          {opensHistory ? "放弃草稿并查看历史" : "放弃草稿并继续"}
+        </Button>
+        <Button type="primary"
+          loading={historySaveStatus === "saving"}
+          disabled={tentative || historyBusy || Boolean(discardStatus) ||
+            busy.current || Boolean(readMarker(runId)) || Boolean(readSaveMarker(runId))}
+          onClick={() => {
+            historySaveGeneration.current = generation.current;
+            historySourceGeneration.current = sourceGeneration.current.number;
+            const error = saveRef.current
+              ? saveRef.current.saveForHistory(destination.current.kind === "reanalyze")
+              : "正式保存尚未就绪，请稍后重试。";
+            setHistoryError(error ?? "");
+            historySaveOperation.current = saveOperation.current;
+            if (error) setHistorySaveStatus(null);
+            else {
+              setHistorySaveStatus("saving");
+              onRequestAttention?.();
+            }
+          }}>
+          {opensHistory ? "保存后查看历史" : "保存后继续"}
+        </Button>
+      </Space>
+    }
+  >
+    {destination.current.kind === "reanalyze" && <p>正在处理原运行的草稿。处理成功后可确认发起重新分析。</p>}
+    <p>当前草稿可能包含未保存或已同步内容。请选择保存后继续，或放弃当前草稿并继续。</p>
+    {historyError && <p role="alert">{historyError}</p>}
+    {historySaveStatus === "saving" && <p role="status">正在保存版本，确认后会继续打开目标页面。</p>}
+    {historySaveStatus === "needs_attention" && <p role="alert">保存尚未完成。可取消弹窗，在人工复核区查看状态并处理。</p>}
+    {tentative && <p role="status">当前有尚未应用的句子。请先应用修改，再保存后离开。</p>}
+    {discardStatus === "unknown" && <Button disabled={historyBusy} onClick={() => void discardForHistory(true)}>查询放弃结果</Button>}
+    {discardStatus === "missing" && <p>原放弃请求尚未查到，可使用同一标识重试。</p>}
+  </Modal>;
+  function cancelEmptyExit() {
+    destination.current.cancel?.();
+    setEmptyExit(false);
+  }
   if (
     active &&
     owner &&
@@ -931,22 +995,21 @@ function DraftReview({
         <Button onClick={queryAgain}>
           {mode === "unknown_suspended" ? "查询原操作" : "重新查询草稿"}
         </Button>
-        {emptyExit && (
-          <div role="dialog" aria-label="草稿服务不可用时离开">
-            <p>
-              尚未读取到草稿，本页没有本地输入或待确认操作。可以离开，或留在此处重试；服务端是否存在草稿尚未确认。
-            </p>
-            <Button
-              onClick={() => {
-                setEmptyExit(false);
-                resumeNavigation();
-              }}
-            >
-              确认离开
-            </Button>
-            <Button onClick={() => { destination.current.cancel?.(); setEmptyExit(false); }}>留在此处</Button>
-          </div>
-        )}
+        {navigationPrompt}
+        <Modal
+          open={emptyExit}
+          title="草稿服务不可用时离开"
+          onCancel={cancelEmptyExit}
+          mask={{ closable: false }}
+          cancelText="留在此处"
+          okText="确认离开"
+          onOk={() => {
+            setEmptyExit(false);
+            resumeNavigation();
+          }}
+        >
+          <p>尚未读取到草稿，本页没有本地输入或待确认操作。可以离开，或留在此处重试。服务端是否存在草稿尚未确认。</p>
+        </Modal>
       </div>
     );
   if (
@@ -963,6 +1026,8 @@ function DraftReview({
         title="此运行已有更新的 Run。可查看本页已有输入和历史版本。"/></>} />;
   }
   return (
+    <>
+    {navigationPrompt}
     <Review
       key={`${runId}:${resetKey}:${latest?.base ?? ""}`}
       originals={originals}
@@ -1013,6 +1078,7 @@ function DraftReview({
             sentencePending={tentative}
             sourceVerified={originalsCurrent && latest?.base === entry.base}
             onHistorySaved={historySaved}
+            onHistorySaveStatus={setHistorySaveStatus}
             captureSaveProof={captureSaveProof}
             onConfirmedSave={confirmedSave}
             onStatusChange={onFormalStatusChange}
@@ -1025,77 +1091,6 @@ function DraftReview({
               window.dispatchEvent(new CustomEvent("vision-summary-change", { detail }));
             }} />
           </details>
-          )}
-          {historyPrompt && (
-            <div
-              ref={historyDialogRef}
-              tabIndex={-1}
-              role="dialog"
-              aria-label={
-                destination.current.to.includes(`/runs/${runId}/history`)
-                  ? "切换历史前处理草稿"
-                  : "离开前处理草稿"
-              }
-            >
-              {destination.current.kind === "reanalyze" && <p>正在处理原运行的草稿。处理成功后可确认发起重新分析。</p>}
-              <p>
-                当前草稿可能包含未保存或已同步内容。保存后继续，或明确放弃当前草稿；其他标签的新草稿不会被覆盖。
-              </p>
-              {historyError && <p role="alert">{historyError}</p>}
-              {tentative && <p role="status">当前有尚未应用的句子。请先留在此处并应用修改，再保存后离开。</p>}
-              <Button
-                disabled={
-                  tentative || historyBusy || Boolean(discardStatus) ||
-                  busy.current ||
-                  Boolean(readMarker(runId)) ||
-                  Boolean(readSaveMarker(runId))
-                }
-                onClick={() => {
-                  historySaveGeneration.current = generation.current;
-                  historySourceGeneration.current =
-                    sourceGeneration.current.number;
-                  const error = saveRef.current
-                    ? saveRef.current.saveForHistory(destination.current.kind === "reanalyze")
-                    : "正式保存尚未就绪，请稍后重试。";
-                  if (error) setHistoryError(error);
-                  else setHistoryError("");
-                  historySaveOperation.current = saveOperation.current;
-                }}
-              >
-                {destination.current.to.includes(`/runs/${runId}/history`)
-                  ? "保存后查看历史"
-                  : "保存后继续"}
-              </Button>
-              {discardStatus === "unknown" && <Button disabled={historyBusy} onClick={()=>void discardForHistory(true)}>查询放弃结果</Button>}
-              {discardStatus === "missing" && <p>原放弃请求尚未查到，可使用同一标识重试。</p>}
-              <Button
-                disabled={historyBusy || discardStatus === "unknown"}
-                onClick={() => void discardForHistory()}
-              >
-                {destination.current.to.includes(`/runs/${runId}/history`)
-                  ? "放弃草稿并查看历史"
-                  : "放弃草稿并继续"}
-              </Button>
-              <Button
-                disabled={historyBusy}
-                onClick={() => {
-                  saveRef.current?.cancelHistory();
-                  if (pendingDiscard.current) {
-                    destination.current.cancel?.();
-                    setHistoryError("请先查询放弃结果，避免误清除草稿。");
-                    return;
-                  }
-                  historySaveGeneration.current = null;
-                  historySaveOperation.current = null;
-                  historySourceGeneration.current = null;
-                  destination.current.cancel?.();
-                  setHistoryPrompt(false);
-                  document.getElementById("history-open")?.focus();
-                }}
-              >
-                取消
-              </Button>
-            </div>
           )}
           {mode === "unknown" && (
             <>
@@ -1133,5 +1128,6 @@ function DraftReview({
         </div>
       }
     />
+    </>
   );
 }

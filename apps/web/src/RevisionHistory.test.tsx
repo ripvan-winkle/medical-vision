@@ -10,6 +10,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { useEffect } from "react";
+import { ConfigProvider } from "antd";
 import { createMemoryRouter, MemoryRouter, Route, RouterProvider, Routes, useNavigate } from "react-router";
 import { HistoryNavigationGuard } from "./HistoryNavigationGuard";
 import {
@@ -73,21 +74,23 @@ function Editor() {
 }
 function mountReportEditor(entry = workspacePath) {
   return render(
-    <MemoryRouter initialEntries={[entry]}>
-      <DraftMemoryProvider>
-        <Routes>
-          <Route path={workspacePath} element={<Editor />} />
-          <Route
-            path="/runs/:id/history/:revisionId"
-            element={<p>已返回历史版本</p>}
-          />
-          <Route
-            path="/runs/:id/history/:revisionId/report"
-            element={<Report onIdentityFailure={() => {}} />}
-          />
-        </Routes>
-      </DraftMemoryProvider>
-    </MemoryRouter>,
+    <ConfigProvider theme={{ token: { motion: false } }}>
+      <MemoryRouter initialEntries={[entry]}>
+        <DraftMemoryProvider>
+          <Routes>
+            <Route path={workspacePath} element={<Editor />} />
+            <Route
+              path="/runs/:id/history/:revisionId"
+              element={<p>已返回历史版本</p>}
+            />
+            <Route
+              path="/runs/:id/history/:revisionId/report"
+              element={<Report onIdentityFailure={() => {}} />}
+            />
+          </Routes>
+        </DraftMemoryProvider>
+      </MemoryRouter>
+    </ConfigProvider>,
   );
 }
 function mountEditor() {
@@ -176,7 +179,7 @@ it.each([
     );
     if (choice === "取消") {
       expect(input.value).toBe("本轮草稿");
-      expect(screen.queryByRole("dialog")).toBeNull();
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     } else {
       await screen.findByRole("dialog", { name: "报告预览" });
       fireEvent.click(screen.getByRole("button", { name: "Close" }));

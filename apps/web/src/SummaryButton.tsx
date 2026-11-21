@@ -131,6 +131,8 @@ export function SummaryButton({
   return (
     <>
       <Button
+        color={kind === "answer" ? "primary" : undefined}
+        variant={kind === "answer" ? "text" : undefined}
         disabled={!active || !bodyKey || busy}
         onClick={() => void change()}
       >

@@ -71,6 +71,8 @@ it("suggestion is editable, explicit submission creates one local turn", async (
   );
   const op = "id-fixed";
   vi.stubGlobal("crypto", { randomUUID: () => op });
+  const copy = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText: copy } });
   render(<Followups {...props} />);
   await screen.findByText("当前正文还没有追问。");
   fireEvent.click(screen.getByRole("button", { name: "E1 的分数和来源是什么？" }));
@@ -80,6 +82,9 @@ it("suggestion is editable, explicit submission creates one local turn", async (
   });
   fireEvent.click(screen.getByRole("button", { name: "发送问题" }));
   await screen.findByText("未经校准");
+  fireEvent.click(screen.getByRole("button", { name: "复制回答" }));
+  await screen.findByText("已复制回答");
+  expect(copy).toHaveBeenCalledWith("未经校准");
   expect(posts).toBe(1);
   fireEvent.click(screen.getByRole("button", { name: "查看 E1 依据" }));
   expect(props.onEvidence).toHaveBeenCalledWith("E1");
