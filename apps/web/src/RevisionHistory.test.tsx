@@ -8,6 +8,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { useEffect } from "react";
 import { ConfigProvider } from "antd";
@@ -177,6 +178,8 @@ it.each([
         name: choice === "取消" ? /取\s*消/ : choice,
       }),
     );
+    if (choice.startsWith("放弃"))
+      fireEvent.click(screen.getByRole("button", { name: "确认放弃并继续" }));
     if (choice === "取消") {
       expect(input.value).toBe("本轮草稿");
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -276,6 +279,7 @@ it("keeps synchronized draft when discard CAS reports another tab changed it", a
   ).toBe("旧草稿");
   fireEvent.click(screen.getByRole("button", { name: "查看正式版本历史" }));
   fireEvent.click(await screen.findByRole("button", { name: "放弃草稿并查看历史" }));
+  fireEvent.click(screen.getByRole("button", { name: "确认放弃并继续" }));
   await screen.findByText(/无法确认放弃草稿/);
   expect(screen.queryByText("历史已打开")).toBeNull();
   expect(
@@ -313,6 +317,7 @@ it("keeps later local input when synchronized discard completes late", async () 
   await openLungReviewEditor();
   fireEvent.click(screen.getByRole("button", { name: "查看正式版本历史" }));
   fireEvent.click(await screen.findByRole("button", { name: "放弃草稿并查看历史" }));
+  fireEvent.click(screen.getByRole("button", { name: "确认放弃并继续" }));
   fireEvent.change(await openLungReviewEditor(), {
     target: { value: "后续输入" },
   });
@@ -572,7 +577,9 @@ it.each(["history", "report"])(
       ).toBe(false),
     );
     fireEvent.click(screen.getByRole("button", { name: "保存后查看历史" }));
-    expect(await screen.findByText(/保存结果未知/)).toBeTruthy();
+    const dialog = within(screen.getByRole("dialog", { name: "切换历史前处理草稿" }));
+    expect(await dialog.findByText(/保存结果未知/)).toBeTruthy();
+    expect(dialog.getByRole("button", { name: "查询原保存结果" })).toBeTruthy();
     expect(sessionStorage.getItem("vision-save-pending:run-a")).toBeTruthy();
     expect(screen.queryByText("历史已打开")).toBeNull();
     expect(screen.queryByRole("dialog", { name: "报告预览" })).toBeNull();
@@ -682,10 +689,13 @@ it("guards an ordinary page link and preserves the input on cancel", async () =>
   expect(screen.queryByText("记录页已打开")).toBeNull();
   fireEvent.click(screen.getByRole("link", { name: "离开工作区" }));
   fireEvent.click(screen.getByRole("button", { name: "放弃草稿并继续" }));
+  expect(screen.getByRole("dialog", { name: "确认放弃本次草稿" })).toBeTruthy();
+  expect(screen.queryByText("记录页已打开")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "确认放弃并继续" }));
   expect(await screen.findByText("记录页已打开")).toBeTruthy();
 });
 
-it.each([201, 409, 500])(
+it.each([201, 403, 409, 500])(
   "ordinary page navigation after save returns %s",
   async (saveStatus) => {
     const mock = vi.fn((path: string, options?: RequestInit) => {
@@ -737,8 +747,8 @@ it.each([201, 409, 500])(
           mock.mock.calls.some(([, options]) => options?.method === "POST"),
         ).toBe(true),
       );
-      await screen.findByText(
-        saveStatus === 409 ? /正式版本已变化/ : /保存结果未知/,
+      await within(screen.getByRole("dialog", { name: "离开前处理草稿" })).findByText(
+        saveStatus === 403 ? /拒绝了保存请求（403）/ : saveStatus === 409 ? /正式版本已变化/ : /保存结果未知/,
       );
       expect(screen.queryByText("记录页已打开")).toBeNull();
       expect(
@@ -746,8 +756,35 @@ it.each([201, 409, 500])(
           .value,
       ).toBe("待保存");
     }
+    if (saveStatus === 403) {
+      expect(sessionStorage.getItem("vision-save-pending:run-a")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "放弃草稿并继续" }));
+      expect(screen.queryByText("记录页已打开")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "确认放弃并继续" }));
+      expect(await screen.findByText("记录页已打开")).toBeTruthy();
+    }
   },
 );
+
+it("opens the requested page when the automatic lookup confirms a lost save receipt", async () => {
+  const response = { outcome: "created", revision: { id: "v1", number: 1, saved_at: "now" } };
+  const mock = vi.fn((path: string, options?: RequestInit) => {
+    if (path.endsWith("/revisions") && options?.method === "POST") return Promise.reject(new Error("connection lost"));
+    if (path.includes("/revision-operations/")) return reply({ lookup: "resolved", receipt: response });
+    if (path.endsWith("/revision-head")) return reply({ latest: null, content: null, source_digest: base });
+    if (path.endsWith("/draft")) return reply({ base, draft: null });
+    return reply({ stages: [{ name: "explanation", result: { items: originals } }] });
+  });
+  vi.stubGlobal("fetch", mock);
+  mountEditor();
+  fireEvent.change(await openLungReviewEditor(), { target: { value: "已提交的草稿" } });
+  await waitFor(() => expect((screen.getByRole("button", { name: "保存版本" }) as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(screen.getByRole("link", { name: "离开工作区" }));
+  fireEvent.click(screen.getByRole("button", { name: "保存后继续" }));
+  expect(await screen.findByText("记录页已打开")).toBeTruthy();
+  expect(mock.mock.calls.filter(([, options]) => options?.method === "POST")).toHaveLength(1);
+  expect(mock.mock.calls.filter(([path]) => path.includes("/revision-operations/"))).toHaveLength(1);
+});
 
 it.each(["取消", "保存后继续", "放弃草稿并继续"])(
   "handles browser back with a draft: %s",
@@ -766,6 +803,8 @@ it.each(["取消", "保存后继续", "放弃草稿并继续"])(
     expect(screen.getByRole("dialog", { name: "离开前处理草稿" })).toBeTruthy();
     if (choice === "保存后继续") await waitFor(() => expect((screen.getByRole("button", { name: "保存版本" }) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(screen.getByRole("button", { name: choice === "取消" ? /取\s*消/ : choice }));
+    if (choice.startsWith("放弃"))
+      fireEvent.click(screen.getByRole("button", { name: "确认放弃并继续" }));
     if (choice === "取消") {
       expect(router.state.location.pathname).toBe(workspacePath);
       expect(input.value).toBe("浏览器后退草稿");

@@ -48,7 +48,7 @@ type Props = {
   sourceVerified: boolean;
   onHistorySaved: (content: DraftContent, operationId: string) => void;
   onStatusChange?: (status: string) => void;
-  onHistorySaveStatus?: (status: "saving" | "needs_attention") => void;
+  onHistorySaveStatus?: (status: FormalSaveStatus) => void;
   captureSaveProof: () => FrozenSave["proof"];
   onConfirmedSave: (
     frozen: FrozenSave,
@@ -60,6 +60,14 @@ type Props = {
 export type FormalSaveHandle = {
   saveForHistory: (reanalyze?:boolean) => string | null;
   cancelHistory: () => void;
+  query: () => Promise<void>;
+  replay: () => void;
+  refresh: () => void;
+};
+export type FormalSaveStatus = {
+  phase: "loading" | "ready" | "sending" | "checking" | "unknown" | "conflict" | "unavailable";
+  message: string;
+  canReplay: boolean;
 };
 
 function focusReviewField(id: string) {
@@ -94,9 +102,7 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
   ) {
     const { owner, active, epoch, track, saves } = useDraftMemory()!;
     const [head, setHead] = useState<Head | null>(null);
-    const [state, setState] = useState<
-      "loading" | "ready" | "sending" | "unknown" | "conflict" | "unavailable"
-    >("loading");
+    const [state, setState] = useState<FormalSaveStatus["phase"]>("loading");
     const [message, setMessage] = useState("");
     const [queried, setQueried] = useState(false);
     const life = useRef<AbortController | null>(null);
@@ -114,13 +120,15 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
     const confirmedCallback = useRef(onConfirmedSave);
     confirmedCallback.current = onConfirmedSave;
     const root = `/api/research-runs/${runId}`;
+    const pending = saves.get(runId);
+    const canReplay = queried && pending?.owner === owner && pending?.frozen.key === readSaveMarker(runId)?.key;
     useEffect(() => {
       const label =
         state === "ready" && head
           ? head.latest
             ? `正式版本 v${head.latest.number} 已保存`
             : "尚无正式版本"
-          : state === "sending"
+          : state === "sending" || state === "checking"
             ? "正式版本保存中"
             : state === "unknown"
               ? "正式保存结果未知"
@@ -132,8 +140,8 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
       onStatusChange?.(label);
     }, [state, head, onStatusChange]);
     useEffect(() => {
-      if (historyIntent.current) onHistorySaveStatus?.(state === "sending" ? "saving" : "needs_attention");
-    }, [state, message, onHistorySaveStatus]);
+      onHistorySaveStatus?.({ phase: state, message, canReplay });
+    }, [state, message, canReplay, onHistorySaveStatus]);
 
     async function request(
       path: string,
@@ -156,7 +164,7 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
     }
     async function refresh(signal: AbortSignal, initialize = false) {
       const seq = ++sequence.current;
-      const response = await request("/revision-head", signal);
+      const response = await request("/revision-head", AbortSignal.any([signal, AbortSignal.timeout(10_000)]));
       if (!response.ok) throw new Error("head");
       const next = (await response.json()) as Head;
       if (signal.aborted || seq !== sequence.current) return;
@@ -234,8 +242,10 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
             ? `内容未变化，仍为人工 v${receipt.revision.number}。`
             : "与机器原稿一致，没有生成正式版本。";
       setQueried(false);
+      let headRefreshed = false;
       try {
         const refreshed = await refresh(signal);
+        headRefreshed = true;
         if (
           !signal.aborted &&
           frozen &&
@@ -253,17 +263,13 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
         if (signal.aborted) return;
         setState("ready");
         setMessage(savedMessage);
-        if (
-          !signal.aborted &&
-          historyIntent.current === key &&
-          frozen &&
-          !changed
-        ) {
-          historyIntent.current = null;
-          historyCallback.current(frozen.localContent, frozen.key);
-        }
       } catch {
         if (!signal.aborted) setState("unavailable");
+      }
+      if (!signal.aborted && historyIntent.current === key && frozen && !changed &&
+          (headRefreshed || frozen.body.reanalysis_draft_revision === undefined)) {
+        historyIntent.current = null;
+        historyCallback.current(frozen.localContent, frozen.key);
       }
     }
     async function send(frozen: FrozenSave) {
@@ -271,12 +277,24 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
       if (!signal || signal.aborted || !owner || inFlight.current) return;
       inFlight.current = true;
       setState("sending");
+      let reconcile = false;
       try {
-        const response = await request("/revisions", signal, {
+        const response = await request("/revisions", AbortSignal.any([signal, AbortSignal.timeout(10_000)]), {
           method: "POST",
           headers: { "Idempotency-Key": frozen.key },
           body: JSON.stringify(frozen.body),
         });
+        if (response.status === 403 || response.status === 400) {
+          if (!finish(frozen.key)) {
+            setState("unknown");
+            return;
+          }
+          setMessage(response.status === 403
+            ? "服务拒绝了保存请求（403）。请确认正在使用影像工作台的正式入口后重试，草稿已保留。"
+            : "服务拒绝了保存请求（400），草稿已保留。");
+          setState("ready");
+          return;
+        }
         const result = await response.json();
         if (signal.aborted) return;
         if (
@@ -328,13 +346,16 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
         }
         setState("unknown");
         setQueried(false);
+        reconcile = historyIntent.current === frozen.key;
       } catch {
         if (!signal.aborted) {
           setState("unknown");
           setQueried(false);
+          reconcile = historyIntent.current === frozen.key;
         }
       } finally {
         inFlight.current = false;
+        if (reconcile) void query();
       }
     }
     function save(forHistory = false, reanalyze = false): string | null {
@@ -398,6 +419,9 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
       cancelHistory: () => {
         historyIntent.current = null;
       },
+      query,
+      replay,
+      refresh: reloadHead,
     }));
     async function query() {
       const signal = life.current?.signal,
@@ -412,10 +436,11 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
       )
         return;
       inFlight.current = true;
+      setState("checking");
       try {
         const response = await request(
           `/revision-operations/${marker.key}`,
-          signal,
+          AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
         );
         if (!response.ok) throw new Error("lookup");
         const data = await response.json();
@@ -435,15 +460,30 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
           await refresh(signal);
         } else {
           setQueried(data.lookup === "unknown");
+          setMessage(data.lookup === "unknown" ? "尚未查到这次保存的回执。" : "未能确认这次保存的回执。");
           setState("unknown");
         }
       } catch {
-        if (!signal.aborted) setState("unknown");
+        if (!signal.aborted) {
+          setMessage("暂时无法查询保存回执，请重试。");
+          setState("unknown");
+        }
       } finally {
         inFlight.current = false;
       }
     }
-    const pending = saves.get(runId);
+    function replay() {
+      if (canReplay && pending) void send(pending.frozen);
+    }
+    function reloadHead() {
+      const signal = life.current?.signal;
+      if (!signal) return;
+      setState("loading");
+      setMessage("");
+      void refresh(AbortSignal.any([signal, AbortSignal.timeout(10_000)]))
+        .then(() => setState(readSaveMarker(runId) ? "unknown" : "ready"))
+        .catch(() => { if (!signal.aborted) setState("unavailable"); });
+    }
     const sourceReady = Boolean(
       head &&
       sourceVerified &&
@@ -491,6 +531,8 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
                 ? "正在核对正式版本…"
                 : state === "sending"
                   ? "正在保存版本…"
+                  : state === "checking"
+                    ? "正在查询保存回执…"
                   : state === "unknown"
                     ? "保存结果未知，请先查询原保存结果。"
                     : state === "unavailable"
@@ -562,29 +604,15 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
         {state === "unknown" && (
           <>
             <Button onClick={() => void query()}>查询原保存结果</Button>
-            {queried &&
-              pending?.owner === owner &&
-              pending.frozen.key === readSaveMarker(runId)?.key && (
-                <Button onClick={() => void send(pending.frozen)}>
+            {canReplay && (
+                <Button onClick={replay}>
                   用原操作重发
                 </Button>
               )}
           </>
         )}
         {state === "unavailable" && (
-          <Button
-            onClick={() => {
-              const signal = life.current?.signal;
-              if (signal)
-                void refresh(signal)
-                  .then(() =>
-                    setState(readSaveMarker(runId) ? "unknown" : "ready"),
-                  )
-                  .catch(() => {
-                    if (!signal.aborted) setState("unavailable");
-                  });
-            }}
-          >
+          <Button onClick={reloadHead}>
             重新查询正式版本
           </Button>
         )}

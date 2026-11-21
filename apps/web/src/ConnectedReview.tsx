@@ -6,12 +6,13 @@ import { Alert, Button } from "./ui-contract/components";
 import { request } from "./identity";
 import { Review, type ReviewOriginal } from "./Review";
 import { SummaryList } from "./SummaryList";
-import { FormalSave, type FormalSaveHandle } from "./FormalSave";
+import { FormalSave, type FormalSaveHandle, type FormalSaveStatus } from "./FormalSave";
 import type { SummaryEvent } from "./SummaryButton";
 import {
   readMarker,
   readSaveMarker,
   writeMarker,
+  writeSaveMarker,
   useDraftMemory,
   type DraftContent,
   type FrozenWrite,
@@ -117,7 +118,7 @@ function DraftReview({
     () => JSON.parse(sourceKey) as ReviewOriginal[],
     [sourceKey],
   );
-  const { owner, active, epoch, drafts, track, historyGrants } = memory;
+  const { owner, active, epoch, drafts, saves, track, historyGrants } = memory;
   const [entry, setEntry] = useState<MemoryDraft | null>(null);
   const [mode, setMode] = useState<Mode>("loading");
   const [latest, setLatest] = useState<Snapshot | null>(null);
@@ -127,12 +128,14 @@ function DraftReview({
   const [originalsCurrent, setOriginalsCurrent] = useState(false);
   const [resetKey, setResetKey] = useState(0);
   const [historyPrompt, setHistoryPrompt] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [emptyExit, setEmptyExit] = useState(false);
   const [historyBusy, setHistoryBusy] = useState(false);
   const [discardStatus,setDiscardStatus] = useState<"unknown"|"missing"|null>(null);
   const pendingDiscard = useRef<{key:string; frozen:MemoryDraft; generation:number}|null>(null);
   const [historyError, setHistoryError] = useState("");
-  const [historySaveStatus, setHistorySaveStatus] = useState<"saving" | "needs_attention" | null>(null);
+  const [formalStatus, setFormalStatus] = useState<FormalSaveStatus | null>(null);
+  const [validateHistorySave, setValidateHistorySave] = useState(false);
   const saveRef = useRef<FormalSaveHandle>(null);
   const destination = useRef<NavigationTarget>({
     to: `/runs/${runId}/history`,
@@ -560,7 +563,8 @@ function DraftReview({
     const showProtection = () => {
       destination.current = target;
       setHistoryError("");
-      setHistorySaveStatus(null);
+      setValidateHistorySave(false);
+      setConfirmDiscard(false);
       setHistoryPrompt(true);
     };
     const signal = life.current?.signal;
@@ -648,6 +652,7 @@ function DraftReview({
       busy.current ||
       readMarker(runId)
     ) {
+      setValidateHistorySave(true);
       setHistoryError("保存后草稿又有变化或仍在同步；输入已保留，请重新选择。");
       return;
     }
@@ -732,12 +737,14 @@ function DraftReview({
   }
   async function discardForHistory(lookup = false) {
     const current = entryRef.current, signal = life.current?.signal;
+    const exact = destination.current.kind === "reanalyze";
+    const abandonedSave = readSaveMarker(runId);
     if (!current || !signal || signal.aborted || !owner || busy.current || current.pending ||
-        readMarker(runId) || readSaveMarker(runId) || historyBusy) {
-      setHistoryError("请先解决正在进行或结果未知的操作，草稿已保留。");
+        readMarker(runId) || (exact && abandonedSave) || historyBusy) {
+      setHistoryError("草稿有待确认的写入。请在此查询操作结果，草稿已保留。");
+      setConfirmDiscard(false);
       return;
     }
-    const exact = destination.current.kind === "reanalyze";
     const retained = pendingDiscard.current;
     if (retained && !lookup && !same(current,retained.frozen)) {
       setHistoryError("输入已变化，请重新核对。");
@@ -747,24 +754,38 @@ function DraftReview({
     const frozenGeneration = retained?.generation ?? generation.current;
     const key = retained?.key ?? crypto.randomUUID();
     const interrupted=()=>{
-      if (exact && pendingDiscard.current) setDiscardStatus("unknown");
+      if (pendingDiscard.current) setDiscardStatus("unknown");
       setHistoryBusy(false);
     };
     setHistoryBusy(true);
     setHistoryError("");
     signal.addEventListener("abort",interrupted,{once:true});
     try {
+      const operationSignal = AbortSignal.any([signal, AbortSignal.timeout(10_000)]);
+      if (abandonedSave) {
+        const receipt = await fetch(`${baseUrl}/revision-operations/${abandonedSave.key}`, {
+          signal: operationSignal, cache: "no-store", credentials: "same-origin",
+        });
+        if (receipt.status === 401) {
+          onIdentityFailure("401");
+          return;
+        }
+        if (!receipt.ok) {
+          setHistoryError("暂时无法核对上次保存的回执，草稿已保留。请重试放弃。");
+          return;
+        }
+      }
       if (frozen.revision > 0) {
-        if (exact) pendingDiscard.current={key,frozen,generation:frozenGeneration};
+        pendingDiscard.current={key,frozen,generation:frozenGeneration};
         if (lookup) {
-          const receipt=await fetchJson(`${baseUrl}/draft-operations/${key}`,{signal});
+          const receipt=await fetchJson(`${baseUrl}/draft-operations/${key}`,{signal:operationSignal});
           if (receipt.status===404) {setDiscardStatus("missing");return;}
           if (!receipt.ok || (await receipt.json()).outcome!=="applied") throw new Error("discard_lookup");
         } else {
           const response = await fetchJson(`${baseUrl}/draft/discard`, {
             method: "POST",
-            signal,
-            headers: exact ? {"Idempotency-Key":key} : undefined,
+            signal: operationSignal,
+            headers: {"Idempotency-Key":key},
             body: JSON.stringify({
               base: frozen.persistedBase ?? frozen.base,
               base_revision_id: frozen.persistedFormalBase ?? null,
@@ -776,7 +797,9 @@ function DraftReview({
             if (response.status>=500) throw new Error("discard");
             pendingDiscard.current=null;
             setDiscardStatus(null);
-            setHistoryError(exact ? "放弃被拒绝，草稿未确认清除；请重新核对。" : "无法确认放弃草稿，输入已保留；请重新核对后重试。");
+            setHistoryError(response.status === 403
+              ? "无法确认放弃草稿（403）。请使用影像工作台的正式入口重试。"
+              : "无法确认放弃草稿。服务端草稿可能已变化，当前输入已保留。");
             return;
           }
         }
@@ -787,14 +810,20 @@ function DraftReview({
       const now = entryRef.current;
       if (!now || (!lookup && generation.current !== frozenGeneration) || now.owner !== owner ||
           !same(now.content, frozen.content) || now.pending || busy.current ||
-          readMarker(runId) || readSaveMarker(runId)) {
+          readMarker(runId) || readSaveMarker(runId)?.key !== abandonedSave?.key) {
         if (now && frozen.revision > 0 && now.revision === frozen.revision)
           setCurrent({...now,revision:0,persistedBase:undefined,persistedFormalBase:null,dirty:true});
         setHistoryError("放弃期间草稿有新变化；新输入仍保留，未发起运行。");
         return;
       }
+      if (abandonedSave && !writeSaveMarker(runId, null)) {
+        setHistoryError("无法清除本标签的保存状态，请重试。");
+        return;
+      }
+      if (abandonedSave) saves.delete(runId);
       drafts.delete(runId);
       setHistoryPrompt(false);
+      setConfirmDiscard(false);
       if (exact) {
         generation.current++;
         setCurrent({...now,content:blank(stableOriginals),revision:0,dirty:false,continuation:undefined,
@@ -805,12 +834,15 @@ function DraftReview({
       } else resumeNavigation();
     } catch {
       if (!signal.aborted) {
-        if (exact && pendingDiscard.current) setDiscardStatus("unknown");
+        if (pendingDiscard.current) setDiscardStatus("unknown");
         setHistoryError("无法确认放弃草稿，输入已保留；请先核对操作结果。");
       }
     } finally {
       signal.removeEventListener("abort",interrupted);
-      if (!signal.aborted) setHistoryBusy(false);
+      if (!signal.aborted) {
+        setHistoryBusy(false);
+        setConfirmDiscard(false);
+      }
     }
   }
   function adoptFormalBase(id: string) {
@@ -922,51 +954,86 @@ function DraftReview({
     setHistoryPrompt(false);
   }
 
+  function saveAndContinue() {
+    setValidateHistorySave(true);
+    historySaveGeneration.current = generation.current;
+    historySourceGeneration.current = sourceGeneration.current.number;
+    const error = saveRef.current
+      ? saveRef.current.saveForHistory(destination.current.kind === "reanalyze")
+      : "正式版本服务暂不可用。请先查询草稿状态。";
+    setHistoryError(error ?? "");
+    historySaveOperation.current = saveOperation.current;
+  }
+
   const opensHistory = destination.current.to.includes(`/runs/${runId}/history`);
+  const savingVersion = formalStatus?.phase === "sending" || formalStatus?.phase === "checking";
+  const checkingDraft = busy.current || mode === "loading";
+  const pendingDraft = Boolean(entry?.pending || readMarker(runId));
+  const draftUnavailable = ["unavailable", "unknown_suspended", "preparation_error"].includes(mode);
+  const missingReasons = validateHistorySave && entry ? originals.filter(({ reference }) => {
+    const item = entry.content.items[reference];
+    return item && (item.opinion === "存疑" || item.opinion === "不同意") && !item.reason.trim();
+  }) : [];
+  const returnToReview = () => {
+    cancelHistory();
+    onRequestAttention?.();
+  };
   const navigationPrompt = <Modal
-    open={historyPrompt}
-    title={opensHistory ? "切换历史前处理草稿" : "离开前处理草稿"}
-    onCancel={cancelHistory}
+    open={active && historyPrompt}
+    title={confirmDiscard ? "确认放弃本次草稿" : opensHistory ? "切换历史前处理草稿" : "离开前处理草稿"}
+    onCancel={confirmDiscard ? () => { if (!historyBusy) setConfirmDiscard(false); } : cancelHistory}
     mask={{ closable: false }}
     closable={!historyBusy}
-    footer={
-      <Space wrap>
+    footer={confirmDiscard ? (
+      <Space key="confirm-discard" wrap>
+        <Button autoFocus disabled={historyBusy} onClick={() => setConfirmDiscard(false)}>返回</Button>
+        <Button danger type="primary" loading={historyBusy} onClick={() => void discardForHistory()}>确认放弃并继续</Button>
+      </Space>
+    ) : (
+      <Space key="draft-actions" wrap>
         <Button disabled={historyBusy} onClick={cancelHistory}>取消</Button>
-        <Button danger disabled={historyBusy || historySaveStatus === "saving" || discardStatus === "unknown"}
-          onClick={() => void discardForHistory()}>
+        <Button danger disabled={historyBusy || savingVersion || checkingDraft || discardStatus === "unknown"}
+          onClick={() => { setHistoryError(""); setConfirmDiscard(true); }}>
           {opensHistory ? "放弃草稿并查看历史" : "放弃草稿并继续"}
         </Button>
         <Button type="primary"
-          loading={historySaveStatus === "saving"}
-          disabled={tentative || historyBusy || Boolean(discardStatus) ||
-            busy.current || Boolean(readMarker(runId)) || Boolean(readSaveMarker(runId))}
-          onClick={() => {
-            historySaveGeneration.current = generation.current;
-            historySourceGeneration.current = sourceGeneration.current.number;
-            const error = saveRef.current
-              ? saveRef.current.saveForHistory(destination.current.kind === "reanalyze")
-              : "正式保存尚未就绪，请稍后重试。";
-            setHistoryError(error ?? "");
-            historySaveOperation.current = saveOperation.current;
-            if (error) setHistorySaveStatus(null);
-            else {
-              setHistorySaveStatus("saving");
-              onRequestAttention?.();
-            }
-          }}>
+          loading={savingVersion}
+          disabled={tentative || historyBusy || Boolean(discardStatus) || checkingDraft || pendingDraft || Boolean(readSaveMarker(runId))}
+          onClick={saveAndContinue}>
           {opensHistory ? "保存后查看历史" : "保存后继续"}
         </Button>
       </Space>
-    }
+    )}
   >
-    {destination.current.kind === "reanalyze" && <p>正在处理原运行的草稿。处理成功后可确认发起重新分析。</p>}
-    <p>当前草稿可能包含未保存或已同步内容。请选择保存后继续，或放弃当前草稿并继续。</p>
-    {historyError && <p role="alert">{historyError}</p>}
-    {historySaveStatus === "saving" && <p role="status">正在保存版本，确认后会继续打开目标页面。</p>}
-    {historySaveStatus === "needs_attention" && <p role="alert">保存尚未完成。可取消弹窗，在人工复核区查看状态并处理。</p>}
-    {tentative && <p role="status">当前有尚未应用的句子。请先应用修改，再保存后离开。</p>}
-    {discardStatus === "unknown" && <Button disabled={historyBusy} onClick={() => void discardForHistory(true)}>查询放弃结果</Button>}
-    {discardStatus === "missing" && <p>原放弃请求尚未查到，可使用同一标识重试。</p>}
+    {confirmDiscard ? (
+      <p>这会清除本次运行的复核草稿，包括未应用的句子、复核意见、理由、备注和草稿摘要。已保存的正式版本会保留。此操作无法撤销。</p>
+    ) : <>
+      {destination.current.kind === "reanalyze" && <p>正在处理原运行的草稿。处理成功后可确认发起重新分析。</p>}
+      <p>可以保存本次复核为正式版本后继续，或放弃本次草稿。</p>
+      {historyError && <p role="alert">{historyError}</p>}
+      {savingVersion && <p role="status">{formalStatus.phase === "checking" ? "正在查询原保存回执…" : "正在保存版本，确认后将自动继续。"}</p>}
+      {checkingDraft && <p role="status">正在核对草稿状态…</p>}
+      {tentative && <p>还有未应用的句子修改，请返回人工复核处理。</p>}
+      {!!missingReasons.length && <ul>{missingReasons.map(item => <li key={item.reference}>{item.label}（{item.reference}）需要填写复核理由。</li>)}</ul>}
+      {formalStatus?.phase === "unknown" && <p role="alert">保存结果未知。{formalStatus.message}</p>}
+      {formalStatus?.phase === "unavailable" && <p role="alert">正式版本服务暂不可用，草稿已保留。</p>}
+      {formalStatus?.phase === "conflict" && <p role="alert">{formalStatus.message || "正式版本已变化，请返回人工复核核对最新版本。"}</p>}
+      {validateHistorySave && formalStatus?.phase === "ready" && formalStatus.message && formalStatus.message !== historyError &&
+        <p role="alert">{formalStatus.message}</p>}
+      <Space wrap>
+        {formalStatus?.phase === "unknown" && <Button onClick={() => void saveRef.current?.query()}>查询原保存结果</Button>}
+        {formalStatus?.phase === "unknown" && formalStatus.canReplay &&
+          <Button onClick={() => saveRef.current?.replay()}>用原操作重发</Button>}
+        {formalStatus?.phase === "unavailable" && <Button onClick={() => saveRef.current?.refresh()}>重新查询正式版本</Button>}
+        {(pendingDraft || draftUnavailable) && <Button disabled={checkingDraft} onClick={queryAgain}>查询草稿状态</Button>}
+        {pendingDraft && mode === "unknown" && entry?.pending &&
+          <Button disabled={checkingDraft} onClick={() => void send(entry.pending!)}>重放原草稿操作</Button>}
+        {discardStatus === "unknown" && <Button disabled={historyBusy} onClick={() => void discardForHistory(true)}>查询放弃结果</Button>}
+        {(tentative || historyError || validateHistorySave || formalStatus?.phase === "conflict") &&
+          <Button disabled={historyBusy || savingVersion || Boolean(pendingDiscard.current)} onClick={returnToReview}>返回人工复核</Button>}
+      </Space>
+      {discardStatus === "missing" && <p>原放弃请求尚未查到，再次确认后会使用原操作标识重试。</p>}
+    </>}
   </Modal>;
   function cancelEmptyExit() {
     destination.current.cancel?.();
@@ -1019,7 +1086,7 @@ function DraftReview({
     entry.owner !== owner ||
     mode === "loading"
   )
-    return <p role="status">正在核对草稿和身份…</p>;
+    return <>{navigationPrompt}<p role="status">正在核对草稿和身份…</p></>;
   if (latest?.is_current_run === false) {
     return <Review originals={originals} initial={entry.content} onLocate={onLocate} readOnly
       syncPanel={heading => <>{heading}<Alert type="info" showIcon
@@ -1078,7 +1145,7 @@ function DraftReview({
             sentencePending={tentative}
             sourceVerified={originalsCurrent && latest?.base === entry.base}
             onHistorySaved={historySaved}
-            onHistorySaveStatus={setHistorySaveStatus}
+            onHistorySaveStatus={setFormalStatus}
             captureSaveProof={captureSaveProof}
             onConfirmedSave={confirmedSave}
             onStatusChange={onFormalStatusChange}

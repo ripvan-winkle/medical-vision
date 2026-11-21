@@ -706,11 +706,8 @@ export function Followups({
     />
     <div className="followup-composer-toolbar">
       {modeControls && <div className="generation-mode-controls">{modeControls}</div>}
-      <div className="followup-composer-meta">
-        {recordId && <span>当前模式 {generationModeLabels[mode]}</span>}
-      </div>
       <Tooltip title="发送问题">
-        <Button type="primary" htmlType="submit" shape="circle" icon={<ArrowUpOutlined />}
+        <Button type="primary" htmlType="submit" shape="circle" className="followup-composer-send" icon={<ArrowUpOutlined />}
           aria-label="发送问题" disabled={sendDisabled} />
       </Tooltip>
     </div>
@@ -916,7 +913,7 @@ export function Followups({
                     {sameBody && !generatedTurn && turn.source !== "legacy" && (answer.references ?? [])
                       .filter((x) => /^E[1-5]$/.test(x))
                       .map((x) => (
-                        <Button key={x} onClick={() => {
+                        <Button key={x} color="primary" variant="text" onClick={() => {
                           if (historyMode || current.value?.read_only) {
                             setHistoryReference(x);
                             document.querySelector(".followup-sources")?.scrollIntoView({ block: "nearest" });
@@ -930,12 +927,13 @@ export function Followups({
                       .map((x) => (
                         <Button
                           key={x}
+                          color="primary" variant="text"
                           onClick={() => void openSource(turn.id, x)}
                         >
                           查看 {x} 原文
                         </Button>
                       ))}
-                    {answer.sample_source && <Button onClick={() => {
+                    {answer.sample_source && <Button color="primary" variant="text" onClick={() => {
                       if (turn.answer?.sample_source) setSampleSource({ scope, sample: turn.answer.sample_source });
                     }}>查看本例原标注</Button>}
                   </>

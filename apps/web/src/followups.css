@@ -66,16 +66,7 @@
   align-items: center;
   gap: var(--space-2);
 }
-.followup-composer-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  margin-inline-start: auto;
-  gap: 4px var(--space-2);
-  font-size: 12px;
-  color: var(--color-text-muted);
-}
+.followup-composer-send { margin-inline-start: auto; }
 .followup-mode-notice { margin: 0; color: var(--color-text-muted); font-size: 12px; }
 .followups-composer .followup-mode-button { border-radius: 999px; }
 .followups-composer .followup-mode-button[aria-pressed="true"] {
