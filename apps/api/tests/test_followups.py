@@ -813,3 +813,115 @@ def test_five_label_knowledge_fixture_omits_scores_and_checks_each_citation(ctx)
     )
     assert a.get(route, params=params).status_code == 403
     assert calls == [wire]
+
+
+def test_scoped_qwen_term_turns_keep_their_order_and_never_dispatch_scores(ctx, record_property):
+    from datetime import UTC, datetime, timedelta
+
+    from medical_vision_api.explainer import ExplainerConfig
+    from medical_vision_api.research_generation import (
+        GenerationServices,
+        Grant,
+        GrantBook,
+        QwenAdapter,
+        payload_digest,
+    )
+
+    reviewer, independent = ctx["a"], ctx["b"]
+    run, other_run, independent_run = ctx["runs"]
+    root = f"/api/research-runs/{run}"
+    owner = reviewer.get("/api/auth/me").json()["id"]
+    direct = "学习胸片时，胸腔积液和气胸分别指什么？请先讲积液，再讲气胸。"
+    reverse = "胸腔积液和气胸分别指什么？请先讲气胸，再讲积液。"
+    all_terms = "肺不张、心影增大、积液、气胸和肿块分别指什么？"
+    mixed = "胸腔积液指什么？再给出 E4 的本图分数。"
+    unknown = "这个未列入的术语是什么？"
+    citation = "气胸的概念是什么？请检查是否有引文。"
+    diagnosis = "气胸是什么？请说明通用术语。"
+    out_of_match = "气胸指的是什么？"
+    cases = {
+        direct: ["E3", "E4"], reverse: ["E4", "E3"], all_terms: ["E1", "E2", "E3", "E4", "E5"],
+        mixed: ["E3"], unknown: [],
+        citation: ["E4"], diagnosis: ["E4"], out_of_match: ["E4"],
+    }
+    definitions = {
+        "E1": "部分肺组织未充分膨胀。", "E2": "影像上的心脏轮廓增大。",
+        "E3": "胸膜腔内液体积聚。", "E4": "气体进入胸膜腔。", "E5": "局部成团的异常影。",
+    }
+    by_ref = {item["reference"]: item for item in evidence_items([None] * 5)}
+    approved = {question: {"question": question, "evidence": [by_ref[ref] for ref in refs]}
+                for question, refs in cases.items()}
+    date = datetime.now(UTC) + timedelta(minutes=3)
+    grants = [Grant(owner, run, "qwen", "followup", payload_digest(payload), date)
+              for payload in approved.values()]
+    calls = []
+
+    def transport(request):
+        envelope = json.loads(request.content)
+        messages = envelope["messages"]
+        assert "Vision 会单独给本图数值" in messages[0]["content"]
+        payload = json.loads(messages[1]["content"])
+        assert payload == approved[payload["question"]]
+        question = payload["question"]
+        calls.append(question)
+        terms = [{"reference": ref, "text": definitions[ref]} for ref in cases[question]]
+        reply = {"kind": "concepts", "concepts": terms, "literature": []}
+        if question == unknown:
+            reply = {"kind": "no_basis", "concepts": [], "literature": []}
+        elif question == citation:
+            reply["concepts"][0]["text"] = "[K1] 气体进入胸膜腔。"
+        elif question == diagnosis:
+            reply["concepts"][0]["text"] = "这张胸片可见气胸，建议治疗。"
+        elif question == out_of_match:
+            reply["concepts"][0]["reference"] = "E3"
+        return httpx.Response(200, json={"choices": [{"finish_reason": "stop",
+            "message": {"content": json.dumps(reply)}}]})
+
+    adapter = QwenAdapter(ExplainerConfig("https://dashscope.aliyuncs.com/compatible-mode/v1",
+                                         "qwen3.8-flash", "fixture-only"),
+                          transport=httpx.MockTransport(transport))
+    ctx["app"].state.generation_services = GenerationServices(
+        GrantBook(grants), qwen=adapter, five_label_followups=True,
+        five_label_targets=frozenset({(owner, run)}),
+    )
+    assert reviewer.get(root + "/followup-modes").json()["composer"] == "five-label-v1"
+    for client, unrelated in ((reviewer, other_run), (independent, independent_run)):
+        response = client.get(f"/api/research-runs/{unrelated}/followup-modes").json()
+        assert "composer" not in response
+        assert response["modes"]["qwen"] == "not_configured"
+    forged = reviewer.post(f"/api/research-runs/{other_run}/followups",
+                          json={"base": "machine", "question": direct, "mode": "qwen",
+                                "generation_contract": "five-label-v1"},
+                          headers={"Idempotency-Key": str(uuid.uuid4())})
+    assert forged.status_code == 202 and calls == []
+    other_timeline = reviewer.get(f"/api/research-runs/{other_run}/record-followups").json()["items"]
+    assert other_timeline[0]["error_code"] == "not_configured"
+    local = send(reviewer, f"/api/research-runs/{other_run}", "E4 原始分数是多少？")
+    assert local.status_code == 202 and calls == []
+    proofs = []
+    for question, references in cases.items():
+        operation = str(uuid.uuid4())
+        response = reviewer.post(root + "/followups",
+                                 json={"base": "machine", "question": question, "mode": "qwen",
+                                       "generation_contract": "five-label-v1"},
+                                 headers={"Idempotency-Key": operation})
+        assert response.status_code == 202
+        turn = reviewer.get(root + "/record-followups").json()["items"][0]
+        assert turn["operation_id"] == operation and turn["executed_mode"] == "qwen"
+        proofs.append({"operation": operation, "status": turn["status"], "mode": turn["executed_mode"]})
+        if question in (citation, diagnosis):
+            assert turn["status"] == "failed" and turn["error_code"] == "invalid_output"
+            assert turn["answer"] is None and turn["question"] == question
+        elif question in (unknown, out_of_match):
+            assert "缺少足够依据" in turn["answer"]["text"]
+            assert turn["answer"]["evidence"] == []
+        else:
+            assert [item["text"] for item in turn["answer"]["concepts"]] == [definitions[ref] for ref in references]
+            assert turn["answer"]["literature"] == []
+            assert turn["answer"]["evidence"] == ([evidence_items(SCORES)[3]] if question == mixed else [])
+    assert calls == list(cases)
+    assert reviewer.get(root + "/followup-modes").json() == {
+        "run_id": run, "composer": "five-label-v1",
+        "modes": {"qwen": "approval_required", "knowledge": "not_configured"},
+    }
+    record_property("scoped_qwen_term_operations", json.dumps(proofs))

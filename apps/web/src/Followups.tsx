@@ -38,7 +38,8 @@ type Turn = {
   generation_origin?: GenerationOrigin | null;
   error_code?: string | null;
   answer: { text: string; references: string[]; sample_source?: SampleLearning;
-    knowledge_refs?: { reference: string }[]; evidence?: GenerationEvidence[]; literature?: Literature[]; zero_hits?: boolean } | null;
+    knowledge_refs?: { reference: string }[]; evidence?: GenerationEvidence[]; literature?: Literature[];
+    concepts?: { label: string; text: string }[]; zero_hits?: boolean } | null;
 };
 const messageTime = new Intl.DateTimeFormat("zh-CN", { dateStyle: "short", timeStyle: "short", hour12: false });
 
@@ -1013,12 +1014,14 @@ export function Followups({
                 )}
                 {answer && (
                   <>
+                    {!!answer.concepts?.length && <p className="followup-turn-source">通用术语</p>}
                     <p className="followup-message-answer research-sentence-text"
                       data-quote-reference={turn.id}
                       data-quote-kind="answer" data-quote-base={turnBase} data-quote-run={turnRun}>{answer.text}</p>
                     <CopyAnswerButton answer={answer.text} />
                     {generatedTurn && <GenerationSources evidence={answer.evidence ?? []}
                       literature={answer.literature ?? []} noHits={answer.zero_hits}
+                      evidenceTitle={answer.concepts?.length ? "本图数值" : undefined}
                       onEvidence={reference => openEvidence(turn, reference)}
                       onLiterature={turn.generation_contract ? citation => void openLiterature(turn, citation) : undefined} />}
                     {sameBody && !generatedTurn && canSummarizeAnswer(turn) && <SummaryButton runId={runId} base={base} bodyKey={current?.value?.body_key} kind="answer" turnId={turn.id} onIdentityFailure={onIdentityFailure} />}

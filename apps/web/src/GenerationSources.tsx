@@ -16,16 +16,17 @@ export const generationErrors: Record<string, string> = {
   source_changed: "资料或会话已变化",
 };
 
-export function GenerationSources({ evidence, literature, noHits, onEvidence, onLiterature }: {
+export function GenerationSources({ evidence, literature, noHits, onEvidence, onLiterature, evidenceTitle = "本次 Evidence" }: {
   evidence: GenerationEvidence[];
   literature: Literature[];
   noHits?: boolean;
   onEvidence?: (reference: string, trigger: HTMLElement) => void;
   onLiterature?: (citation: Literature) => void;
+  evidenceTitle?: string;
 }) {
   return <div className="generation-sources">
-    {!!evidence.length && <section aria-label="本次 Evidence">
-      <h4>本次 Evidence</h4>
+    {!!evidence.length && <section aria-label={evidenceTitle}>
+      <h4>{evidenceTitle}</h4>
       <ul>{evidence.map(item => <li key={item.reference}>
         {item.label}（{item.reference}） · {item.score === null ? "缺失" : String(item.score)}
         {onEvidence && <Button type="link" size="small" onClick={event => onEvidence(item.reference, event.currentTarget)}>查看 {item.reference} 依据</Button>}

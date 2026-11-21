@@ -62,6 +62,30 @@ FOLLOWUP_PROMPT = (
     + QWEN_PROSE_RULES + "以下 JSON 仅示例，应用本次输入重新填写。读取分数：" + FOLLOWUP_EXAMPLE
     + "解释分数限制：" + FOLLOWUP_LIMITATION_EXAMPLE
 )
+CONCEPT_PROMPT = (
+    "回答胸片学习中的通用术语。仅返回 JSON，字段 kind、concepts、literature。literature 必须为空数组。"
+    "kind 为 concepts 时，concepts 为数组，每项只有 reference、text 两字段。"
+    "按 Evidence 所列顺序解释每个对应术语，使用相应 E 编号作为 reference。"
+    "text 每项给一条简短中文通用定义，不写 E 编号、分数、引文、数据、用药或治疗，"
+    "不判断某张影像、某位患者的部位、侧别、表现或诊断。混合提问中只写术语，Vision 会单独给本图数值。"
+    "如果资料范围与你理解的术语不对应，或不能确定定义，返回 "
+    '{"kind":"no_basis","concepts":[],"literature":[]}。'
+)
+TERM_WORDS = re.compile(r"什么是|是什么|是什么意思|何谓|指什么|指的是什么|怎么定义|定义|术语|概念|含义|区别|差别")
+SCORE_WORDS = re.compile(r"分数|数值|读数|原值|概率|模型响应")
+SCORE_MEANING = re.compile(
+    r"(?:分数|数值|读数|原值|概率|模型响应)(?:的)?"
+    r"(?:(?:含义|概念|定义|区别|差别)(?:是什么意思|是什么|指什么)?|是什么意思|是什么|"
+    r"指什么|指的是什么|怎么定义|有(?:什么|何)(?:区别|差别))"
+)
+CLAUSE_BREAK = re.compile(r"[，,。；;？?！!\n]|并(?:且|请|告诉|给出|查看|列出|写出|核对|说明)|同时")
+TERM_SCOPE = re.compile(
+    r"本图|(?:这|该|此|本)(?:张|幅|个)?(?:影像|胸片)|本次|你(?:的|这张)|您的|患者(?:有|存在|患)|"
+    r"用药|处方|手术|治疗|剂量|确诊|诊断为|"
+    r"引用|文献|指南|论文|DOI|https?[:/]|[\[\]【】<>]|"
+    r"(?:左|右|双)侧|\d|[%‰‱]",
+    re.IGNORECASE,
+)
 QWEN_UNSUPPORTED = re.compile(
     r"排序|排名|位列|最高|最低|最强|最弱|居首|名次|位居|高于|低于|"
     r"第[一二三四五六七八九十\d]+(?:位|名|高|低|强|弱)|"
@@ -158,7 +182,8 @@ class QwenAdapter:
         self.config = config
         self.transport = transport
 
-    def __call__(self, purpose, payload):
+    def __call__(self, purpose, payload, *, concepts=False):
+        prompt = OVERVIEW_PROMPT if purpose == "overview" else CONCEPT_PROMPT if concepts else FOLLOWUP_PROMPT
         deadline = monotonic() + 12
         with httpx.Client(
             transport=self.transport, timeout=httpx.Timeout(8.0, connect=3.0),
@@ -169,7 +194,7 @@ class QwenAdapter:
                 "model": self.config.model, "stream": False, "max_tokens": 480,
                 "response_format": {"type": "json_object"}, "enable_thinking": False,
                 "messages": [
-                    {"role": "system", "content": OVERVIEW_PROMPT if purpose == "overview" else FOLLOWUP_PROMPT},
+                    {"role": "system", "content": prompt},
                     {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
                 ],
             },
@@ -218,6 +243,7 @@ class GenerationServices:
     isolated_catalog: tuple[Citation, ...] = ()
     isolated_scope: str = "isolated-research"
     five_label_followups: bool = False
+    five_label_targets: frozenset[tuple[str, str]] | None = None
 
     def __post_init__(self):
         if self.isolated is not None and (self.qwen is not None or self.knowledge is not None):
@@ -226,6 +252,13 @@ class GenerationServices:
             raise ValueError("isolated knowledge requires a source allowlist")
         if self.five_label_followups and self.knowledge is not None:
             raise ValueError("the five-label RAG adapter requires a separate verified contract")
+        if self.five_label_targets is not None and not self.five_label_followups:
+            raise ValueError("target scope requires the five-label composer")
+
+    def five_label_for(self, owner, run):
+        return self.five_label_followups and (
+            self.five_label_targets is None or (str(owner), str(run)) in self.five_label_targets
+        )
 
     def configured(self, mode):
         if self.isolated is not None:
@@ -253,7 +286,9 @@ class GenerationServices:
         if self.isolated is not None:
             return self.isolated[mode](purpose, payload)
         if mode == "qwen":
-            return self.qwen(purpose, payload)
+            return self.qwen(purpose, payload, concepts=(
+                self.five_label_for(owner, run) and purpose == "followup" and term_question(payload["question"])
+            ))
         return self.knowledge.connect(self.knowledge.identity, payload)
 
 
@@ -384,6 +419,11 @@ def followup_payload(services, mode, question, items, history):
 def five_label_payload(services, mode, question, items, reference, prior_references, *, include_scores):
     canonical = wire_evidence(items)
     normalized = unicodedata.normalize("NFKC", question)
+    if mode == "qwen" and term_question(normalized):
+        by_ref = {item["reference"]: item for item in canonical}
+        return {"question": question, "evidence": [
+            {**by_ref[ref], "score": None} for ref in concept_references(normalized)
+        ]}
     named = set(re.findall(r"(?<![A-Z0-9])E[1-5](?![0-9])", normalized.upper()))
     named.update(item["reference"] for item in canonical if item["label"] in normalized)
     if not named and reference:
@@ -398,6 +438,42 @@ def five_label_payload(services, mode, question, items, reference, prior_referen
         return {"question": question, "references": [item["reference"] for item in selected],
                 **({"knowledge_scope": services.scope()} if services.configured(mode) else {})}
     return {"question": question, "evidence": selected}
+
+
+def term_question(question):
+    return bool(TERM_WORDS.search(SCORE_MEANING.sub("", unicodedata.normalize("NFKC", question))))
+
+
+def ordered_references(text):
+    matches = []
+    for index, label in enumerate(LABELS, 1):
+        reference = f"E{index}"
+        found = re.search(rf"(?<![A-Z0-9]){reference}(?![0-9])|{re.escape(label)}", text, re.IGNORECASE)
+        if found:
+            matches.append((found.start(), reference))
+    return [ref for _, ref in sorted(matches)]
+
+
+def concept_references(question):
+    clauses = CLAUSE_BREAK.split(question)
+    terms = [part for part in clauses if TERM_WORDS.search(SCORE_MEANING.sub("", part))]
+    # Terms can be named separately before the clause asking for their definitions.
+    words = "，".join(part for part in clauses if part in terms or not SCORE_WORDS.search(part))
+    named = ordered_references(words)
+    preferred = re.search(r"先(.+?)(?:再|然后|其次)(.+)", words)
+    if preferred:
+        sequence = ordered_references(preferred[1]) + ordered_references(preferred[2])
+        if len(set(sequence)) >= 2:
+            return list(dict.fromkeys([*sequence, *named]))
+    return named
+
+
+def mixed_score_references(question):
+    refs = []
+    for clause in CLAUSE_BREAK.split(question):
+        if SCORE_WORDS.search(clause):
+            refs.extend(ordered_references(clause))
+    return set(refs)
 
 
 def validate_five_label_payload(services, mode, payload):
@@ -416,18 +492,58 @@ def validate_five_label_payload(services, mode, payload):
         raise GenerationError("not_authorized")
     try:
         refs = [item["reference"] for item in evidence]
-        if refs != sorted(set(refs)):
+        concepts = term_question(payload["question"])
+        if refs != (concept_references(unicodedata.normalize("NFKC", payload["question"])) if concepts else sorted(set(refs))):
             raise ValueError
         scores = [None] * len(LABELS)
         for item in evidence:
             if not re.fullmatch(r"E[1-5]", item["reference"]):
                 raise ValueError
             scores[int(item["reference"][-1]) - 1] = item["score"]
-        if evidence != [item for item in evidence_items(scores) if item["reference"] in refs]:
+        if concepts and any(score is not None for score in scores):
+            raise ValueError
+        canonical = {item["reference"]: item for item in evidence_items(scores)}
+        if evidence != [canonical[ref] for ref in refs]:
             raise ValueError
     except (KeyError, TypeError, ValueError):
         raise GenerationError("not_authorized") from None
     return evidence
+
+
+def concept_answer(output, payload, local_evidence):
+    if not isinstance(output, dict) or set(output) != {"kind", "concepts", "literature"} or output["literature"] != []:
+        raise GenerationError("invalid_output")
+    if output["kind"] == "no_basis" and output["concepts"] == []:
+        return concept_unavailable()
+    concepts = output["concepts"]
+    requested = payload["evidence"]
+    if output["kind"] != "concepts" or not isinstance(concepts, list):
+        raise GenerationError("invalid_output")
+    if not requested or len(concepts) != len(requested):
+        return concept_unavailable()
+    parsed = []
+    for item, expected in zip(concepts, requested, strict=True):
+        if not isinstance(item, dict) or set(item) != {"reference", "text"}:
+            raise GenerationError("invalid_output")
+        if item["reference"] != expected["reference"]:
+            return concept_unavailable()
+        prose = clean_prose(item["text"])
+        normalized = unicodedata.normalize("NFKC", prose)
+        if len(prose) > 150 or TERM_SCOPE.search(normalized) or CLINICAL_ASSERTION.search(normalized):
+            raise GenerationError("invalid_output")
+        parsed.append({"label": expected["label"], "text": prose})
+    score_refs = mixed_score_references(unicodedata.normalize("NFKC", payload["question"]))
+    facts = [item for item in local_evidence if item["reference"] in score_refs]
+    return {
+        "text": "\n".join(f"{item['label']}：{item['text']}" for item in parsed),
+        "concepts": parsed, "references": [item["reference"] for item in facts], "focus": None,
+        "evidence": facts, "literature": [],
+    }
+
+
+def concept_unavailable():
+    return {"text": "本轮缺少足够依据解释所问术语。可以明确术语后再问。",
+            "references": [], "focus": None, "evidence": [], "literature": []}
 
 
 def followup_answer(services, mode, output, evidence):
@@ -501,13 +617,14 @@ def active_generation_session(conn, owner, session_hash):
 
 
 def generated_followup(engine, run, owner, turn, base, body_key, session_hash, mode, generation, services, context):
-    def active(conn):
+    def bound_scope(conn):
         if not active_generation_session(conn, owner, session_hash):
-            return False
+            return None
         try:
-            return context(conn, run, owner, base)["key"] == body_key
+            scope = context(conn, run, owner, base)
+            return scope if scope["key"] == body_key else None
         except HTTPException:
-            return False
+            return None
 
     params = {"turn": turn, "run": run, "owner": owner, "mode": mode, "body_key": body_key}
     generation = dict(generation)
@@ -527,30 +644,34 @@ def generated_followup(engine, run, owner, turn, base, body_key, session_hash, m
             """), params).first()
             if not pending:
                 return
-            if not active(conn):
+            bound = bound_scope(conn)
+            if not bound:
                 raise GenerationError("source_changed")
         if services is None:
             raise GenerationError("not_configured")
         payload = generation["payload"]
         five_label = generation.get("contract") == FIVE_LABEL_CONTRACT
+        eligible = services.five_label_for(owner, run)
         if five_label:
-            if not services.five_label_followups or not services.configured(mode):
+            if not eligible or not services.configured(mode):
                 raise GenerationError("not_configured")
             evidence = validate_five_label_payload(services, mode, payload)
-        elif services.five_label_followups:
+        elif eligible:
             raise GenerationError("not_authorized")
         else:
             evidence = payload["evidence"]
         if mode == "knowledge" and services.configured(mode) and payload.get("knowledge_scope") != services.scope():
             raise GenerationError("not_authorized")
         data = services.invoke(owner, run, mode, "followup", payload, on_dispatch=dispatched)
-        answer = followup_answer(services, mode, data, evidence)
+        answer = (concept_answer(data, payload, bound["evidence"])
+                  if five_label and mode == "qwen" and term_question(payload["question"])
+                  else followup_answer(services, mode, data, evidence))
         if five_label and mode == "knowledge":
             answer["evidence"] = []
     except Exception as exc:  # noqa: BLE001 - retain the question and sanitized status
         error = "source_changed" if isinstance(exc, GenerationError) and str(exc) == "source_changed" else generation_reason(exc)
     with engine.begin() as conn:
-        if answer and not active(conn):
+        if answer and not bound_scope(conn):
             answer, error = None, "source_changed"
         conn.execute(text("""
             UPDATE vision_followup_turns

@@ -234,3 +234,46 @@ def test_qwen_decimal_equivalence_does_not_loosen_the_evidence_boundary(prose):
     output = {"kind": "scores", "references": ["E3"], "literature": [], "text": prose}
     with pytest.raises(GenerationError, match="invalid_output"):
         followup_answer(None, "qwen", output, evidence)
+
+
+@pytest.mark.parametrize(("question", "expected", "terms"), [
+    ("请解释肺不张、心影增大、胸腔积液、气胸和肿块分别是什么？", ["E1", "E2", "E3", "E4", "E5"], True),
+    ("气胸和积液分别指什么？请先讲积液，再讲气胸。", ["E3", "E4"], True),
+    ("肿块是什么意思？", ["E5"], True),
+    ("E4 分数的含义是什么？", ["E4"], False),
+    ("E3 分数和 E4 分数有什么区别？", ["E3", "E4"], False),
+])
+def test_five_label_concepts_mask_even_available_registered_scores(question, expected, terms):
+    from medical_vision_api.research_generation import five_label_payload, term_question
+
+    assert term_question(question) is terms
+    by_ref = {item["reference"]: item for item in EVIDENCE}
+    expected_evidence = [{**by_ref[ref], "score": None if terms else by_ref[ref]["score"]} for ref in expected]
+    assert five_label_payload(None, "qwen", question, EVIDENCE, None, [], include_scores=True) == {
+        "question": question, "evidence": expected_evidence,
+    }
+
+
+def test_targeted_qwen_does_not_change_an_unrelated_legacy_grant():
+    from medical_vision_api.research_generation import FOLLOWUP_PROMPT
+
+    payload = {"question": "气胸是什么意思？", "evidence": EVIDENCE, "history": []}
+    prompts = []
+
+    def mock(request):
+        prompts.append(json.loads(request.content)["messages"][0]["content"])
+        return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {"content": json.dumps({
+            "kind": "no_basis", "text": "现有依据不足。", "references": [], "literature": [],
+        })}}]})
+
+    adapter = QwenAdapter(ExplainerConfig(
+        "https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen3.8-flash", "fixture-only",
+    ), transport=httpx.MockTransport(mock))
+    services = GenerationServices(
+        GrantBook([grant("legacy-owner", "other-run", "qwen", "followup", payload)]),
+        qwen=adapter, five_label_followups=True,
+        five_label_targets=frozenset({("owner", "scoped-run")}),
+    )
+    answer = services.invoke("legacy-owner", "other-run", "qwen", "followup", payload)
+    assert answer["kind"] == "no_basis"
+    assert prompts == [FOLLOWUP_PROMPT]

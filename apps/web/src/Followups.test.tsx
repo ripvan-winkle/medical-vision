@@ -693,3 +693,40 @@ it("uses one switch for new Qwen submissions and retains a draft when retrieval 
   expect(screen.getByText("隔离回答。")).toBeTruthy();
   expect(sent).toHaveLength(1);
 });
+
+it("shows Qwen terminology separately from local image scores and keeps the term order", async () => {
+  const { MemoryRouter } = await import("react-router");
+  const binding = { run_id: "run-1", base: "machine", body_key: "machine:key", label: "机器原稿" };
+  const concepts = [
+    { label: "气胸", text: "气体进入胸膜腔。" },
+    { label: "积液", text: "胸膜腔内液体积聚。" },
+  ];
+  const turns = [false, true].map(mixed => ({
+    ...binding, id: mixed ? "mixed" : "concepts", status: "succeeded",
+    requested_mode: "qwen", executed_mode: "qwen", generation_contract: "five-label-v1",
+    question: mixed ? "术语和这张图的分数" : "先讲气胸，再讲积液",
+    answer: {
+      text: "气胸：气体进入胸膜腔。\n积液：胸膜腔内液体积聚。",
+      concepts, evidence: mixed ? [{ reference: "E4", label: "气胸", score: 0.7 }] : [], literature: [],
+    },
+  }));
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    if (url.endsWith("/followup-modes")) return json({ run_id: "run-1", composer: "five-label-v1",
+      modes: { qwen: "approval_required", knowledge: "not_configured" } });
+    if (url.endsWith("/record-followups")) return json({ record_id: "record", items: turns, next_cursor: null });
+    if (url.endsWith("/revisions")) return json({ items: [], next_cursor: null });
+    return json({ ...binding, items: [] });
+  }));
+  render(<MemoryRouter><Followups {...props} recordId="record" /></MemoryRouter>);
+  await screen.findByRole("switch", { name: "知识增强" });
+  await screen.findByText("先讲气胸，再讲积液");
+  const single = document.getElementById("followup-turn-concepts")!;
+  const mixed = document.getElementById("followup-turn-mixed")!;
+  expect(within(single).getByText("来源 · Qwen")).toBeTruthy();
+  expect(within(single).getByText("通用术语")).toBeTruthy();
+  expect(single.querySelector(".followup-message-answer")?.textContent)
+    .toBe("气胸：气体进入胸膜腔。\n积液：胸膜腔内液体积聚。");
+  expect(within(single).queryByRole("region", { name: "本图数值" })).toBeNull();
+  expect(within(single).queryByRole("region", { name: "获准文献" })).toBeNull();
+  expect(within(within(mixed).getByRole("region", { name: "本图数值" })).getByText(/0.7/)).toBeTruthy();
+});

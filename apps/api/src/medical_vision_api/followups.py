@@ -379,7 +379,7 @@ def read_generation_citation(
             """), {"turn": turn_id, "run": run_id, "owner": owner, "key": body_key}).mappings().first()
         if not row or (row["generation"] or {}).get("contract") != FIVE_LABEL_CONTRACT:
             raise HTTPException(404, "引用不存在或无权访问")
-        if (not services or not services.five_label_followups or not services.configured("knowledge")
+        if (not services or not services.five_label_for(owner, run_id) or not services.configured("knowledge")
                 or not services.grants.permits(str(owner), str(run_id), "knowledge", "revisit")):
             raise HTTPException(403, "本轮原文暂不可用或已撤权")
         approved = next((item.snapshot() for item in services.catalog() if item.id == citation_id), None)
@@ -587,8 +587,8 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
         if retry_id is not None:
             generation = {key: original["generation"][key] for key in ("payload", "contract")
                           if key in original["generation"]}
-        elif generation_contract or (services and services.five_label_followups):
-            if not services or not services.five_label_followups:
+        elif generation_contract or (services and services.five_label_for(user["id"], run_id)):
+            if not services or not services.five_label_for(user["id"], run_id):
                 generation = {"contract": FIVE_LABEL_CONTRACT, "payload": {}}
             else:
                 generation = five_label_generation(conn, user, run_id, scope, question, mode, reference, services)
@@ -861,16 +861,17 @@ def followup_modes(run_id: uuid.UUID, request: Request):
     except SQLAlchemyError as exc:
         raise HTTPException(503, "追问模式暂不可用") from exc
     modes = {}
+    targeted = bool(services and services.five_label_for(owner, run_id))
     for mode in ("qwen", "knowledge"):
         if not services or not services.configured(mode):
             modes[mode] = "not_configured"
         elif not services.grants.permits(str(owner), str(run_id), mode, "followup"):
-            modes[mode] = "approval_required"
+            modes[mode] = "not_configured" if services.five_label_targets is not None and not targeted else "approval_required"
         else:
             modes[mode] = "isolated" if services.origin(mode) == "isolated" else "ready"
     keys = request.app.state.e3_query_keys
     pilot = request.app.state.e3_pilot
     e3_enabled = owner in keys.owners if keys else pilot and str(owner) in pilot.actors
     return {"run_id": str(run_id), "modes": modes,
-            **({"composer": FIVE_LABEL_CONTRACT} if services and services.five_label_followups else {}),
+            **({"composer": FIVE_LABEL_CONTRACT} if targeted else {}),
             **({"e3_pilot": True} if e3_enabled else {})}

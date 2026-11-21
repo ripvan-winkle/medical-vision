@@ -8,6 +8,8 @@ v0.44 检索资料已验收。Medical LLM V6.5 核对五份、十段，五项首
 
 Vision 关闭侧已独立预验。Ego Lite 从合成记录发出 1 次真实北京 Qwen 请求，答复通过原值和引用校验，实际模式随时间线保留；知识检索 0 次。打开侧已验未配置提示和输入保留，待 Medical LLM 真实接线。统一入口的 Owner 样例 2 留待双路验收。[单侧预验及操作对账](acceptance/v0.44/VISION-QWEN-PREFLIGHT.md)
 
+v0.45 关闭侧术语已真实预验，单次公共问句按「积液、气胸」顺序作答，出站分数均为空。统一入口已为普通受邀账号预留的样例 2 准备一次该问句的关闭侧许可，其他记录保留原有入口。开启侧和多记录双路仍待正式 V6.6 联调。[术语预验及 Owner 步骤](acceptance/v0.45/QWEN-TERMS-PREFLIGHT.md)
+
 ### MVP 研究流程收尾（2026-11-21）
 
 五包已通过 Lead 技术复验及 Owner 样例 2 业务验收。Owner 在主目录候选 `82809a9` 的统一入口重新建档，核对了跨项续问、研究记录、真实 E3 双轮和两版报告实物。首次使用者实测另记。[Owner 签收与实物](acceptance/v0.43/MVP-RESEARCH-OWNER-RESULT.md) · [本机逐步验收](acceptance/v0.43/MVP-RESEARCH-OWNER.md) · [逐包验收计划](versions/mvp-research-handoff.md)
