@@ -6,7 +6,7 @@ Owner 已批准 v0.44 五项资料入 Milvus、v0.45 关闭走 Qwen／开启走�
 
 v0.44 检索资料已验收。Medical LLM V6.5 核对五份、十段，五项首位、跨项、无命中、精确原文与撤权均通过。已对齐专用身份和回点合同，正式签名 HTTP 与普通页面联合验收进入 v0.45。[v0.44 验收](acceptance/v0.44/CLOSEOUT.md)
 
-Vision 关闭侧已独立预验。Ego Lite 从合成记录发出 1 次真实北京 Qwen 请求，答复通过原值和引用校验，实际模式随时间线保留；知识检索 0 次。打开侧已验未配置提示和输入保留，待 Medical LLM 真实接线。统一入口的 Owner 样例 2 留待双路验收。[单侧预验及操作对账](acceptance/v0.44/VISION-QWEN-PREFLIGHT.md)
+早期关闭侧预验使用合成记录：真实北京 Qwen 请求 1 次，知识检索 0 次。该阶段同时验过开启侧服务尚未配置时的提示和输入保留。后续样例 2 的真实双路结果及 Owner 在统一入口的独立复核已归档。[单侧预验](acceptance/v0.44/VISION-QWEN-PREFLIGHT.md) · [Owner 复核](acceptance/v0.46/OWNER-SAMPLE2.md#owner-在统一入口的独立复核)
 
 v0.45 关闭侧术语已通过隔离真调用和普通受邀账号在统一入口样例 2 的复走。两次语义复验均按「积液、气胸」顺序作答，出站分数均为空，知识查询均为 0。开启侧的真实服务已在同一样例接通。[术语验收及操作对账](acceptance/v0.45/QWEN-TERMS-PREFLIGHT.md)
 
