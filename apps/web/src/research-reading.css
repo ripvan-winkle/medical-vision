@@ -8,6 +8,9 @@
   font: 600 20px/28px var(--font-sans);
   overflow-wrap: anywhere;
 }
+.research-reading-page .review-summary-actions > .ant-btn {
+  border-radius: 4px;
+}
 .research-evidence-heading,
 .research-workspace .evidence-summary {
   display: flex;
