@@ -86,24 +86,21 @@ it("requires an explicit action before starting a record run", async () => {
     ),
   );
 });
-it.each([true, false])("reveals a newly started result manually when DEV is %s", async (dev) => {
+it.each([true, false])("opens the result automatically when DEV is %s", async (dev) => {
   vi.stubEnv("DEV", dev);
-  vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response(JSON.stringify({
-    id: "r", record_id: "a", status: "succeeded",
-    stages: [{ name: "prepare", status: "succeeded", error_code: null, result: null }],
-    evidence: null,
-  })))));
+  const stages = [{ name: "prepare", status: "succeeded", error_code: null, result: null }];
+  const running = { id: "r", record_id: "a", status: "running", stages, evidence: null };
+  vi.stubGlobal("fetch", vi.fn()
+    .mockResolvedValueOnce(Response.json(running))
+    .mockImplementation(() => Promise.resolve(Response.json({ ...running, status: "succeeded" }))));
   render(<MemoryRouter initialEntries={[{ pathname: "/runs/r", state: { showProgress: true } }]}>
     <Routes><Route path="/runs/:id" element={<RunResult onIdentityFailure={() => {}} />} /></Routes>
   </MemoryRouter>);
-  expect(await screen.findByText("输入检查 · 完成")).toBeTruthy();
-  expect(screen.queryByText("固定五项结果")).toBeNull();
-  expect(screen.queryByText("本次结果说明")).toBeNull();
-  expect(screen.queryByRole("button", { name: "模型来源" })).toBeNull();
-  expect(screen.queryByRole("tab", { name: "人工复核" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "查看分析结果" }));
+  expect(await screen.findByRole("heading", { name: "研究分析进度" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "查看分析结果" })).toBeNull();
   expect(await screen.findByText("固定五项结果", {}, { timeout: 4000 })).toBeTruthy();
   expect(within(screen.getByRole("tabpanel", { name: "解释" })).getByText("本次结果说明")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "查看分析结果" })).toBeNull();
 });
 it("opens any of the five evidence items during a new run's explanation stage", async () => {
   vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(Response.json({

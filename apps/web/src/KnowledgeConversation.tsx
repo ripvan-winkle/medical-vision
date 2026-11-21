@@ -17,7 +17,8 @@ type Session = { id: string; run_id: string | null; body_key: string | null; ent
 export type KnowledgeStart = { knowledge_id: string; version: string; catalog_sha?: string };
 const root = "/api/knowledge-questions/conversations";
 
-export function KnowledgeConversation({ start, initialId, runId, onIdentityFailure, onActivity, onTransfer }: {
+export function KnowledgeConversation({ start, initialId, runId, onIdentityFailure, onActivity, onTransfer, readOnly = false }: {
+  readOnly?: boolean;
   start?: KnowledgeStart;
   initialId?: string;
   runId?: string;
@@ -129,7 +130,7 @@ export function KnowledgeConversation({ start, initialId, runId, onIdentityFailu
   }
 
   if (!id) return <>
-    {start && <Button disabled={opening} onClick={() => void open()}>{opening ? "正在打开概念问答…" : "开始概念追问"}</Button>}
+    {!readOnly && start && <Button disabled={opening} onClick={() => void open()}>{opening ? "正在打开概念问答…" : "开始概念追问"}</Button>}
     {error && <Alert type="warning" title={error} />}
   </>;
   return <section ref={panel} tabIndex={-1} className="knowledge-conversation" aria-label="概念问答">
@@ -143,7 +144,7 @@ export function KnowledgeConversation({ start, initialId, runId, onIdentityFailu
       {turn.status === "no_match" && <p role="status">当前概念没有匹配到这个问题，可改问定义、原文或适用范围。</p>}
       {turn.status === "no_basis" && <p role="status">通用知识没有本图依据。可改问所选概念。</p>}
       {turn.status === "failed" && <><Alert type="warning" title="本机知识读取或回答失败，原问题已保留。" />
-        <Button disabled={writing || session.turns.some(item => item.status === "pending")} onClick={() => void write(turn)}>重试此知识问题</Button></>}
+        {!readOnly && <Button disabled={writing || session.turns.some(item => item.status === "pending")} onClick={() => void write(turn)}>重试此知识问题</Button>}</>}
       {turn.status === "succeeded" && <>
         <p>{turn.answer}</p>
         <Disclosure label={`查看${session.entry.label}引用与原文`}><LibrarySource entry={session.entry} /></Disclosure>
@@ -153,7 +154,7 @@ export function KnowledgeConversation({ start, initialId, runId, onIdentityFailu
       </>}
     </article>)}
     {error && <Alert type="warning" title={error} />}
-    {session && <form className="knowledge-composer" onSubmit={event => { event.preventDefault(); void write(); }}>
+    {session && !readOnly && <form className="knowledge-composer" onSubmit={event => { event.preventDefault(); void write(); }}>
       <Input.TextArea aria-label="知识问题" placeholder="问概念、原文或适用范围" value={question} maxLength={500}
         onChange={event => setQuestion(event.target.value)} autoSize={{minRows:1,maxRows:4}} />
       <Button type="primary" htmlType="submit" disabled={writing || !question.trim() || session.turns.some(turn => turn.status === "pending")}>发送知识问题</Button>

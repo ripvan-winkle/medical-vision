@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState, type ReactNode } from "react";
-import { DownOutlined } from "@ant-design/icons";
+import { QuestionCircleOutlined } from "@ant-design/icons";
+import { Tooltip } from "antd";
 import { Alert, Button, Input, StatusTag, SurfaceCard } from "./ui-contract/components";
 import type { DraftContent } from "./DraftMemory";
 import { SentenceEditor } from "./SentenceReview";
@@ -30,8 +31,6 @@ type Props = {
   syncPanel?: (heading: ReactNode) => ReactNode;
   sentenceBasis?: { label: string; texts: Record<string, string> } | null;
   readOnly?: boolean;
-  quoteBase?: string;
-  quoteBlocked?: boolean;
 };
 
 export function ScoreExplanation() {
@@ -65,8 +64,6 @@ export function Review({
   syncPanel,
   sentenceBasis,
   readOnly = false,
-  quoteBase = "machine",
-  quoteBlocked = false,
 }: Props) {
   const [items, setItems] = useState<Record<string, Item>>(() =>
     Object.fromEntries(
@@ -82,6 +79,7 @@ export function Review({
   );
   const [note, setNote] = useState(initial?.note ?? "");
   const [sentenceItem, setSentenceItem] = useState<string | null>(null);
+  const [editWholeItem, setEditWholeItem] = useState(false);
   const [tentative, setTentative] = useState(false);
   const reportTentative = useCallback((changed: boolean) => {
     setTentative(changed);
@@ -89,7 +87,6 @@ export function Review({
   }, [onTentativeChange]);
   const itemsRef = useRef(items);
   const noteRef = useRef(note);
-  const reasonNodes = useRef(new Map<string, HTMLTextAreaElement>());
   function update(reference: string, changes: Partial<Item>) {
     if (readOnly) return;
     const next = {
@@ -114,23 +111,6 @@ export function Review({
       note: nextNote,
     });
   }
-  function focusFirstMissingReason() {
-    const first = originals.find(({ reference }) => {
-      const item = items[reference];
-      return (
-        (item.opinion === "存疑" || item.opinion === "不同意") &&
-        !item.reason.trim()
-      );
-    });
-    if (first) reasonNodes.current.get(first.reference)?.focus();
-  }
-  const missingReason = originals.some(({ reference }) => {
-    const item = items[reference];
-    return (
-      (item.opinion === "存疑" || item.opinion === "不同意") &&
-      !item.reason.trim()
-    );
-  });
   const reviewed = originals.filter(({ reference }) => {
     const { opinion, reason } = items[reference];
     return opinion === "认可" || ((opinion === "存疑" || opinion === "不同意") && reason.trim());
@@ -147,9 +127,6 @@ export function Review({
             title="仅保存在本页面内存，尚未同步；刷新、离开页面或切换账号会丢失。"
           />
         </>}
-        {missingReason && (
-          <Button onClick={focusFirstMissingReason}>定位未填写的理由</Button>
-        )}
       </SurfaceCard>
       <div className="review-findings">
       <div className="review-column-headings" aria-hidden="true">
@@ -174,10 +151,20 @@ export function Review({
                   type="link"
                   size="small"
                   aria-label={`按句对照并编辑${original.label}`}
+                  id={`review-open-editor-${original.reference}`}
                   aria-expanded={sentenceItem === original.reference}
                   disabled={tentative}
-                  onClick={() => setSentenceItem(sentenceItem === original.reference ? null : original.reference)}
+                  onClick={() => {
+                    setEditWholeItem(false);
+                    setSentenceItem(sentenceItem === original.reference ? null : original.reference);
+                  }}
                 >按句对照</Button>}
+                <Tooltip trigger={["hover", "focus"]} title={
+                  <span className="research-sentence-text">{item.text}</span>
+                }>
+                  <Button type="text" size="small" className="review-text-help"
+                    icon={<QuestionCircleOutlined />} aria-label={`查看${original.label}的当前解释`} />
+                </Tooltip>
               </div>
             </div>
             <div>
@@ -209,14 +196,6 @@ export function Review({
             <Input.TextArea
               id={reasonId}
               maxLength={8192}
-              ref={(node) => {
-                if (node?.resizableTextArea?.textArea)
-                  reasonNodes.current.set(
-                    original.reference,
-                    node.resizableTextArea.textArea,
-                  );
-                else reasonNodes.current.delete(original.reference);
-              }}
               value={item.reason}
               readOnly={readOnly}
               onChange={(e) =>
@@ -233,14 +212,21 @@ export function Review({
                 请填写此意见的理由；输入会保留在本页面。
               </p>
             )}
-            {sentenceItem !== original.reference && (
-              <p className="review-current-text research-sentence-text" data-quote-reference={original.reference}
-                data-quote-base={quoteBase} data-quote-blocked={quoteBlocked}>{item.text}</p>
-            )}
             </div>
             {sentenceItem === original.reference && !readOnly && (
               <div className="review-compare">
-                <SentenceEditor
+                <Button type="link" size="small" disabled={tentative} aria-expanded={editWholeItem}
+                  onClick={() => setEditWholeItem(value => !value)}>
+                  {editWholeItem ? "返回按句对照" : "编辑整项"}
+                </Button>
+                {editWholeItem ? (
+                  <div className="review-whole-editor">
+                    <label htmlFor={`review-edit-${original.reference}`}>{original.label}的人工解释</label>
+                    <Input.TextArea id={`review-edit-${original.reference}`}
+                      maxLength={8192} value={item.text} autoSize={{ minRows: 2, maxRows: 8 }}
+                      onChange={event => update(original.reference, { text: event.target.value })} />
+                  </div>
+                ) : <SentenceEditor
                   key={original.reference}
                   label={original.label}
                   reference={original.reference}
@@ -256,48 +242,27 @@ export function Review({
                     update(original.reference, { text: after });
                     return true;
                   }}
-                />
+                />}
               </div>
             )}
           </section>
         );
       })}
       </div>
-      <SurfaceCard bodyStyle={{ paddingTop: 10 }}>
-        <Input.TextArea
-          id="review-note"
-          aria-label="总体备注"
-          placeholder="总体备注（可选）"
-          maxLength={8192}
-          value={note}
-          readOnly={readOnly}
-          onChange={(e) => {
-            noteRef.current = e.target.value;
-            setNote(e.target.value);
-            emit(itemsRef.current, e.target.value);
-          }}
-          autoSize={{ minRows: 3 }}
-        />
-      </SurfaceCard>
-      <details className="ui-native-disclosure review-editors">
-        <summary><DownOutlined aria-hidden="true" />{readOnly ? "查看人工解释" : "编辑人工解释"}</summary>
-        {originals.map(({ reference, label }) => (
-          <div key={reference}>
-            <label className="review-label" htmlFor={`review-edit-${reference}`}>{label}的人工解释</label>
-            <Input.TextArea
-              id={`review-edit-${reference}`}
-              maxLength={8192}
-              value={items[reference].text}
-              readOnly={readOnly}
-              onChange={event => update(reference, { text: event.target.value })}
-              autoSize={{ minRows: 2 }}
-            />
-            <Button size="small" onClick={() => onLocate(reference)} aria-label={`定位${label}的原始证据（${reference}）`}>
-              定位原始证据
-            </Button>
-          </div>
-        ))}
-      </details>
+      <Input.TextArea
+        id="review-note"
+        aria-label="总体备注"
+        placeholder="总体备注（可选）"
+        maxLength={8192}
+        value={note}
+        readOnly={readOnly}
+        onChange={(e) => {
+          noteRef.current = e.target.value;
+          setNote(e.target.value);
+          emit(itemsRef.current, e.target.value);
+        }}
+        autoSize={{ minRows: 3 }}
+      />
     </div>
   );
 }

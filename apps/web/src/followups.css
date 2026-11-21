@@ -27,40 +27,37 @@
   margin-bottom: 16px;
 }
 .followups-composer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 10px;
-  padding-block: 12px 8px;
-  border-top: 1px solid var(--color-border);
-}
-.followups-composer > .ant-input-textarea { flex: 1; min-width: 0; }
-.research-followup-dock {
-  position: fixed;
-  inset-inline-end: 12px;
-  inset-block-end: max(12px, env(safe-area-inset-bottom));
-  z-index: 10;
-  min-width: 0;
-  max-width: calc(100% - 24px);
-  background: var(--color-bg, white);
+  display: grid;
+  gap: var(--space-2);
+  padding: 12px;
+  background: var(--color-bg);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
+  border-radius: 18px;
   box-shadow: var(--shadow-card);
 }
-.research-followup-dock.is-open { width: min(480px, calc(100% - 24px)); }
-.research-workspace:has(.research-followup-dock) { padding-bottom: 60px; }
-.research-workspace:has(.research-followup-dock.is-open) {
-  padding-bottom: calc(min(58dvh, 480px) + 60px + env(safe-area-inset-bottom));
-}
-.research-followup-toggle {
+.followups-composer:focus-within { border-color: var(--color-primary-border); }
+.followups-composer textarea { padding: 0 2px; resize: none; box-shadow: none; }
+.followup-composer-toolbar {
   display: flex;
-  justify-content: flex-end;
-  padding: 6px 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
 }
-.research-followup-dock .followups {
-  max-height: min(58dvh, 480px);
-  overscroll-behavior: contain;
-  overflow-wrap: anywhere;
+.followup-composer-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  margin-inline-start: auto;
+  gap: 4px var(--space-2);
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+.followup-mode-notice { margin: 0; color: var(--color-text-muted); font-size: 12px; }
+.followups-composer .followup-mode-button { border-radius: 999px; }
+.followups-composer .followup-mode-button[aria-pressed="true"] {
+  color: var(--color-primary);
+  background: var(--color-primary-soft);
 }
 .followups-compact-composer {
   display: grid;
@@ -117,13 +114,11 @@
 .followup-quote-action p { margin: var(--space-1) 0 0; }
 
 .generation-mode-controls {
-  flex: 1 0 100%;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2) var(--space-4);
+  gap: var(--space-1);
 }
-.generation-mode-controls p { flex-basis: 100%; margin: 0; color: var(--color-text-muted); }
 .generation-sources { overflow-wrap: anywhere; }
 .generation-sources h4 { margin: var(--space-2) 0; }
 .generation-sources ul { padding-inline-start: var(--space-4); }
@@ -168,10 +163,34 @@
 .followups-conversation-toolbar > .ant-btn { margin-inline-start: auto; }
 .followups-full .followups-suggestions { justify-content: flex-start; margin-bottom: var(--space-2); }
 .followups-full .followups-suggestions .ant-btn { white-space: normal; height: auto; max-width: 100%; }
-.followups-full .followups-composer { border-top: 0; align-items: center; }
-.followups-full .followups-composer .generation-mode-controls > span { margin-inline-start: auto; color: var(--color-text-muted); }
-.followups-full .followups-composer textarea { min-height: 44px; }
-.followups-full .followups-composer > :has(textarea) { flex: 1 1 160px; min-width: 0; }
+.followups .followup-turn {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-3) 0;
+  margin: 0 0 var(--space-2);
+  border: 0;
+}
+.followups .followup-turn + .followup-turn { border-top: 1px solid var(--color-border); }
+.followups .followup-turn > p { flex: 0 0 100%; margin: 0; }
+.followups .followup-turn > .followup-message-question {
+  flex-basis: auto;
+  margin-inline-start: auto;
+  max-width: 86%;
+  padding: 8px 12px;
+  color: white;
+  background: var(--color-primary);
+  border-radius: 14px;
+  white-space: pre-wrap;
+}
+.followups .followup-turn > .followup-message-answer {
+  background: var(--color-bg-subtle);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  padding: 10px 12px;
+}
+.followup-answer-source { color: var(--color-text-muted); font-size: 12px; }
 
 @media (max-width: 960px) {
   .followups-full .followups-layout { grid-template-columns: minmax(0, 1fr); }

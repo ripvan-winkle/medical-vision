@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Drawer, Empty, Switch } from "antd";
-import { Send } from "lucide-react";
+import { Drawer, Empty, Tooltip } from "antd";
+import { ArrowUpOutlined, BookOutlined, ThunderboltOutlined } from "@ant-design/icons";
 import { Link } from "react-router";
 import { useDraftMemory } from "./DraftMemory";
 import { SummaryButton } from "./SummaryButton";
@@ -653,16 +653,16 @@ export function Followups({
         <p>原稿或证据尚未就绪，暂不能追问。</p>
       </SurfaceCard>
     );
-  const modeControls = recordId && <div className="generation-mode-controls">
-      <label><Switch size="small" aria-label="使用生成服务" checked={mode !== "local"} disabled={pending || busy === scope}
-        onChange={enabled => setMode(enabled ? "qwen" : "local")} /> 使用生成服务</label>
-      <label><Switch size="small" aria-label="知识增强" checked={mode === "knowledge"} disabled={mode === "local" || pending || busy === scope}
-        onChange={enabled => setMode(enabled ? "knowledge" : "qwen")} /> 知识增强</label>
-      <span>当前模式 {generationModeLabels[mode]}</span>
-      {modeNotice && <p role="status">{modeNotice}</p>}
-    </div>;
+  const modeControls = recordId && <>
+    <Button type="text" size="small" className="followup-mode-button" icon={<ThunderboltOutlined aria-hidden="true" />}
+      aria-label="使用生成服务" aria-pressed={mode !== "local"} disabled={pending || busy === scope}
+      onClick={() => setMode(mode === "local" ? "qwen" : "local")}>使用生成服务</Button>
+    <Button type="text" size="small" className="followup-mode-button" icon={<BookOutlined aria-hidden="true" />}
+      aria-label="知识增强" aria-pressed={mode === "knowledge"} disabled={pending || busy === scope}
+      onClick={() => setMode(mode === "knowledge" ? "qwen" : "knowledge")}>知识增强</Button>
+  </>;
+  const sendDisabled = !question.trim() || pending || busy === scope || (!modeReady && !readMarker(markerKey));
   const composer = <form className="followups-composer" onSubmit={event => { event.preventDefault(); send(); }}>
-    {!compact && modeControls}
     {!!quotes.length && <div className="followup-quote-tags" aria-label="已引用文字">
       {quotes.map((quote, index) => <span className="followup-quote-tag" key={`${quote.run_id}:${quote.reference}:${quote.start}:${quote.end}:${quote.body_sha256}`}>
         <span>{quote.text}</span><Button type="text" size="small" aria-label={`移除引用 ${index + 1}`}
@@ -677,14 +677,26 @@ export function Followups({
       value={question}
       maxLength={500}
       onChange={event => setQuestion(event.target.value)}
-      autoSize={{ minRows: 1, maxRows: 4 }}
-      showCount
+      variant="borderless"
+      autoSize={{ minRows: 3, maxRows: 6 }}
+      onPressEnter={event => {
+        if (event.shiftKey || event.nativeEvent.isComposing) return;
+        event.preventDefault();
+        if (!sendDisabled) send();
+      }}
     />
-    <Button type="primary" htmlType="submit" icon={<Send size={14} />}
-      disabled={!question.trim() || pending || busy === scope || (!modeReady && !readMarker(markerKey))}
-    >
-      发送问题
-    </Button>
+    <div className="followup-composer-toolbar">
+      {modeControls && <div className="generation-mode-controls">{modeControls}</div>}
+      <div className="followup-composer-meta">
+        {recordId && <span>当前模式 {generationModeLabels[mode]}</span>}
+        <span>{question.length} / 500</span>
+      </div>
+      <Tooltip title="发送问题">
+        <Button type="primary" htmlType="submit" shape="circle" icon={<ArrowUpOutlined />}
+          aria-label="发送问题" disabled={sendDisabled} />
+      </Tooltip>
+    </div>
+    {modeNotice && <p className="followup-mode-notice" role="status">{modeNotice}</p>}
   </form>;
   const questionEntry = <>
     <div className="followups-suggestions" aria-label="建议问题（选择后可修改）">
@@ -829,10 +841,7 @@ export function Followups({
               return (
               <article className="followup-turn" key={turn.id} tabIndex={compact ? -1 : undefined}
                 ref={turn === completedCompactTurn ? compactResponse : undefined}>
-                <p>
-                  <strong>问题：</strong>
-                  {turn.question}
-                </p>
+                <p className="followup-message-question">{turn.question}</p>
                 <p className="followup-turn-source">
                   {turn.run_number ? `第 ${turn.run_number} 次运行 · ` : ""}{turn.label ?? current.value?.label}
                   {turnRun !== runId && <> · <Link to={`/runs/${turnRun}`}>打开来源运行</Link></>}
@@ -874,8 +883,8 @@ export function Followups({
                 )}
                 {(turn.status === "succeeded" || turn.status === "approved") && turn.answer && (
                   <>
-                    <p><strong>回答来源</strong> · {turn.source === "legacy" ? "历史试验" : generatedTurn ? generationModeLabels[turn.executed_mode ?? "local"] : "本地规则"}</p>
-                    <p className="research-sentence-text"
+                    <p className="followup-answer-source"><strong>回答来源</strong> · {turn.source === "legacy" ? "历史试验" : generatedTurn ? generationModeLabels[turn.executed_mode ?? "local"] : "本地规则"}</p>
+                    <p className="followup-message-answer research-sentence-text"
                       data-quote-reference={turn.id}
                       data-quote-kind="answer" data-quote-base={turnBase} data-quote-run={turnRun}>{turn.answer.text}</p>
                     {generatedTurn && <GenerationSources evidence={turn.answer.evidence ?? []}
@@ -915,7 +924,6 @@ export function Followups({
           </div>}
           {!compact && !readOnly && questionEntry}
           {compact && sources && (readOnly ? sources : <Disclosure label="查看追问依据">{sources}</Disclosure>)}
-          {compact && !readOnly && modeControls && <Disclosure label={`生成方式 · ${generationModeLabels[mode]}`}>{modeControls}</Disclosure>}
           {!compact && !readOnly && !draftBase && conversationOpen && current.value?.body_key && (
             <GroundedFollowups
               key={`${scope}:${current.value.body_key}`}

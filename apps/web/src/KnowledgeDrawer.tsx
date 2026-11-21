@@ -38,7 +38,6 @@ export function KnowledgeDrawer({
   reference,
   catalogSha,
   onClose,
-  onEvidence,
   onLibrary,
   onIdentityFailure,
   initialConversationId,
@@ -47,7 +46,6 @@ export function KnowledgeDrawer({
   reference: string | null;
   catalogSha?: string | null;
   onClose: () => void;
-  onEvidence?: (reference: string) => void;
   onLibrary?: (reference: string) => void;
   onIdentityFailure: (reason: "401" | "503") => void;
   initialConversationId?: string;
@@ -181,12 +179,10 @@ export function KnowledgeDrawer({
             </Button>
           </>
         )}
-        {reference && active && (entry?.display_sha256 || initialConversationId) && (
+        {reference && active && initialConversationId && (
           <KnowledgeConversation
-            key={JSON.stringify([scope,runId,reference,initialConversationId || entry?.display_sha256])}
-            runId={runId} initialId={initialConversationId} onIdentityFailure={onIdentityFailure}
-            start={entry?.display_sha256 ? {knowledge_id:reference,version:entry.display_sha256,
-              ...(catalogSha ? {catalog_sha: catalogSha} : {})} : undefined}
+            key={JSON.stringify([scope,runId,reference,initialConversationId])}
+            runId={runId} initialId={initialConversationId} readOnly onIdentityFailure={onIdentityFailure}
           />
         )}
         {entry && (
@@ -196,20 +192,13 @@ export function KnowledgeDrawer({
             <h3 className="detail-section-title">适用范围</h3>
             <p>{entry.limitation}</p>
             <h3 className="detail-section-title">知识来源</h3>
-            <StatusTag status="neutral">{entry.organization}</StatusTag>
+            <p>发布机构：{entry.organization}</p>
             <Disclosure label="查看来源详情">
               <blockquote>{entry.excerpt}</blockquote>
               <p>{entry.organization} · {entry.version}</p>
               <p>{entry.location}</p>
               <a href={entry.url} target="_blank" rel="noopener noreferrer">查看原文：{entry.title}</a>
             </Disclosure>
-            {onEvidence && reference && (
-              <>
-                <h3 className="detail-section-title">本张影像的模型依据</h3>
-                <p>本次运行的影像证据与上述通用知识分开展示。</p>
-                <Button onClick={() => onEvidence(reference)}>查看该项依据</Button>
-              </>
-            )}
           </>
         )}
       </div>

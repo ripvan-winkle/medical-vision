@@ -159,6 +159,7 @@ export function SentenceEditor({
         <div className="sentence-choices" aria-label="选择当前正文中的句子">
           {parts.map((part, index) => (
             <Button
+              type="text"
               key={part.start}
               aria-label={`选择第 ${index + 1} 句`}
               aria-pressed={Boolean(selected && editing?.index === index)}

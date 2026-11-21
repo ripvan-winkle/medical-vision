@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { openLungReviewEditor } from "./reviewTestActions";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   cleanup,
@@ -93,9 +94,7 @@ it("edits five local opinions, preserves reasons and original evidence, and loca
   const first = screen.getByRole("group", { name: "肺不张的复核意见" });
   fireEvent.click(within(first).getByLabelText("存疑"));
   expect(screen.getByText(/请填写此意见的理由/)).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "定位未填写的理由" }));
   const reason = screen.getByLabelText("肺不张的理由（必填）");
-  expect(document.activeElement).toBe(reason);
   fireEvent.change(reason, { target: { value: "本地理由" } });
   fireEvent.click(within(first).getByLabelText("认可"));
   fireEvent.click(within(first).getByLabelText("不同意"));
@@ -103,19 +102,16 @@ it("edits five local opinions, preserves reasons and original evidence, and loca
     (screen.getByLabelText("肺不张的理由（必填）") as HTMLTextAreaElement)
       .value,
   ).toBe("本地理由");
-  fireEvent.change(screen.getByLabelText("肺不张的人工解释"), {
-    target: { value: "我修改的人工解释" },
-  });
   fireEvent.change(screen.getByLabelText("总体备注"), {
     target: { value: "本地备注" },
   });
   fireEvent.click(screen.getByRole("button", { name: "按句对照并编辑肺不张" }));
   expect(screen.getAllByText(/a的肺不张机器原稿/).length).toBeGreaterThan(0);
   expect(within(screen.getByLabelText("积液的证据 E3")).getByText("缺失")).toBeTruthy();
-  fireEvent.click(screen.getByText("编辑人工解释"));
-  fireEvent.click(
-    screen.getByRole("button", { name: "定位肺不张的原始证据（E1）" }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: "选择第 1 句" }));
+  fireEvent.change(screen.getByLabelText("当前句子"), { target: { value: "我修改的人工解释" } });
+  fireEvent.click(screen.getByRole("button", { name: "应用句子修改" }));
+  fireEvent.click(screen.getByRole("button", { name: "查看本句依据 E1" }));
   expect(
     await screen.findByRole("dialog", { name: /^依据/ }),
   ).toBeTruthy();
@@ -181,13 +177,13 @@ it("discards local edits when switching runs", async () => {
     </MemoryRouter>,
   );
   fireEvent.click(await screen.findByRole("tab", { name: "人工复核" }));
-  fireEvent.change(screen.getByLabelText("肺不张的人工解释"), {
+  fireEvent.change(await openLungReviewEditor(), {
     target: { value: "A的本地草稿" },
   });
   fireEvent.click(screen.getByRole("button", { name: "切换" }));
   fireEvent.click(await screen.findByRole("tab", { name: "人工复核" }));
   expect(
-    (screen.getByLabelText("肺不张的人工解释") as HTMLTextAreaElement).value,
+    (await openLungReviewEditor() as HTMLTextAreaElement).value,
   ).toBe("b的肺不张机器原稿");
   expect(screen.queryByDisplayValue("A的本地草稿")).toBeNull();
 });

@@ -33,7 +33,8 @@ type Receipt = {
 type Props = {
   header?: ReactNode;
   historyAction?: ReactNode;
-  draftStatus?: ReactNode;
+  draftAction?: ReactNode;
+  draftStatus?: { type: "info" | "warning"; title: string };
   runId: string;
   entry: MemoryDraft;
   originals: ReviewOriginal[];
@@ -62,15 +63,14 @@ export type FormalSaveHandle = {
 
 function focusReviewField(id: string) {
   const field = document.getElementById(id);
-  const disclosure = field?.closest("details");
-  if (disclosure) disclosure.open = true;
-  field?.focus();
+  (field ?? document.getElementById(id.replace("review-edit-", "review-open-editor-")))?.focus();
 }
 export const FormalSave = forwardRef<FormalSaveHandle, Props>(
   function FormalSave(
     {
       header,
       historyAction,
+      draftAction,
       draftStatus,
       runId,
       entry,
@@ -447,11 +447,16 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
     );
     const needsAdoption =
       head?.latest && current.current.formalBase !== head.latest.id;
+    const formalWarning = state === "unknown" || state === "conflict" || state === "unavailable";
+    const showDraftStatus = !formalWarning && (draftStatus?.type === "warning" ||
+      (state === "ready" && !message && draftStatus));
     return (
       <div aria-label="正式保存">
         <div className="review-summary-header">
           {header}
           <div className="review-summary-actions">
+            {historyAction}
+            {draftAction}
             <Button
               type="primary"
               disabled={sentencePending || state !== "ready" || Boolean(needsAdoption) || !sourceReady}
@@ -464,18 +469,13 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
               {head?.latest?.id===entry.formalBase ? `v${head.latest?.number}` :
                 entry.continuation.baseNumber ? `v${entry.continuation.baseNumber}（请核对最新版本）` : "待核对"}
             </p>}
-            {historyAction}
           </div>
         </div>
         <div className="review-summary-status">
-          <Alert
-            type={
-              state === "unknown" ||
-              state === "conflict" ||
-              state === "unavailable"
-                ? "warning"
-                : "info"
-            }
+          {showDraftStatus && draftStatus ? (
+            <Alert type={draftStatus.type} title={draftStatus.title} showIcon />
+          ) : <Alert
+            type={formalWarning ? "warning" : "info"}
             showIcon
             description={state === "ready" && message && head?.latest &&
               !message.includes(`人工 v${head.latest.number} `) &&
@@ -495,8 +495,9 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
                           ? `最新正式版本：人工 v${head.latest.number}。`
                           : "尚无已保存版本。")
             }
-          />
-          {draftStatus}
+          />}
+          {!showDraftStatus && draftStatus?.type === "info" && <p className="review-save-receipt" role="status">{draftStatus.title}</p>}
+          {showDraftStatus && state === "ready" && message && <p className="review-save-receipt" role="status">{message}</p>}
           {sentencePending && <p role="status">请先应用或取消正在编辑的句子，再同步或正式保存。</p>}
         </div>
         {state === "unavailable" && message && <p role="status">{message}</p>}

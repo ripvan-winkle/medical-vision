@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { openLungReviewEditor } from "./reviewTestActions";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   cleanup,
@@ -106,17 +107,17 @@ it("persists only the delta and restores a synchronized draft after remount", as
   });
   vi.stubGlobal("fetch", fetchMock);
   const first = mount();
-  fireEvent.change(await screen.findByLabelText("肺不张的人工解释"), {
+  fireEvent.change(await openLungReviewEditor(), {
     target: { value: "人工修改" },
   });
-  fireEvent.click(screen.getByRole("button", { name: "同步草稿" }));
+  fireEvent.click(screen.getByRole("button", { name: "暂存草稿" }));
   await screen.findByText("草稿已同步。");
   expect((stored as unknown as DraftContent).items.E1.text).toBe("人工修改");
   expect((stored as unknown as DraftContent).items.E2.text).toBeNull();
   first.unmount();
   mount();
   expect(
-    ((await screen.findByLabelText("肺不张的人工解释")) as HTMLTextAreaElement)
+    ((await openLungReviewEditor()) as HTMLTextAreaElement)
       .value,
   ).toBe("人工修改");
 });
@@ -149,7 +150,7 @@ it("keeps an unapplied sentence on navigation cancel and preserves other draft c
   fireEvent.change(reason, { target: { value: "须继续保留的独立改动" } });
   fireEvent.click(screen.getByRole("button", { name: "取消句子编辑" }));
   expect(reason.value).toBe("须继续保留的独立改动");
-  expect(screen.getByRole("button", { name: "同步草稿" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "暂存草稿" })).toBeTruthy();
   expect((screen.getByRole("button", { name: "按句对照并编辑肺不张" }) as HTMLButtonElement).disabled).toBe(false);
   fireEvent.click(screen.getByRole("button", { name: "选择第 1 句" }));
   expect((screen.getByLabelText("当前句子") as HTMLTextAreaElement).value).toBe("原稿3");
@@ -170,10 +171,10 @@ it("keeps the original key and frozen payload after an unknown response", async 
   });
   vi.stubGlobal("fetch", fetchMock);
   mount();
-  fireEvent.change(await screen.findByLabelText("肺不张的人工解释"), {
+  fireEvent.change(await openLungReviewEditor(), {
     target: { value: "本地内容" },
   });
-  fireEvent.click(screen.getByRole("button", { name: "同步草稿" }));
+  fireEvent.click(screen.getByRole("button", { name: "暂存草稿" }));
   await screen.findByText(/同步结果未知/);
   fireEvent.click(screen.getByRole("button", { name: "查询原操作" }));
   await screen.findByText(/同步结果未知/);
@@ -211,19 +212,19 @@ it("retains local text on conflict and requires an explicit rebase", async () =>
   });
   vi.stubGlobal("fetch", fetchMock);
   mount();
-  fireEvent.change(await screen.findByLabelText("肺不张的人工解释"), {
+  fireEvent.change(await openLungReviewEditor(), {
     target: { value: "本标签输入" },
   });
-  fireEvent.click(screen.getByRole("button", { name: "同步草稿" }));
+  fireEvent.click(screen.getByRole("button", { name: "暂存草稿" }));
   await screen.findByText(/本标签输入仍保留/);
   expect(
-    (screen.getByLabelText("肺不张的人工解释") as HTMLTextAreaElement).value,
+    (await openLungReviewEditor() as HTMLTextAreaElement).value,
   ).toBe("本标签输入");
   expect(screen.getByText(/另一标签内容/)).toBeTruthy();
   expect(writes).toBe(1);
   fireEvent.click(screen.getByRole("button", { name: "基于最新草稿继续编辑" }));
   expect(writes).toBe(1);
-  fireEvent.click(screen.getByRole("button", { name: "同步草稿" }));
+  fireEvent.click(screen.getByRole("button", { name: "暂存草稿" }));
   await screen.findByText("草稿已同步。");
   expect(writes).toBe(2);
 });
@@ -236,22 +237,22 @@ it("keeps unsynced edits for same identity and clears them before another identi
     ),
   );
   mount();
-  fireEvent.change(await screen.findByLabelText("肺不张的人工解释"), {
+  fireEvent.change(await openLungReviewEditor(), {
     target: { value: "账号A未同步" },
   });
   fireEvent.click(screen.getByRole("button", { name: "暂停身份" }));
   expect(screen.queryByDisplayValue("账号A未同步")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "同号重验" }));
   expect(
-    ((await screen.findByLabelText("肺不张的人工解释")) as HTMLTextAreaElement)
+    ((await openLungReviewEditor()) as HTMLTextAreaElement)
       .value,
   ).toBe("账号A未同步");
   fireEvent.click(screen.getByRole("button", { name: "暂停身份" }));
   fireEvent.click(screen.getByRole("button", { name: "异号重验" }));
   expect(screen.queryByDisplayValue("账号A未同步")).toBeNull();
-  await waitFor(() =>
+  await waitFor(async () =>
     expect(
-      (screen.getByLabelText("肺不张的人工解释") as HTMLTextAreaElement).value,
+      (await openLungReviewEditor() as HTMLTextAreaElement).value,
     ).toBe("原稿0"),
   );
 });
@@ -266,7 +267,7 @@ it("does not send a write when the operation marker cannot be retained", async (
   );
   vi.stubGlobal("fetch", fetchMock);
   mount();
-  fireEvent.change(await screen.findByLabelText("肺不张的人工解释"), {
+  fireEvent.change(await openLungReviewEditor(), {
     target: { value: "仍在本页" },
   });
   const storage = vi
@@ -274,7 +275,7 @@ it("does not send a write when the operation marker cannot be retained", async (
     .mockImplementation(() => {
       throw new Error("blocked");
     });
-  fireEvent.click(screen.getByRole("button", { name: "同步草稿" }));
+  fireEvent.click(screen.getByRole("button", { name: "暂存草稿" }));
   await screen.findByText(/无法准备同步操作/);
   expect(
     fetchMock.mock.calls.filter(([, options]) => options?.method === "PUT"),
@@ -283,7 +284,7 @@ it("does not send a write when the operation marker cannot be retained", async (
   storage.mockRestore();
   fireEvent.click(screen.getByRole("button", { name: "重新查询草稿" }));
   expect(
-    ((await screen.findByLabelText("肺不张的人工解释")) as HTMLTextAreaElement)
+    ((await openLungReviewEditor()) as HTMLTextAreaElement)
       .value,
   ).toBe("仍在本页");
 });
@@ -336,7 +337,7 @@ it("requires explicit adoption when an existing draft has an older original base
     fetchMock.mock.calls.filter(([, o]) => o?.method === "PUT"),
   ).toHaveLength(0);
   fireEvent.click(screen.getByRole("button", { name: "基于最新草稿继续编辑" }));
-  fireEvent.click(screen.getByRole("button", { name: "同步草稿" }));
+  fireEvent.click(screen.getByRole("button", { name: "暂存草稿" }));
   await screen.findByText("草稿已同步。");
 });
 
@@ -445,17 +446,17 @@ it.each([401, 503])(
     });
     vi.stubGlobal("fetch", fetchMock);
     mount();
-    fireEvent.change(await screen.findByLabelText("肺不张的人工解释"), {
+    fireEvent.change(await openLungReviewEditor(), {
       target: { value: "过期待恢复" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "同步草稿" }));
+    fireEvent.click(screen.getByRole("button", { name: "暂存草稿" }));
     await waitFor(() =>
       expect(screen.queryByDisplayValue("过期待恢复")).toBeNull(),
     );
     fireEvent.click(screen.getByRole("button", { name: "同号重验" }));
     await screen.findByText(/同步结果未知/);
     expect(
-      (screen.getByLabelText("肺不张的人工解释") as HTMLTextAreaElement).value,
+      (await openLungReviewEditor() as HTMLTextAreaElement).value,
     ).toBe("过期待恢复");
     fireEvent.click(screen.getByRole("button", { name: "重放原操作" }));
     await screen.findByText("草稿已同步。");
@@ -477,13 +478,13 @@ it("can send a new explicit sync after suspend and same-owner authorization", as
   });
   vi.stubGlobal("fetch", fetchMock);
   mount();
-  fireEvent.change(await screen.findByLabelText("肺不张的人工解释"), {
+  fireEvent.change(await openLungReviewEditor(), {
     target: { value: "重验后的输入" },
   });
   fireEvent.click(screen.getByRole("button", { name: "暂停身份" }));
   fireEvent.click(screen.getByRole("button", { name: "同号重验" }));
-  await screen.findByDisplayValue("重验后的输入");
-  fireEvent.click(screen.getByRole("button", { name: "同步草稿" }));
+  expect((await openLungReviewEditor()).value).toBe("重验后的输入");
+  fireEvent.click(screen.getByRole("button", { name: "暂存草稿" }));
   await screen.findByText("草稿已同步。");
   expect(writes).toBe(1);
 });
@@ -498,20 +499,20 @@ it("shows a recoverable preparation error without sending when cloning fails", a
   );
   vi.stubGlobal("fetch", fetchMock);
   mount();
-  fireEvent.change(await screen.findByLabelText("肺不张的人工解释"), {
+  fireEvent.change(await openLungReviewEditor(), {
     target: { value: "未发送内容" },
   });
   vi.stubGlobal("structuredClone", () => {
     throw new Error("clone failed");
   });
-  fireEvent.click(screen.getByRole("button", { name: "同步草稿" }));
+  fireEvent.click(screen.getByRole("button", { name: "暂存草稿" }));
   await screen.findByText(/无法准备同步操作/);
   expect(
     fetchMock.mock.calls.filter(([, o]) => o?.method === "PUT"),
   ).toHaveLength(0);
   fireEvent.click(screen.getByRole("button", { name: "重新查询草稿" }));
   expect(
-    ((await screen.findByLabelText("肺不张的人工解释")) as HTMLTextAreaElement)
+    ((await openLungReviewEditor()) as HTMLTextAreaElement)
       .value,
   ).toBe("未发送内容");
 });
@@ -527,9 +528,9 @@ it("does not call later edits synchronized when the earlier frozen write complet
   });
   vi.stubGlobal("fetch", fetchMock);
   mount();
-  const field = await screen.findByLabelText("肺不张的人工解释");
+  const field = await openLungReviewEditor();
   fireEvent.change(field, { target: { value: "第一份" } });
-  fireEvent.click(screen.getByRole("button", { name: "同步草稿" }));
+  fireEvent.click(screen.getByRole("button", { name: "暂存草稿" }));
   fireEvent.change(field, { target: { value: "写入期间的新内容" } });
   resolveWrite(
     new Response(JSON.stringify({ outcome: "applied", revision: 7 })),
@@ -552,16 +553,16 @@ it("after refresh does not invent a new operation when the original receipt is a
   });
   vi.stubGlobal("fetch", fetchMock);
   const first = mount();
-  fireEvent.change(await screen.findByLabelText("肺不张的人工解释"), {
+  fireEvent.change(await openLungReviewEditor(), {
     target: { value: "刷新前未确认" },
   });
-  fireEvent.click(screen.getByRole("button", { name: "同步草稿" }));
+  fireEvent.click(screen.getByRole("button", { name: "暂存草稿" }));
   await screen.findByText(/同步结果未知/);
   first.unmount();
   mount();
   await screen.findByText(/同步结果未知/);
   expect(screen.queryByRole("button", { name: "重放原操作" })).toBeNull();
-  expect(screen.queryByRole("button", { name: "同步草稿" })).toBeNull();
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "暂存草稿" }).disabled).toBe(true);
   expect(writes).toBe(1);
 });
 
@@ -577,16 +578,16 @@ it("masks local content on draft 503 while retaining the unknown original operat
   });
   vi.stubGlobal("fetch", fetchMock);
   mount();
-  fireEvent.change(await screen.findByLabelText("肺不张的人工解释"), {
+  fireEvent.change(await openLungReviewEditor(), {
     target: { value: "待核实的文字" },
   });
-  fireEvent.click(screen.getByRole("button", { name: "同步草稿" }));
+  fireEvent.click(screen.getByRole("button", { name: "暂存草稿" }));
   await screen.findByText(/同步结果未知，草稿服务暂不可用/);
   expect(screen.queryByDisplayValue("待核实的文字")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "查询原操作" }));
   await screen.findByText(/同步结果未知；先查询原操作/);
   expect(
-    (screen.getByLabelText("肺不张的人工解释") as HTMLTextAreaElement).value,
+    (await openLungReviewEditor() as HTMLTextAreaElement).value,
   ).toBe("待核实的文字");
   expect(writes).toBe(1);
 });
@@ -604,15 +605,15 @@ it("treats a definite validation rejection as failed without losing input", asyn
   });
   vi.stubGlobal("fetch", fetchMock);
   mount();
-  fireEvent.change(await screen.findByLabelText("肺不张的人工解释"), {
+  fireEvent.change(await openLungReviewEditor(), {
     target: { value: "需要保留" },
   });
-  fireEvent.click(screen.getByRole("button", { name: "同步草稿" }));
+  fireEvent.click(screen.getByRole("button", { name: "暂存草稿" }));
   await screen.findByText(/同步请求被拒绝/);
   expect(
-    (screen.getByLabelText("肺不张的人工解释") as HTMLTextAreaElement).value,
+    (await openLungReviewEditor() as HTMLTextAreaElement).value,
   ).toBe("需要保留");
-  fireEvent.click(screen.getByRole("button", { name: "同步草稿" }));
+  fireEvent.click(screen.getByRole("button", { name: "暂存草稿" }));
   await screen.findByText("草稿已同步。");
   expect(writes).toBe(2);
 });
@@ -640,7 +641,7 @@ it("synchronizes a selected summary even when restored content has reordered fie
   fireEvent(window, new CustomEvent("vision-summary-change", {detail}));
   expect(detail.handled).toBe(true);
   expect(await screen.findByText("合成回答")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button",{name:"同步草稿"}));
+  fireEvent.click(screen.getByRole("button",{name:"暂存草稿"}));
   await screen.findByText("草稿已同步。");
   expect(written?.summary).toEqual([item]);
 });

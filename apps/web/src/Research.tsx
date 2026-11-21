@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import { Drawer, Tooltip } from "antd";
 import { LoadingOutlined, QuestionCircleOutlined } from "@ant-design/icons";
@@ -349,34 +349,23 @@ function RunResultForId({
     [details, setDetails] = useState<"source" | "evaluation" | "checks" | null>(guideReturn?.evaluationOpen ? "evaluation" : null),
     [activeHelp, setActiveHelp] = useState<string | null>(null),
     [tentative, setTentative] = useState(false),
-    [quickFollowup, setQuickFollowup] = useState(false),
     [draftStatus, setDraftStatus] = useState("草稿状态核对中"),
     [formalStatus, setFormalStatus] = useState("正式版本状态核对中");
   const life = useRef<AbortController | null>(null);
   const [followupQuote, setFollowupQuote] = useState<QuoteRequest | null>(null);
   const [questionLaunch, setQuestionLaunch] = useState(0);
-  const itemQuestionTrigger = useRef<HTMLElement | null>(null);
-  const quickQuestionPanel = useRef<HTMLDivElement>(null);
-  function launchItemQuestion(reference: string, trigger: HTMLElement | null, context?: OverviewQuestion) {
-    itemQuestionTrigger.current = trigger;
-    overviewTrigger.current = context ? trigger : null;
+  const questionReturn = useRef<HTMLElement | null>(null);
+  function launchItemQuestion(reference: string, trigger: HTMLElement, context?: OverviewQuestion) {
+    questionReturn.current = trigger;
     setOverviewQuestion(context ?? null);
     setFollowupQuote(null);
     setQuestionTarget(reference);
     setQuestionLaunch(value => value + 1);
-    if (tab === "followups") {
-      requestAnimationFrame(() => document.getElementById("followup-question")?.focus());
-      return;
-    }
-    setQuickFollowup(true);
-    requestAnimationFrame(() => {
-      const card = quickQuestionPanel.current?.querySelector<HTMLElement>(".followups");
-      if (card) card.scrollTop = 0;
-      quickQuestionPanel.current?.focus({ preventScroll: true });
-    });
+    setTabsCollapsed(false);
+    setTab("followups");
+    requestAnimationFrame(() => document.getElementById("followup-question")?.focus());
   }
   const workspace = useRef<HTMLDivElement>(null);
-  const overviewTrigger = useRef<HTMLElement | null>(null);
   const restoredGuide = useRef(false);
   const retryKey = useRef<string | null>(id ? savedRetryKey(id) : null);
   const retrying = useRef(false);
@@ -586,8 +575,6 @@ function RunResultForId({
   const gapIssues = (issues ?? []).filter(issue => ["missing_reference", "missing_text"].includes(issue.code));
   const actions = (issues ?? []).filter(issue => !gapIssues.includes(issue));
   const [tabsCollapsed, setTabsCollapsed] = useState(false);
-  const showQuickFollowup = Boolean(reviewOriginals && tab !== "followups");
-  const itemQuestionOpen = showQuickFollowup && quickFollowup && Boolean(questionTarget);
   const selected = evidenceItems.find(
     (item) => item.reference === selectedEvidence,
   );
@@ -629,7 +616,7 @@ function RunResultForId({
       state: { ...location.state, showProgress: true },
     });
   }, [showProgress, location, navigate]);
-  function viewResults(review = false) {
+  const viewResults = useCallback((review = false) => {
     setShowProgress(false);
     setReviewOpen(review);
     setTab(review ? "review" : "explanation");
@@ -638,7 +625,10 @@ function RunResultForId({
       state: { ...location.state, showProgress: false, openReview: review },
     });
     workspace.current?.closest(".app-content")?.scrollTo?.({ top: 0 });
-  }
+  }, [location, navigate]);
+  useEffect(() => {
+    if (showProgress && run?.status === "succeeded") viewResults();
+  }, [showProgress, run?.status, viewResults]);
   async function locateExplanation(issue: CheckIssue) {
     const { reference, sentence_target: target } = issue;
     const candidates = explanation?.filter(candidate => candidate.reference === reference);
@@ -872,9 +862,6 @@ function RunResultForId({
                         </div>
                       ))}
                     </div>
-                    {run.status === "succeeded" && <Button type="primary" onClick={() => viewResults()}>
-                      查看分析结果
-                    </Button>}
                     {run.evidence?.is_synthetic && <p>合成测试替身结果，仅验证流程。</p>}
                     {failedRun && failedStage && (
                       <div className="research-failure">
@@ -1033,7 +1020,6 @@ function RunResultForId({
                       onClick={() => {
                         setTabsCollapsed(false);
                         setTab(key);
-                        if (key === "followups") setQuickFollowup(false);
                         if (key === "review" && reviewOriginals)
                           setReviewOpen(true);
                       }}
@@ -1281,25 +1267,11 @@ function RunResultForId({
                     </div>
                   )}
                 </div>
-                <div
-                  role={tab === "followups" ? "tabpanel" : itemQuestionOpen ? "region" : undefined}
-                  aria-label={tab === "followups" ? "追问" : itemQuestionOpen ? "本项追问" : "常驻追问"}
-                  className={showQuickFollowup ? `research-followup-dock${quickFollowup ? " is-open" : ""}` : undefined}
-                  hidden={!showQuickFollowup && tab !== "followups"}
-                >
-                  {showQuickFollowup && <div className="research-followup-toggle">
-                    <Button aria-expanded={quickFollowup} aria-controls="research-followup-panel" onClick={() => {
-                      setQuickFollowup(!quickFollowup);
-                      if (itemQuestionOpen) requestAnimationFrame(() => itemQuestionTrigger.current?.focus({ preventScroll: true }));
-                    }}>
-                      {itemQuestionOpen ? "关闭本项追问" : quickFollowup ? "收起常驻追问" : "常驻追问"}
-                    </Button>
-                  </div>}
-                  <div id="research-followup-panel" ref={quickQuestionPanel} tabIndex={-1} hidden={tab !== "followups" && !(showQuickFollowup && quickFollowup)}>
-                  {tab === "followups" && overviewTrigger.current && <Button type="link" onClick={() => {
+                <div role="tabpanel" aria-label="追问" hidden={tab !== "followups"}>
+                  {questionReturn.current && <Button type="link" onClick={() => {
                     setTab("explanation");
-                    requestAnimationFrame(() => overviewTrigger.current?.focus());
-                  }}>返回本次结果说明</Button>}
+                    requestAnimationFrame(() => questionReturn.current?.focus());
+                  }}>{overviewQuestion ? "返回本次结果说明" : "返回本项结果"}</Button>}
                   <Followups
                     key={`${run.id}:${memory?.owner ?? "anonymous"}:${memory?.epoch ?? 0}`}
                     runId={run.id}
@@ -1309,20 +1281,18 @@ function RunResultForId({
                     ready={!!reviewOriginals}
                     onEvidence={setSelectedEvidence}
                     onIdentityFailure={onIdentityFailure}
-                    conversationOpen={tab === "followups" || (showQuickFollowup && quickFollowup)}
-                    compact={showQuickFollowup}
+                    conversationOpen={tab === "followups"}
                     editingNotice={draftNotice}
                     questionTarget={questionTarget}
                     questionLaunch={questionLaunch}
                     overviewQuestion={overviewQuestion}
                     clearOverviewQuestion={() => {
                       setOverviewQuestion(null);
-                      overviewTrigger.current = null;
+                      questionReturn.current = null;
                     }}
                     draftStatus={draftStatus}
                     formalStatus={formalStatus}
                   />
-                  </div>
                 </div>
                 </div>
               </div>
@@ -1367,10 +1337,6 @@ function RunResultForId({
                 if (!memory.guardNavigation({to:"/knowledge",options})) navigate("/knowledge",options);
               } : undefined}
               onClose={() => setSelectedKnowledge(null)}
-              onEvidence={evidenceItems.some(item => item.reference === selectedKnowledge) ? reference => {
-                setSelectedKnowledge(null);
-                setSelectedEvidence(reference);
-              } : undefined}
               onIdentityFailure={onIdentityFailure}
             />
             <Drawer
@@ -1391,20 +1357,9 @@ function RunResultForId({
                     <StatusTag status="neutral">证据项：{selected.reference}</StatusTag>
                   </div>
                   <h3 className="detail-section-title">模型输出</h3>
-                  {reviewOriginals && <Button onClick={() => {
-                    const trigger = citationReturn.current.evidence ?? evidenceNodes.current.get(selected.reference) ?? null;
-                    delete citationReturn.current.evidence;
-                    setSelectedEvidence(null);
-                    launchItemQuestion(selected.reference, trigger);
-                  }}>追问本项</Button>}
                   <div className="evidence-score-panel">
                     <strong>{selected.score === null ? "缺失" : selected.score.toFixed(4)}</strong>
                     <span>原始输出（未校准，保留 4 位小数）</span>
-                  </div>
-                  <h3 className="detail-section-title">区域与侧别</h3>
-                  <div className="detail-facts">
-                    <div className="detail-fact"><span>侧别</span><span>本次运行未提供侧别信息</span></div>
-                    <div className="detail-fact"><span>响应图</span><span>本次未评价</span></div>
                   </div>
                   <h3 className="detail-section-title">模型与版本</h3>
                   <div className="detail-facts">
@@ -1425,6 +1380,7 @@ function RunResultForId({
               )}
             </Drawer>
             {!displayProgress && <QuoteSelection root={workspace} runId={run.id} onQuote={quote => {
+              questionReturn.current = null;
               setFollowupQuote(quote);
               setTabsCollapsed(false);
               setTab("followups");

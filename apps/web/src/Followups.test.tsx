@@ -487,14 +487,14 @@ it("keeps local sending available when the knowledge mode is unconfigured and sh
   expect(await screen.findByText("原始文献片段。")).toBeTruthy();
   expect(screen.getByRole("region", { name: "本次 Evidence" })).toBeTruthy();
   expect(screen.getByRole("region", { name: "获准文献" })).toBeTruthy();
-  fireEvent.click(screen.getByRole("switch", { name: "使用生成服务" }));
+  fireEvent.click(screen.getByRole("button", { name: "使用生成服务" }));
   expect(await screen.findByText("当前为隔离测试服务。")).toBeTruthy();
-  fireEvent.click(screen.getByRole("switch", { name: "知识增强" }));
+  fireEvent.click(screen.getByRole("button", { name: "知识增强" }));
   expect(await screen.findByText(/尚未配置获准的专用身份/)).toBeTruthy();
   fireEvent.change(screen.getByRole("combobox", { name: "查看依据项" }), { target: { value: "E4" } });
   fireEvent.change(screen.getByRole("textbox", { name: "输入问题" }), { target: { value: "核对 E4" } });
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "发送问题" }).disabled).toBe(true);
-  fireEvent.click(screen.getByRole("switch", { name: "使用生成服务" }));
+  fireEvent.click(screen.getByRole("button", { name: "使用生成服务" }));
   fireEvent.click(screen.getByRole("button", { name: "发送问题" }));
   await waitFor(() => expect(calls).toEqual(["local"]));
   expect(await screen.findByText("以前的知识问题")).toBeTruthy();

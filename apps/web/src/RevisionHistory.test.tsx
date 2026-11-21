@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { openLungReviewEditor } from "./reviewTestActions";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   act,
@@ -152,9 +153,7 @@ it.each([
     });
     vi.stubGlobal("fetch", mock);
     mountReportEditor();
-    const input = (await screen.findByLabelText(
-      "肺不张的人工解释",
-    )) as HTMLTextAreaElement;
+    const input = (await openLungReviewEditor()) as HTMLTextAreaElement;
     fireEvent.change(input, { target: { value: "本轮草稿" } });
     fireEvent.click(screen.getByRole("link", { name: "打开固定报告" }));
     expect(
@@ -220,7 +219,7 @@ it("offers cancel and opens history only after the frozen draft is saved", async
   });
   vi.stubGlobal("fetch", mock);
   mountEditor();
-  fireEvent.change(await screen.findByLabelText("肺不张的人工解释"), {
+  fireEvent.change(await openLungReviewEditor(), {
     target: { value: "待保存" },
   });
   fireEvent.click(screen.getByRole("button", { name: "查看正式版本历史" }));
@@ -229,7 +228,7 @@ it("offers cancel and opens history only after the frozen draft is saved", async
   ).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: /取\s*消/ }));
   expect(
-    (screen.getByLabelText("肺不张的人工解释") as HTMLTextAreaElement).value,
+    (await openLungReviewEditor() as HTMLTextAreaElement).value,
   ).toBe("待保存");
   fireEvent.click(screen.getByRole("button", { name: "查看正式版本历史" }));
   await waitFor(() =>
@@ -269,7 +268,7 @@ it("keeps synchronized draft when discard CAS reports another tab changed it", a
   );
   mountEditor();
   expect(
-    ((await screen.findByLabelText("肺不张的人工解释")) as HTMLTextAreaElement)
+    ((await openLungReviewEditor()) as HTMLTextAreaElement)
       .value,
   ).toBe("旧草稿");
   fireEvent.click(screen.getByRole("button", { name: "查看正式版本历史" }));
@@ -277,7 +276,7 @@ it("keeps synchronized draft when discard CAS reports another tab changed it", a
   await screen.findByText(/无法确认放弃草稿/);
   expect(screen.queryByText("历史已打开")).toBeNull();
   expect(
-    (screen.getByLabelText("肺不张的人工解释") as HTMLTextAreaElement).value,
+    (await openLungReviewEditor() as HTMLTextAreaElement).value,
   ).toBe("旧草稿");
 });
 
@@ -308,16 +307,16 @@ it("keeps later local input when synchronized discard completes late", async () 
     }),
   );
   mountEditor();
-  await screen.findByLabelText("肺不张的人工解释");
+  await openLungReviewEditor();
   fireEvent.click(screen.getByRole("button", { name: "查看正式版本历史" }));
   fireEvent.click(await screen.findByRole("button", { name: "放弃草稿并查看历史" }));
-  fireEvent.change(screen.getByLabelText("肺不张的人工解释"), {
+  fireEvent.change(await openLungReviewEditor(), {
     target: { value: "后续输入" },
   });
   pending.resolve(new Response(JSON.stringify({ outcome: "discarded" })));
   await screen.findByText(/放弃期间草稿有新变化/);
   expect(
-    (screen.getByLabelText("肺不张的人工解释") as HTMLTextAreaElement).value,
+    (await openLungReviewEditor() as HTMLTextAreaElement).value,
   ).toBe("后续输入");
   expect(screen.queryByText("历史已打开")).toBeNull();
 });
@@ -488,7 +487,7 @@ it("blocks direct history navigation while the current in-memory draft is dirty"
       </DraftMemoryProvider>
     </MemoryRouter>,
   );
-  fireEvent.change(await screen.findByLabelText("肺不张的人工解释"), {
+  fireEvent.change(await openLungReviewEditor(), {
     target: { value: "尚未保存" },
   });
   fireEvent.click(screen.getByRole("button", { name: "直接切换" }));
@@ -511,7 +510,7 @@ it("does not navigate when input changes and returns to its old value during a s
     }),
   );
   mountEditor();
-  const input = await screen.findByLabelText("肺不张的人工解释");
+  const input = await openLungReviewEditor();
   fireEvent.change(input, { target: { value: "原输入" } });
   fireEvent.click(screen.getByRole("button", { name: "查看正式版本历史" }));
   await waitFor(() =>
@@ -556,7 +555,7 @@ it.each(["history", "report"])(
     );
     if (destination === "report") mountReportEditor();
     else mountEditor();
-    fireEvent.change(await screen.findByLabelText("肺不张的人工解释"), {
+    fireEvent.change(await openLungReviewEditor(), {
       target: { value: "待确认" },
     });
     if (destination === "report")
@@ -575,7 +574,7 @@ it.each(["history", "report"])(
     expect(screen.queryByText("历史已打开")).toBeNull();
     expect(screen.queryByRole("dialog", { name: "报告预览" })).toBeNull();
     expect(
-      (screen.getByLabelText("肺不张的人工解释") as HTMLTextAreaElement).value,
+      (await openLungReviewEditor() as HTMLTextAreaElement).value,
     ).toBe("待确认");
   },
 );
@@ -668,14 +667,14 @@ it("guards an ordinary page link and preserves the input on cancel", async () =>
     ),
   );
   mountEditor();
-  fireEvent.change(await screen.findByLabelText("肺不张的人工解释"), {
+  fireEvent.change(await openLungReviewEditor(), {
     target: { value: "待保留" },
   });
   fireEvent.click(screen.getByRole("link", { name: "离开工作区" }));
   expect(screen.getByRole("dialog", { name: "离开前处理草稿" })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: /取\s*消/ }));
   expect(
-    (screen.getByLabelText("肺不张的人工解释") as HTMLTextAreaElement).value,
+    (await openLungReviewEditor() as HTMLTextAreaElement).value,
   ).toBe("待保留");
   expect(screen.queryByText("记录页已打开")).toBeNull();
   fireEvent.click(screen.getByRole("link", { name: "离开工作区" }));
@@ -713,7 +712,7 @@ it.each([201, 409, 500])(
     });
     vi.stubGlobal("fetch", mock);
     mountEditor();
-    fireEvent.change(await screen.findByLabelText("肺不张的人工解释"), {
+    fireEvent.change(await openLungReviewEditor(), {
       target: { value: "待保存" },
     });
     fireEvent.click(screen.getByRole("link", { name: "离开工作区" }));
@@ -740,7 +739,7 @@ it.each([201, 409, 500])(
       );
       expect(screen.queryByText("记录页已打开")).toBeNull();
       expect(
-        (screen.getByLabelText("肺不张的人工解释") as HTMLTextAreaElement)
+        (await openLungReviewEditor() as HTMLTextAreaElement)
           .value,
       ).toBe("待保存");
     }
@@ -758,7 +757,7 @@ it.each(["取消", "保存后继续", "放弃草稿并继续"])(
     }));
     const router = createMemoryRouter([{ path: "*", element: <DraftMemoryProvider><HistoryNavigationGuard /><Routes><Route path={workspacePath} element={<Editor />} /><Route path="/records" element={<p>记录页已打开</p>} /></Routes></DraftMemoryProvider> }], { initialEntries: ["/records", workspacePath], initialIndex: 1 });
     render(<RouterProvider router={router} />);
-    const input = await screen.findByLabelText("肺不张的人工解释") as HTMLTextAreaElement;
+    const input = await openLungReviewEditor() as HTMLTextAreaElement;
     fireEvent.change(input, { target: { value: "浏览器后退草稿" } });
     await act(async () => { await router.navigate(-1); });
     expect(screen.getByRole("dialog", { name: "离开前处理草稿" })).toBeTruthy();

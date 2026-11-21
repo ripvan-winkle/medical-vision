@@ -596,7 +596,5 @@
 .knowledge-drawer-actions { justify-content: space-between; }
 .knowledge-drawer-actions > :last-child { margin-inline-start: auto; }
 .review-opinions label { padding: 2px 6px; line-height: 20px; }
-.review-editors { margin: 0 var(--space-5) var(--space-4); }
-.review-editors > div { margin-block: 10px; }
 
 .recent-studies > header { padding-bottom: 0 !important; }

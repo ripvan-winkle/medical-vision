@@ -959,8 +959,6 @@ function DraftReview({
     return <p role="status">正在核对草稿和身份…</p>;
   if (latest?.is_current_run === false) {
     return <Review originals={originals} initial={entry.content} onLocate={onLocate} readOnly
-      quoteBase={entry.savedDraftRevision ?? (entry.revision ? `draft:${entry.revision}:${entry.base}` : entry.formalBase ?? "machine")}
-      quoteBlocked={entry.dirty || tentative}
       syncPanel={heading => <>{heading}<Alert type="info" showIcon
         title="此运行已有更新的 Run。可查看本页已有输入和历史版本。"/></>} />;
   }
@@ -969,8 +967,6 @@ function DraftReview({
       key={`${runId}:${resetKey}:${latest?.base ?? ""}`}
       originals={originals}
       initial={entry.content}
-      quoteBase={entry.savedDraftRevision ?? (entry.revision ? `draft:${entry.revision}:${entry.base}` : entry.formalBase ?? "machine")}
-      quoteBlocked={entry.dirty || tentative || mode !== "clean"}
       sentenceBasis={comparisonId ? (comparison?.scope === comparisonScope ? comparison.value : null) : undefined}
       onChange={changed}
       onTentativeChange={reportTentative}
@@ -984,17 +980,14 @@ function DraftReview({
                 查看正式版本历史
               </Button>
             }
-            draftStatus={(mode !== "clean" || !!entry.revision) && (
-              <Alert
-                type={mode === "clean" ? "info" : "warning"}
-                showIcon
-                title={
-                  mode === "clean"
-                    ? entry.savedDraftRevision
-                      ? "当前复核内容已保存为正式版本。"
-                      : entry.revision
-                        ? "草稿已同步。"
-                        : "尚无已同步草稿。"
+            draftAction={
+              <Button disabled={(mode !== "dirty" && mode !== "rejected") || historyBusy || tentative}
+                onClick={sync}>暂存草稿</Button>
+            }
+            draftStatus={mode !== "clean" || entry.revision ? {
+              type: mode === "clean" ? "info" : "warning",
+              title: mode === "clean"
+                ? entry.savedDraftRevision ? "当前复核内容已保存为正式版本。" : "草稿已同步。"
                     : mode === "dirty"
                       ? "有未同步内容；刷新或关闭可能丢失。"
                       : mode === "rejected"
@@ -1006,9 +999,7 @@ function DraftReview({
                             : mode === "conflict"
                               ? "草稿或基准已变化；本标签输入仍保留。"
                               : "草稿服务暂不可用，本标签输入可能因刷新丢失。"
-                }
-              />
-            )}
+            } : undefined}
             ref={saveRef}
             runId={runId}
             entry={entry}
@@ -1105,11 +1096,6 @@ function DraftReview({
                 取消
               </Button>
             </div>
-          )}
-          {(mode === "dirty" || mode === "rejected") && (
-              <Button disabled={historyBusy || tentative} onClick={sync}>
-              同步草稿
-            </Button>
           )}
           {mode === "unknown" && (
             <>
