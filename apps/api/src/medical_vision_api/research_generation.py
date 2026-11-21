@@ -18,10 +18,11 @@ from fastapi import HTTPException
 from sqlalchemy import text
 
 from .explainer import ExplainerConfig, ExplainerError, validate_url
-from .run_contract import evidence_items, prose_sentences
+from .run_contract import LABELS, evidence_items, prose_sentences
 from .v27_answer_guidance import NUMBER, score_display
 
 Mode = Literal["local", "qwen", "knowledge"]
+FIVE_LABEL_CONTRACT = "five-label-v1"
 
 QWEN_PROSE_RULES = (
     "text 用 1–3 句中文，每句写支持它的 E 编号，或另写一句纯研究限制，"
@@ -127,6 +128,7 @@ class Citation:
     excerpt: str
     url: str
     version: str
+    location: str | None = None
 
     def __post_init__(self):
         url = urlsplit(self.url)
@@ -135,13 +137,15 @@ class Citation:
             or not self.title.strip() or len(self.title) > 200
             or not self.excerpt.strip() or len(self.excerpt) > 500
             or not self.version.strip() or len(self.version) > 80
+            or (self.location is not None and (not self.location.strip() or len(self.location) > 160))
             or len(self.url) > 1000 or url.scheme != "https" or not url.hostname
             or url.username or url.password or url.query or url.fragment
         ):
             raise ValueError("invalid registered citation")
 
     def snapshot(self):
-        return {"id": self.id, "title": self.title, "excerpt": self.excerpt, "url": self.url, "version": self.version}
+        return {"id": self.id, "title": self.title, "excerpt": self.excerpt, "url": self.url, "version": self.version,
+                **({"location": self.location} if self.location is not None else {})}
 
 
 class QwenAdapter:
@@ -213,12 +217,15 @@ class GenerationServices:
     isolated: Mapping[str, Callable] | None = None
     isolated_catalog: tuple[Citation, ...] = ()
     isolated_scope: str = "isolated-research"
+    five_label_followups: bool = False
 
     def __post_init__(self):
         if self.isolated is not None and (self.qwen is not None or self.knowledge is not None):
             raise ValueError("isolation cannot coexist with a real service")
         if self.isolated and "knowledge" in self.isolated and not self.isolated_catalog:
             raise ValueError("isolated knowledge requires a source allowlist")
+        if self.five_label_followups and self.knowledge is not None:
+            raise ValueError("the five-label RAG adapter requires a separate verified contract")
 
     def configured(self, mode):
         if self.isolated is not None:
@@ -374,6 +381,55 @@ def followup_payload(services, mode, question, items, history):
     return payload
 
 
+def five_label_payload(services, mode, question, items, reference, prior_references, *, include_scores):
+    canonical = wire_evidence(items)
+    normalized = unicodedata.normalize("NFKC", question)
+    named = set(re.findall(r"(?<![A-Z0-9])E[1-5](?![0-9])", normalized.upper()))
+    named.update(item["reference"] for item in canonical if item["label"] in normalized)
+    if not named and reference:
+        named.add(reference)
+    if not named and re.search(r"上一轮|上轮|刚才|前面|第一项|第二项|哪一项|这项|该项|它们", normalized):
+        named.update(prior_references)
+    selected = [
+        {**item, "score": item["score"] if include_scores else None}
+        for item in canonical if item["reference"] in named
+    ]
+    if mode == "knowledge":
+        return {"question": question, "references": [item["reference"] for item in selected],
+                **({"knowledge_scope": services.scope()} if services.configured(mode) else {})}
+    return {"question": question, "evidence": selected}
+
+
+def validate_five_label_payload(services, mode, payload):
+    required = {"question", "references", "knowledge_scope"} if mode == "knowledge" else {"question", "evidence"}
+    if set(payload) != required or not isinstance(payload["question"], str) or not 1 <= len(payload["question"]) <= 500:
+        raise GenerationError("not_authorized")
+    if mode == "knowledge":
+        refs = payload["references"]
+        if (payload["knowledge_scope"] != services.scope() or not isinstance(refs, list)
+                or any(not isinstance(ref, str) or not re.fullmatch(r"E[1-5]", ref) for ref in refs)
+                or refs != sorted(set(refs))):
+            raise GenerationError("not_authorized")
+        return [item for item in evidence_items([None] * len(LABELS)) if item["reference"] in refs]
+    evidence = payload["evidence"]
+    if not isinstance(evidence, list) or len(evidence) > 5:
+        raise GenerationError("not_authorized")
+    try:
+        refs = [item["reference"] for item in evidence]
+        if refs != sorted(set(refs)):
+            raise ValueError
+        scores = [None] * len(LABELS)
+        for item in evidence:
+            if not re.fullmatch(r"E[1-5]", item["reference"]):
+                raise ValueError
+            scores[int(item["reference"][-1]) - 1] = item["score"]
+        if evidence != [item for item in evidence_items(scores) if item["reference"] in refs]:
+            raise ValueError
+    except (KeyError, TypeError, ValueError):
+        raise GenerationError("not_authorized") from None
+    return evidence
+
+
 def followup_answer(services, mode, output, evidence):
     matched = []
     if mode == "knowledge":
@@ -476,10 +532,21 @@ def generated_followup(engine, run, owner, turn, base, body_key, session_hash, m
         if services is None:
             raise GenerationError("not_configured")
         payload = generation["payload"]
+        five_label = generation.get("contract") == FIVE_LABEL_CONTRACT
+        if five_label:
+            if not services.five_label_followups or not services.configured(mode):
+                raise GenerationError("not_configured")
+            evidence = validate_five_label_payload(services, mode, payload)
+        elif services.five_label_followups:
+            raise GenerationError("not_authorized")
+        else:
+            evidence = payload["evidence"]
         if mode == "knowledge" and services.configured(mode) and payload.get("knowledge_scope") != services.scope():
             raise GenerationError("not_authorized")
         data = services.invoke(owner, run, mode, "followup", payload, on_dispatch=dispatched)
-        answer = followup_answer(services, mode, data, payload["evidence"])
+        answer = followup_answer(services, mode, data, evidence)
+        if five_label and mode == "knowledge":
+            answer["evidence"] = []
     except Exception as exc:  # noqa: BLE001 - retain the question and sanitized status
         error = "source_changed" if isinstance(exc, GenerationError) and str(exc) == "source_changed" else generation_reason(exc)
     with engine.begin() as conn:

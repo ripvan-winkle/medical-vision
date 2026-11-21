@@ -4,7 +4,7 @@ export type GenerationMode = "local" | "qwen" | "knowledge";
 export type GenerationOrigin = "isolated" | "external";
 export type ModeStatus = "not_configured" | "approval_required" | "isolated" | "ready";
 export type GenerationEvidence = { reference: string; label: string; score: number | null };
-export type Literature = { id: string; title: string; excerpt: string; url: string; version: string };
+export type Literature = { id: string; title: string; excerpt?: string; url: string; version: string; location?: string };
 export const generationModeLabels = { local: "本机规则", qwen: "Qwen", knowledge: "知识增强" };
 export const generationErrors: Record<string, string> = {
   not_configured: "服务未配置，可使用本机规则",
@@ -16,11 +16,12 @@ export const generationErrors: Record<string, string> = {
   source_changed: "资料或会话已变化",
 };
 
-export function GenerationSources({ evidence, literature, noHits, onEvidence }: {
+export function GenerationSources({ evidence, literature, noHits, onEvidence, onLiterature }: {
   evidence: GenerationEvidence[];
   literature: Literature[];
   noHits?: boolean;
   onEvidence?: (reference: string, trigger: HTMLElement) => void;
+  onLiterature?: (citation: Literature) => void;
 }) {
   return <div className="generation-sources">
     {!!evidence.length && <section aria-label="本次 Evidence">
@@ -34,9 +35,11 @@ export function GenerationSources({ evidence, literature, noHits, onEvidence }: 
       <h4>获准文献</h4>
       {noHits && <p>本轮没有可引用的文献。</p>}
       {literature.map(item => <div key={item.id}>
-        <p><strong>[{item.id}] {item.title}</strong> · {item.version}</p>
-        <blockquote>{item.excerpt}</blockquote>
-        {item.url.startsWith("https://") && <a href={item.url} target="_blank" rel="noopener noreferrer">查看出处</a>}
+        <p><strong>[{item.id}] {item.title}</strong> · {item.version}{item.location && ` · ${item.location}`}</p>
+        {onLiterature
+          ? <Button type="link" onClick={() => onLiterature(item)}>查看原文 {item.id}</Button>
+          : <>{item.excerpt && <blockquote>{item.excerpt}</blockquote>}
+            {item.url.startsWith("https://") && <a href={item.url} target="_blank" rel="noopener noreferrer">查看出处</a>}</>}
       </div>)}
     </section>}
   </div>;

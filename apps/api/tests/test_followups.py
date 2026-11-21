@@ -2,6 +2,7 @@
 
 import hashlib
 import io
+import json
 import os
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -102,7 +103,7 @@ def ctx(tmp_path, monkeypatch):
     original_send = httpx.Client.send
 
     def no_network(self, request, **kwargs):
-        if request.url.host != "testserver":
+        if request.url.host != "testserver" and not isinstance(self._transport_for_url(request.url), httpx.MockTransport):
             raise RuntimeError("external HTTP forbidden")
         return original_send(self, request, **kwargs)
 
@@ -663,3 +664,152 @@ def test_annotation_only_comparison_answers_directly_without_repeating_scores():
     assert "E3 的原标注有胸腔积液" in followup["text"]
     assert "E4（气胸）未列在原标注中" in followup["text"]
     assert "分数" not in followup["text"] and len(followup["text"]) < len(compare["text"])
+
+
+def test_five_label_qwen_candidate_preserves_mode_and_exact_minimal_wire(ctx, record_property):
+    from datetime import UTC, datetime, timedelta
+
+    from medical_vision_api.explainer import ExplainerConfig
+    from medical_vision_api.research_generation import (
+        GenerationServices,
+        Grant,
+        GrantBook,
+        QwenAdapter,
+        payload_digest,
+    )
+
+    client = ctx["a"]
+    run = ctx["runs"][0]
+    root = f"/api/research-runs/{run}"
+    owner = client.get("/api/auth/me").json()["id"]
+    study = "E1、E3 和 E4 在研究里怎么读？"
+    followup = "刚才第二项要怎么读？"
+    no_label = "资料不足时该怎么处理？"
+    evidence = [item for item in evidence_items(SCORES) if item["reference"] in {"E1", "E3", "E4"}]
+    expected = [
+        {"question": study, "evidence": evidence},
+        {"question": followup, "evidence": evidence},
+        {"question": no_label, "evidence": []},
+    ]
+    grants = [Grant(owner, run, "qwen", "followup", payload_digest(wire), datetime.now(UTC) + timedelta(minutes=3))
+              for wire in expected]
+    seen = []
+
+    def mock_transport(request):
+        envelope = json.loads(request.content)
+        assert envelope["response_format"] == {"type": "json_object"}
+        assert request.url.path.endswith("/chat/completions")
+        wire = json.loads(envelope["messages"][1]["content"])
+        seen.append(wire)
+        assert wire == expected[len(seen) - 1]
+        if wire["question"] == no_label:
+            reply = {"kind": "no_basis", "text": "现有材料不足。", "references": [], "literature": []}
+        else:
+            reply = {"kind": "limitations", "text": "E4 的分数未校准，不是患病概率。",
+                     "references": ["E4"], "literature": []}
+        return httpx.Response(200, json={"choices": [{"finish_reason": "stop",
+            "message": {"content": json.dumps(reply)}}]})
+
+    qwen = QwenAdapter(ExplainerConfig("https://dashscope.aliyuncs.com/compatible-mode/v1",
+                                      "qwen3.8-flash", "fixture-only"),
+                       transport=httpx.MockTransport(mock_transport))
+    app = ctx["app"]
+    app.state.generation_services = GenerationServices(
+        GrantBook(grants), qwen=qwen, five_label_followups=True,
+    )
+    assert client.get(root + "/followup-modes").json() == {
+        "run_id": run, "modes": {"qwen": "isolated", "knowledge": "not_configured"},
+        "composer": "five-label-v1",
+    }
+
+    def submit(question, mode, **fields):
+        operation = str(uuid.uuid4())
+        response = client.post(root + "/followups", json={"base": "machine", "question": question,
+                               "mode": mode, "generation_contract": "five-label-v1", **fields},
+                               headers={"Idempotency-Key": operation})
+        assert response.status_code == 202, response.text
+        return operation, response.json()["id"]
+
+    denied = submit("未获准的个人复核输入", "qwen")
+    blocked = submit(study, "knowledge")
+    accepted = [
+        submit(study, "qwen", reference="E5"),
+        submit(followup, "qwen"),
+        submit(no_label, "qwen"),
+    ]
+    assert seen == expected
+    rows = {item["id"]: item for item in client.get(root + "/record-followups").json()["items"]}
+    assert rows[denied[1]]["error_code"] == "not_authorized"
+    assert rows[blocked[1]]["error_code"] == "not_configured"
+    for operation, turn_id in accepted:
+        item = rows[turn_id]
+        assert item["operation_id"] == operation and item["requested_mode"] == item["executed_mode"] == "qwen"
+        assert item["generation_origin"] == "isolated" and item["status"] == "succeeded"
+        assert item["answer"]["literature"] == []
+    record_property("isolated_qwen_operations", json.dumps([
+        {"operation_id": operation, "turn_id": turn_id, "mode": rows[turn_id]["executed_mode"],
+         "origin": rows[turn_id]["generation_origin"]}
+        for operation, turn_id in accepted
+    ]))
+    assert ctx["b"].get(root + "/record-followups").status_code == 404
+    app.state.generation_services = GenerationServices(GrantBook(), isolated={"qwen": qwen})
+    removed_mode = submit(study, "qwen")
+    result = client.get(root + "/record-followups").json()["items"][0]
+    assert result["id"] == removed_mode[1] and result["error_code"] == "not_configured"
+    assert seen == expected
+
+
+def test_five_label_knowledge_fixture_omits_scores_and_checks_each_citation(ctx):
+    from datetime import UTC, datetime, timedelta
+
+    from medical_vision_api.research_generation import (
+        Citation,
+        GenerationServices,
+        Grant,
+        GrantBook,
+        payload_digest,
+    )
+
+    a, b = ctx["a"], ctx["b"]
+    run = ctx["runs"][0]
+    root = f"/api/research-runs/{run}"
+    owner = a.get("/api/auth/me").json()["id"]
+    question = "E3、E4 的术语有什么区别？"
+    wire = {"question": question, "references": ["E3", "E4"], "knowledge_scope": "fixture-learning"}
+    until = datetime.now(UTC) + timedelta(minutes=3)
+    source = Citation("K1", "合成学习材料", "本段为术语练习。", "https://example.org/research", "fixture-v1", "第 2 页")
+    calls = []
+
+    def retrieval(_, payload):
+        calls.append(payload)
+        return {"matched_sources": ["K1"], "answer": {
+            "kind": "knowledge", "text": "[K1] 本段用于术语练习。", "references": [], "literature": ["K1"],
+        }}
+
+    services = GenerationServices(
+        GrantBook([Grant(owner, run, "knowledge", "followup", payload_digest(wire), until),
+                   Grant(owner, run, "knowledge", "revisit", "", until)]),
+        isolated={"knowledge": retrieval}, isolated_scope="fixture-learning",
+        isolated_catalog=(source,), five_label_followups=True,
+    )
+    ctx["app"].state.generation_services = services
+    start = a.post(root + "/followups",
+                   json={"base": "machine", "question": question, "mode": "knowledge", "generation_contract": "five-label-v1"},
+                   headers={"Idempotency-Key": str(uuid.uuid4())})
+    assert start.status_code == 202 and calls == [wire]
+    row = a.get(root + "/record-followups").json()["items"][0]
+    assert row["status"] == "succeeded" and row["executed_mode"] == "knowledge"
+    assert row["answer"]["evidence"] == []
+    citation = row["answer"]["literature"][0]
+    assert citation["location"] == "第 2 页" and "excerpt" not in citation
+    route = f"{root}/followups/{row['id']}/literature/K1"
+    params = {"base": "machine", "body_key": row["body_key"]}
+    assert a.get(route, params=params).json()["citation"] == source.snapshot()
+    assert b.get(route, params=params).status_code == 404
+    assert a.get(route, params={**params, "body_key": "other"}).status_code == 409
+    ctx["app"].state.generation_services = GenerationServices(
+        GrantBook(), isolated={"knowledge": retrieval}, isolated_scope="fixture-learning",
+        isolated_catalog=(source,), five_label_followups=True,
+    )
+    assert a.get(route, params=params).status_code == 403
+    assert calls == [wire]

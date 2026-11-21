@@ -19,7 +19,13 @@ from .followup_quotes import Quote, body_label, freeze_quotes, public_quotes, sc
 from .identity import COOKIE, current, require_origin
 from .identity import digest as session_digest
 from .knowledge_retrieval import retrieve_by_label
-from .research_generation import Mode, followup_payload, generated_followup
+from .research_generation import (
+    FIVE_LABEL_CONTRACT,
+    Mode,
+    five_label_payload,
+    followup_payload,
+    generated_followup,
+)
 from .review_drafts import owned_base, owned_record
 from .revisions import source_snapshot
 from .run_contract import evidence_items
@@ -41,6 +47,7 @@ class Submission(BaseModel):
     reference: Literal["E1", "E2", "E3", "E4", "E5"] | None = None
     quotes: list[Quote] = Field(default_factory=list, max_length=5)
     mode: Mode = "local"
+    generation_contract: Literal["five-label-v1"] | None = None
 
     @field_validator("question", mode="before")
     @classmethod
@@ -161,12 +168,21 @@ def expire_pending(conn, owner, run_id, key):
 
 
 def view_turn(row):
+    generation = row.get("generation") or {}
+    answer = row["answer"]
+    five_label = generation.get("contract") == FIVE_LABEL_CONTRACT
+    if five_label and isinstance(answer, dict):
+        answer = {**answer, "literature": [
+            {key: value for key, value in item.items() if key != "excerpt"}
+            for item in answer.get("literature", [])
+        ]}
     return {
         "id": str(row["id"]),
         "operation_id": str(row["operation_id"]),
         "question": row["question"],
         "status": row["status"],
-        "answer": row["answer"],
+        "answer": answer,
+        **({"generation_contract": FIVE_LABEL_CONTRACT} if five_label else {}),
         "error_code": row["error_code"],
         "created_at": row["created_at"].isoformat(),
         "quotes": public_quotes(row.get("quotes") or []),
@@ -343,6 +359,41 @@ def read_knowledge_snapshot(
         raise HTTPException(503, "引用服务暂不可用") from exc
 
 
+@router.get("/research-runs/{run_id}/followups/{turn_id}/literature/{citation_id}")
+def read_generation_citation(
+    run_id: uuid.UUID, turn_id: uuid.UUID, citation_id: str, request: Request,
+    base: str = "machine", body_key: str = "",
+):
+    owner = current(request)["id"]
+    services = request.app.state.generation_services
+    try:
+        with request.app.state.engine.connect() as conn:
+            scope = context(conn, run_id, owner, base)
+            if scope["key"] != body_key:
+                raise HTTPException(409, "正文身份已变化")
+            row = conn.execute(text("""
+                SELECT answer,generation FROM vision_followup_turns
+                WHERE id=:turn AND run_id=:run AND owner_id=:owner AND body_key=:key
+                AND requested_mode='knowledge' AND status='succeeded' AND NOT deleted
+                AND superseded_by IS NULL
+            """), {"turn": turn_id, "run": run_id, "owner": owner, "key": body_key}).mappings().first()
+        if not row or (row["generation"] or {}).get("contract") != FIVE_LABEL_CONTRACT:
+            raise HTTPException(404, "引用不存在或无权访问")
+        if (not services or not services.five_label_followups or not services.configured("knowledge")
+                or not services.grants.permits(str(owner), str(run_id), "knowledge", "revisit")):
+            raise HTTPException(403, "本轮原文暂不可用或已撤权")
+        approved = next((item.snapshot() for item in services.catalog() if item.id == citation_id), None)
+        frozen = next((item for item in row["answer"]["literature"] if item["id"] == citation_id), None)
+        if not frozen:
+            raise HTTPException(404, "引用不存在或无权访问")
+        if (row["generation"]["payload"].get("knowledge_scope") != services.scope()
+                or approved != frozen):
+            raise HTTPException(409, "原文或资料版本已变化")
+        return {"run_id": str(run_id), "turn_id": str(turn_id), "body_key": body_key, "citation": frozen}
+    except SQLAlchemyError as exc:
+        raise HTTPException(503, "引用原文暂不可用") from exc
+
+
 @router.get("/research-runs/{run_id}/followup-bases")
 def list_bases(run_id: uuid.UUID, request: Request):
     owner = current(request)["id"]
@@ -426,7 +477,8 @@ def list_turns(run_id: uuid.UUID, request: Request, base: str = "machine", histo
         raise HTTPException(503, "追问服务暂不可用") from exc
 
 
-def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expected_key=None, reference=None, quotes=(), mode="local", services=None):
+def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expected_key=None,
+           reference=None, quotes=(), mode="local", services=None, generation_contract=None):
     scope = context(conn, run_id, user["id"], base)
     if expected_key is not None and expected_key != scope["key"]:
         raise HTTPException(409, "正文已变化，请重新选择")
@@ -466,6 +518,7 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
                 **({"reference": reference} if reference else {}),
                 **({"quotes": [item.model_dump() for item in quotes]} if quotes else {}),
                 **({"mode": mode} if mode != "local" else {}),
+                **({"generation_contract": generation_contract} if generation_contract else {}),
             },
             ensure_ascii=False,
             sort_keys=True,
@@ -532,7 +585,13 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
             generation = {"comparison_references": comparison}
     else:
         if retry_id is not None:
-            generation = {"payload": original["generation"]["payload"]}
+            generation = {key: original["generation"][key] for key in ("payload", "contract")
+                          if key in original["generation"]}
+        elif generation_contract or (services and services.five_label_followups):
+            if not services or not services.five_label_followups:
+                generation = {"contract": FIVE_LABEL_CONTRACT, "payload": {}}
+            else:
+                generation = five_label_generation(conn, user, run_id, scope, question, mode, reference, services)
         else:
             history = conn.execute(text("""
                 SELECT question,answer->>'text' AS answer FROM vision_followup_turns
@@ -573,14 +632,32 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
     return scope, turn_id, True, previous, question
 
 
+def five_label_generation(conn, user, run_id, scope, question, mode, reference, services):
+    preceding = conn.execute(text("""
+        SELECT generation->'payload'
+        FROM vision_followup_turns
+        WHERE owner_id=:owner AND run_id=:run AND body_key=:key AND status='succeeded'
+          AND generation->>'contract'=:contract AND NOT deleted AND superseded_by IS NULL
+        ORDER BY created_at DESC,id DESC LIMIT 1
+    """), {"owner": user["id"], "run": run_id, "key": scope["key"], "contract": FIVE_LABEL_CONTRACT}).scalar_one_or_none() or {}
+    prior_refs = preceding.get("references", [item["reference"] for item in preceding.get("evidence", [])])
+    return {"contract": FIVE_LABEL_CONTRACT, "payload": five_label_payload(
+        services, mode, question, scope["evidence"], reference,
+        prior_refs,
+        include_scores=scope["source_snapshot"].get("is_synthetic") is True or sample_for_body(scope) is not None,
+    )}
+
+
 def execute(
-    request, background, user, run_id, base, question, operation_id, retry_id=None, expected_key=None, reference=None, quotes=(), mode="local"
+    request, background, user, run_id, base, question, operation_id, retry_id=None,
+    expected_key=None, reference=None, quotes=(), mode="local", generation_contract=None,
 ):
     services = request.app.state.generation_services
     try:
         with request.app.state.engine.begin() as conn:
             scope, turn_id, created, previous, question = submit(
-                conn, user, run_id, base, question, operation_id, retry_id, expected_key, reference, quotes, mode, services
+                conn, user, run_id, base, question, operation_id, retry_id, expected_key, reference, quotes,
+                mode, services, generation_contract
             )
         if created and scope["requested_mode"] != "local":
             background.add_task(
@@ -618,9 +695,12 @@ def create_turn(
 ):
     require_origin(request)
     user = current(request)
+    if body.generation_contract and body.mode == "local":
+        raise HTTPException(422, "生成合约需要明确的外部模式")
     return execute(
         request, background, user, run_id, body.base, body.question, operation_id,
         expected_key=body.body_key, reference=body.reference, quotes=body.quotes, mode=body.mode,
+        generation_contract=body.generation_contract,
     )
 
 
@@ -791,4 +871,6 @@ def followup_modes(run_id: uuid.UUID, request: Request):
     keys = request.app.state.e3_query_keys
     pilot = request.app.state.e3_pilot
     e3_enabled = owner in keys.owners if keys else pilot and str(owner) in pilot.actors
-    return {"run_id": str(run_id), "modes": modes, **({"e3_pilot": True} if e3_enabled else {})}
+    return {"run_id": str(run_id), "modes": modes,
+            **({"composer": FIVE_LABEL_CONTRACT} if services and services.five_label_followups else {}),
+            **({"e3_pilot": True} if e3_enabled else {})}

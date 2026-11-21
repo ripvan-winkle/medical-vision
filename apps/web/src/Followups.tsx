@@ -6,7 +6,7 @@ import { useDraftMemory } from "./DraftMemory";
 import { SummaryButton } from "./SummaryButton";
 import { summaryItemLabel } from "./SummaryList";
 import { request } from "./identity";
-import { Alert, Button, Disclosure, Input, Select, SurfaceCard, Tag } from "./ui-contract/components";
+import { Alert, Button, Disclosure, Input, Select, SurfaceCard, Switch, Tag } from "./ui-contract/components";
 import "./followups.css";
 import { FollowupSources } from "./FollowupSources";
 import { canonicalLabels } from "./Review";
@@ -33,6 +33,7 @@ type Turn = {
   source?: "local" | "legacy" | "e3";
   e3?: PilotTurn;
   requested_mode?: GenerationMode;
+  generation_contract?: "five-label-v1";
   executed_mode?: GenerationMode | null;
   generation_origin?: GenerationOrigin | null;
   error_code?: string | null;
@@ -83,7 +84,9 @@ type Bases = {
   history: { key: string; revision: number }[];
 };
 type RecordPage = { record_id: string; items: Turn[]; next_cursor: string | null };
-type Marker = { key: string; question: string; mode?: GenerationMode; reference?: string; quotes?: QuoteRequest[] };
+type Marker = { key: string; question: string; mode?: GenerationMode; reference?: string; quotes?: QuoteRequest[];
+  generationContract?: "five-label-v1";
+};
 type QuoteDetail = FrozenQuote & { body: string };
 function readMarker(k: string): Marker | null {
   try {
@@ -172,9 +175,13 @@ export function Followups({
     [reload, setReload] = useState(0),
     [busy, setBusy] = useState<string | null>(null),
     [notice, setNotice] = useState("");
-  const [mode, setMode] = useState<GenerationMode>("local");
+  const [mode, setMode] = useState<GenerationMode | null>(null);
   const [knowledgeOpen, setKnowledgeOpen] = useState(false);
   const [modeProfile, setModeProfile] = useState<{ scope: string; value?: Partial<Record<GenerationMode, ModeStatus>>; e3?: boolean }>();
+  const composerCapability = JSON.stringify([owner, runId, recordId]);
+  const [fiveLabelScope, setFiveLabelScope] = useState<string>();
+  const fiveLabel = fiveLabelScope === composerCapability;
+  const selectedMode = mode ?? (fiveLabel ? "qwen" : "local");
   const [quotes, setQuotes] = useState<QuoteRequest[]>([]);
   const [quoteDetail, setQuoteDetail] = useState<{ status: "loading" | "failed" | "ready"; value?: QuoteDetail } | null>(null);
   const quoteRequest = useRef<AbortController | null>(null);
@@ -265,11 +272,12 @@ export function Followups({
   useEffect(() => {
     if (!active || !ready || !recordId || !conversationOpen) return;
     const controller = new AbortController();
-    void request<{ run_id: string; modes: Record<"qwen" | "knowledge", ModeStatus>; e3_pilot?: boolean }>(
+    void request<{ run_id: string; modes: Record<"qwen" | "knowledge", ModeStatus>; e3_pilot?: boolean; composer?: string }>(
       `/api/research-runs/${runId}/followup-modes`, { signal: controller.signal },
     ).then(response => {
       if (controller.signal.aborted) return;
       if (response.run_id !== runId || !response.modes) throw Error("scope");
+      if (response.composer === "five-label-v1") setFiveLabelScope(composerCapability);
       setModeProfile({ scope: recordScope, value: response.modes, e3: response.e3_pilot === true });
     }).catch(error => {
       if (controller.signal.aborted) return;
@@ -277,7 +285,7 @@ export function Followups({
       else setModeProfile({ scope: recordScope });
     });
     return () => controller.abort();
-  }, [active, ready, recordId, runId, recordScope, conversationOpen, reload, onIdentityFailure]);
+  }, [active, ready, recordId, runId, recordScope, composerCapability, conversationOpen, reload, onIdentityFailure]);
   async function readOlder() {
     if (!olderCursor || recordAction.current) return;
     const controller = new AbortController();
@@ -345,6 +353,10 @@ export function Followups({
     };
   } | null>(null);
   const sourceRequest = useRef<AbortController | null>(null);
+  const literatureRequest = useRef<AbortController | null>(null);
+  const [literatureSource, setLiteratureSource] = useState<{
+    scope: string; status: "loading" | "failed" | "ready"; citation?: Literature; message?: string;
+  } | null>(null);
   const focusedOverview = useRef<OverviewQuestion | null>(null);
   const [state, setState] = useState<{
       scope: string;
@@ -400,6 +412,7 @@ export function Followups({
       action.current?.abort();
       action.current = null;
       sourceRequest.current?.abort();
+      literatureRequest.current?.abort();
     },
     [scope, active],
   );
@@ -568,10 +581,16 @@ export function Followups({
     }
   }
   const profile = modeProfile?.scope === recordScope ? modeProfile : undefined;
-  const modeStatus = profile?.value?.[mode];
-  const modeReady = mode === "local" || modeStatus === "isolated" || modeStatus === "ready";
-  const modeNotice = mode === "local" ? null : modeStatus === "not_configured"
-    ? mode === "knowledge" ? "知识服务尚未配置获准的专用身份。可用本机规则继续。" : "Qwen 尚未配置。可用本机规则继续。"
+  const modeStatus = profile?.value?.[selectedMode];
+  const modeReady = (selectedMode === "local" && (!recordId || !sessionManaged || !!profile)) ||
+    modeStatus === "isolated" || modeStatus === "ready";
+  const modeNotice = fiveLabel ? (
+    modeStatus === "not_configured" ? `${generationModeLabels[selectedMode]}服务尚未配置，当前输入已保留。`
+      : modeStatus === "approval_required" ? "当前模式尚无有效发送许可，输入和历史已保留。"
+      : modeStatus === "isolated" ? "当前为隔离测试服务。"
+      : !modeReady ? "正在核对当前模式的服务与许可。" : null
+  ) : selectedMode === "local" ? null : modeStatus === "not_configured"
+    ? selectedMode === "knowledge" ? "知识服务尚未配置获准的专用身份。可用本机规则继续。" : "Qwen 尚未配置。可用本机规则继续。"
     : modeStatus === "approval_required" ? "本次运行尚无有效单轮许可。可用本机规则继续。"
     : modeStatus === "isolated" ? "当前为隔离测试服务。"
     : modeStatus === "ready" ? "发送前仍会核对本轮问题和资料范围的单独许可。"
@@ -594,17 +613,20 @@ export function Followups({
     for (const [reference, label] of Object.entries(canonicalLabels)) {
       if (q.includes(label)) namedReferences.add(reference);
     }
-    const comparesItems = mode === "local" && namedReferences.size === 2 && (!activeReference || namedReferences.has(activeReference));
-    if (!saved && activeReference && !comparesItems && namedReferences.size && (namedReferences.size !== 1 || !namedReferences.has(activeReference))) {
+    const comparesItems = selectedMode === "local" && namedReferences.size === 2 && (!activeReference || namedReferences.has(activeReference));
+    if (!fiveLabel && !saved && activeReference && !comparesItems && namedReferences.size && (namedReferences.size !== 1 || !namedReferences.has(activeReference))) {
       setNotice(`当前依据项是 ${activeReference}，请先切换依据项或修改问题。`);
       return;
     }
     const reference = activeReference;
-    if (saved && ((saved.reference ?? null) !== reference || saved.question !== q || (saved.mode ?? "local") !== mode || JSON.stringify(saved.quotes ?? []) !== JSON.stringify(quotes))) {
+    if (saved && ((saved.reference ?? null) !== reference || saved.question !== q || (saved.mode ?? "local") !== selectedMode || JSON.stringify(saved.quotes ?? []) !== JSON.stringify(quotes))) {
       setNotice("上一操作回执未确认，请先用原问题确认。");
       return;
     }
-    const marker = saved ?? { key: crypto.randomUUID(), question: q, reference: reference ?? undefined, quotes, mode };
+    const marker: Marker = saved ?? {
+      key: crypto.randomUUID(), question: q, reference: reference ?? undefined, quotes, mode: selectedMode,
+      generationContract: fiveLabel && selectedMode !== "local" ? "five-label-v1" : undefined,
+    };
     if (!writeMarker(markerKey, marker)) {
       setNotice("浏览器无法保存操作标识，暂不能安全提交，请检查浏览器存储。");
       return;
@@ -617,6 +639,7 @@ export function Followups({
       body_key: bodyKey,
       ...(marker.quotes?.length ? { quotes: marker.quotes } : {}),
       ...(marker.mode && marker.mode !== "local" ? { mode: marker.mode } : {}),
+      ...(marker.generationContract ? { generation_contract: marker.generationContract } : {}),
     }, marker.key);
   }
   function openEvidence(turn: Turn, reference: string) {
@@ -663,6 +686,30 @@ export function Followups({
       else setSource({ scope, turn, reference, status: "failed" });
     }
   }
+  async function openLiterature(turn: Turn, citation: Literature) {
+    if (!turn.run_id || !turn.body_key || !turn.base) return;
+    literatureRequest.current?.abort();
+    const controller = new AbortController();
+    literatureRequest.current = controller;
+    setLiteratureSource({ scope, status: "loading" });
+    try {
+      const value = await request<{ run_id: string; turn_id: string; body_key: string; citation: Literature }>(
+        `/api/research-runs/${turn.run_id}/followups/${turn.id}/literature/${encodeURIComponent(citation.id)}?${
+          new URLSearchParams({ base: turn.base, body_key: turn.body_key })}`, { signal: controller.signal },
+      );
+      if (controller.signal.aborted) return;
+      const found = value.citation;
+      if (value.run_id !== turn.run_id || value.turn_id !== turn.id || value.body_key !== turn.body_key ||
+          found.id !== citation.id || found.version !== citation.version || found.location !== citation.location ||
+          found.title !== citation.title || found.url !== citation.url || !found.excerpt?.trim()) throw Error("binding");
+      setLiteratureSource({ scope, status: "ready", citation: found });
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      if (error instanceof Error && error.message === "401") onIdentityFailure("401");
+      else setLiteratureSource({ scope, status: "failed", message:
+        error instanceof Error && error.message === "403" ? "本轮原文暂不可用或已撤权。" : "本轮原文暂不可回访。" });
+    }
+  }
   async function remove(id: string) {
     if (action.current) return;
     const c = new AbortController();
@@ -703,17 +750,21 @@ export function Followups({
   const showGeneration = profile?.value?.qwen !== "not_configured";
   const knowledgeStatus = profile?.value?.knowledge;
   const knowledgeAvailable = knowledgeStatus === "ready" || knowledgeStatus === "isolated";
-  const returnToLocal = !showGeneration && mode !== "local";
-  const modeControls = recordId && <>
+  const returnToLocal = !showGeneration && selectedMode !== "local";
+  const modeControls = recordId && (fiveLabel ? <label className="followup-knowledge-switch">
+    <Switch aria-label="知识增强" checked={selectedMode === "knowledge"}
+      onChange={enabled => setMode(enabled ? "knowledge" : "qwen")} />
+    <span>知识增强</span>
+  </label> : <>
     {showGeneration && <Button type="text" size="small" className="followup-mode-button" icon={<ThunderboltOutlined aria-hidden="true" />}
-      aria-label="使用生成服务" aria-pressed={mode !== "local"} disabled={pending || busy === scope}
-      onClick={() => setMode(mode === "local" ? "qwen" : "local")}>使用生成服务</Button>}
+      aria-label="使用生成服务" aria-pressed={selectedMode !== "local"} disabled={pending || busy === scope}
+      onClick={() => setMode(selectedMode === "local" ? "qwen" : "local")}>使用生成服务</Button>}
     <Button type="text" size="small" className="followup-mode-button" icon={<BookOutlined aria-hidden="true" />}
       aria-expanded={knowledgeOpen} aria-controls="followup-knowledge"
       onClick={() => setKnowledgeOpen(value => !value)}>知识增强</Button>
     {returnToLocal && <Button type="text" size="small" className="followup-mode-button"
       disabled={pending || busy === scope} onClick={() => setMode("local")}>返回本机规则</Button>}
-  </>;
+  </>);
   const sendDisabled = !current?.value?.body_key || readOnly || !question.trim() || pending ||
     busy === scope || (!modeReady && !readMarker(markerKey));
   const composer = <form className="followups-composer" onSubmit={event => { event.preventDefault(); send(); }}>
@@ -755,9 +806,9 @@ export function Followups({
           aria-label="发送问题" disabled={sendDisabled} />
       </Tooltip>
     </div>
-    <div id="followup-knowledge" className="followup-knowledge" aria-label="知识增强设置" hidden={!knowledgeOpen}>
-      {knowledgeAvailable ? <Button size="small" aria-pressed={mode === "knowledge"}
-        disabled={pending || busy === scope} onClick={() => setMode(mode === "knowledge" ? "local" : "knowledge")}>
+    {!fiveLabel && <div id="followup-knowledge" className="followup-knowledge" aria-label="知识增强设置" hidden={!knowledgeOpen}>
+      {knowledgeAvailable ? <Button size="small" aria-pressed={selectedMode === "knowledge"}
+        disabled={pending || busy === scope} onClick={() => setMode(selectedMode === "knowledge" ? "local" : "knowledge")}>
         使用通用知识增强
       </Button> : <p>{knowledgeStatus === "approval_required" ? "当前账号或运行没有通用知识增强许可。"
         : knowledgeStatus === "not_configured" ? "通用检索服务尚未配置。"
@@ -769,7 +820,9 @@ export function Followups({
         bodyKey={current.value.body_key} readOnly={Boolean(readOnly)} refresh={reload}
         onRefresh={refreshConversation} onIdentityFailure={onIdentityFailure} />}
       {isE3PilotSample && profile?.value && !profile.e3 && <p>此样例的 E3 固定问题需要专用许可。</p>}
-    </div>
+    </div>}
+    {fiveLabel && <p className="followup-mode-notice">本次发送使用 {selectedMode === "qwen"
+      ? "Qwen（不检索知识库）" : generationModeLabels[selectedMode]}。</p>}
     {modeNotice && <p className="followup-mode-notice" role="status">{modeNotice}</p>}
   </form>;
   const questionEntry = <>
@@ -933,7 +986,11 @@ export function Followups({
                 )}
                 {turn.status === "failed" && turn.source !== "legacy" && turn.source !== "e3" && (
                   <>
-                    <p role="alert">{generatedTurn && turn.error_code ? generationErrors[turn.error_code] ?? "生成失败" : "处理失败"}，问题已保留。</p>
+                    <p role="alert">{generatedTurn && turn.error_code
+                      ? turn.generation_contract && turn.error_code === "not_configured" ? "所选服务尚未配置"
+                        : turn.generation_contract && turn.error_code === "not_authorized" ? "本轮未获得有效发送许可"
+                        : generationErrors[turn.error_code] ?? "生成失败"
+                      : "处理失败"}，问题已保留。</p>
                     {(recordId || !readOnly) && <>
                     <Button
                       disabled={busy === scope || pending}
@@ -962,7 +1019,8 @@ export function Followups({
                     <CopyAnswerButton answer={answer.text} />
                     {generatedTurn && <GenerationSources evidence={answer.evidence ?? []}
                       literature={answer.literature ?? []} noHits={answer.zero_hits}
-                      onEvidence={reference => openEvidence(turn, reference)} />}
+                      onEvidence={reference => openEvidence(turn, reference)}
+                      onLiterature={turn.generation_contract ? citation => void openLiterature(turn, citation) : undefined} />}
                     {sameBody && !generatedTurn && canSummarizeAnswer(turn) && <SummaryButton runId={runId} base={base} bodyKey={current?.value?.body_key} kind="answer" turnId={turn.id} onIdentityFailure={onIdentityFailure} />}
                     {(answer.references?.length || answer.sample_source) && <div className="followup-next">
                     {!generatedTurn && turn.source !== "legacy" && (answer.references ?? [])
@@ -1018,6 +1076,19 @@ export function Followups({
         {quoteDetail?.status === "loading" && <p role="status">正在读取冻结原文…</p>}
         {quoteDetail?.status === "failed" && <p role="alert">原句暂不可回访，可关闭后重试。</p>}
         {quoteDetail?.value && <FrozenQuoteText quote={quoteDetail.value} />}
+      </Drawer>
+      <Drawer title="本轮文献原文" open={active && literatureSource?.scope === scope}
+        onClose={() => { literatureRequest.current?.abort(); setLiteratureSource(null); }}
+        size="min(480px, 100vw)">
+        {active && literatureSource?.scope === scope && <>
+          {literatureSource.status === "loading" && <p role="status">正在核对本轮文献…</p>}
+          {literatureSource.status === "failed" && <p role="alert">{literatureSource.message}</p>}
+          {literatureSource.citation && <>
+            <p>{literatureSource.citation.title} · {literatureSource.citation.version}
+              {literatureSource.citation.location && ` · ${literatureSource.citation.location}`}</p>
+            <blockquote>{literatureSource.citation.excerpt}</blockquote>
+          </>}
+        </>}
       </Drawer>
       <Drawer title="本轮绑定的证据"
         open={active && evidenceSource?.scope === scope}

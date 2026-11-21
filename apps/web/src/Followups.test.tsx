@@ -644,3 +644,52 @@ it("keeps basis, suggestions and submission aligned after switching E3 to E4", a
   fireEvent.click(screen.getByRole("button", { name: "发送问题" }));
   expect(sent).toEqual([{ base: "machine", body_key: "machine:key", reference: "E4", question: "E4 的分数和来源是什么？" }]);
 });
+
+it("uses one switch for new Qwen submissions and retains a draft when retrieval is unavailable", async () => {
+  const { MemoryRouter } = await import("react-router");
+  const binding = { run_id: "run-1", base: "machine", body_key: "machine:key", label: "机器原稿" };
+  const sent: { operation: string; payload: Record<string, unknown> }[] = [];
+  const question = "E1、E3 和 E4 的研究分数该如何阅读？";
+  vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => {
+    if (url.endsWith("/followup-modes")) return json({
+      run_id: "run-1", composer: "five-label-v1", modes: { qwen: "isolated", knowledge: "not_configured" },
+    });
+    if (url.endsWith("/record-followups")) return json({
+      record_id: "record", next_cursor: null,
+      items: sent.map(({ operation }) => ({
+        ...binding, id: "new", operation_id: operation, question, status: "succeeded",
+        requested_mode: "qwen", executed_mode: "qwen", generation_contract: "five-label-v1",
+        answer: { text: "隔离回答。", references: [], literature: [] },
+      })),
+    });
+    if (url.endsWith("/revisions")) return json({ items: [], next_cursor: null });
+    if (options?.method === "POST") {
+      sent.push({ operation: new Headers(options.headers).get("Idempotency-Key")!, payload: JSON.parse(String(options.body)) });
+      return json({ id: "new", created: true });
+    }
+    return json({ ...binding, items: sent.map(({ operation }) => ({ id: "new", operation_id: operation, status: "succeeded" })) });
+  }));
+  render(<MemoryRouter><Followups {...props} recordId="record" /></MemoryRouter>);
+  const toggle = await screen.findByRole("switch", { name: "知识增强" });
+  expect(toggle.getAttribute("aria-checked")).toBe("false");
+  expect(screen.queryByRole("button", { name: "使用生成服务" })).toBeNull();
+  expect(screen.getByText(/Qwen（不检索知识库）/)).toBeTruthy();
+  const input = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "输入问题" });
+  fireEvent.click(screen.getByRole("button", { name: "E2 心影增大" }));
+  fireEvent.change(input, { target: { value: question } });
+  fireEvent.click(toggle);
+  expect(screen.getByText(/知识增强服务尚未配置/)).toBeTruthy();
+  expect(input.value).toBe(question);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "发送问题" }).disabled).toBe(true);
+  expect(sent).toHaveLength(0);
+  fireEvent.click(toggle);
+  fireEvent.click(screen.getByRole("button", { name: "发送问题" }));
+  await screen.findByText("隔离回答。");
+  expect(sent).toHaveLength(1);
+  expect(sent[0].operation).toBeTruthy();
+  expect(sent[0].payload).toMatchObject({ question, mode: "qwen", generation_contract: "five-label-v1", reference: "E2" });
+  fireEvent.click(toggle);
+  expect(screen.getByText("来源 · Qwen")).toBeTruthy();
+  expect(screen.getByText("隔离回答。")).toBeTruthy();
+  expect(sent).toHaveLength(1);
+});
