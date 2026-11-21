@@ -401,6 +401,8 @@ function RunResultForId({
     return () => controller.abort();
   }, [located, regionRun, regionRecord, inputSha, savedSha, onIdentityFailure]);
   const reviewNode = useRef<HTMLDivElement>(null);
+  const recordsTrigger = useRef<HTMLElement>(null);
+  const [recordsFromChat, setRecordsFromChat] = useState(false);
   const citationReturn = useRef<{ sample?: HTMLElement; evidence?: HTMLElement }>({});
   useEffect(() => {
     if (!run || !guideReturn || restoredGuide.current) return;
@@ -552,7 +554,10 @@ function RunResultForId({
           item.text.trim(),
       ),
     )
-      ? [...explanation].sort((a, b) => a.reference.localeCompare(b.reference))
+      ? [...explanation].sort((a, b) => a.reference.localeCompare(b.reference)).map(original => ({
+        ...original,
+        reviewText: run.result_reading?.items.find(item => item.reference === original.reference)?.text || undefined,
+      }))
       : null;
   const firstOriginal = reviewOriginals?.[0];
   const sharedOriginal =
@@ -1021,6 +1026,7 @@ function RunResultForId({
                       role="tab"
                       aria-selected={tab === key}
                       onClick={() => {
+                        if (key !== "review") setRecordsFromChat(false);
                         setTabsCollapsed(false);
                         setTab(key);
                         if (key === "review" && reviewOriginals)
@@ -1258,6 +1264,12 @@ function RunResultForId({
                         originals={reviewOriginals}
                         readingDigest={run.reading_digest}
                         commonOriginalLimitation={run.result_reading?.common_original_limitation}
+                        openResearchRecords={recordsFromChat}
+                        onReturnToConversation={recordsFromChat ? () => {
+                          setRecordsFromChat(false);
+                          setTab("followups");
+                          requestAnimationFrame(() => recordsTrigger.current?.focus());
+                        } : undefined}
                         onLocate={(reference) => setSelectedEvidence(reference)}
                         onIdentityFailure={onIdentityFailure}
                         onRefreshOriginal={() => setRevision((x) => x + 1)}
@@ -1286,18 +1298,13 @@ function RunResultForId({
                     incomingQuote={followupQuote}
                     onQuoteReceived={() => setFollowupQuote(null)}
                     ready={!!reviewOriginals}
-                    onOpenReviewRecords={() => {
+                    onOpenReviewRecords={memory ? (trigger) => {
+                      recordsTrigger.current = trigger;
+                      setRecordsFromChat(true);
                       setReviewOpen(true);
                       setTabsCollapsed(false);
                       setTab("review");
-                      requestAnimationFrame(() => {
-                        const records = document.querySelector<HTMLDetailsElement>("#review-research-records");
-                        if (!records) return;
-                        records.open = true;
-                        records.querySelector("summary")?.focus({preventScroll: true});
-                        records.scrollIntoView({block: "nearest"});
-                      });
-                    }}
+                    } : undefined}
                     onEvidence={setSelectedEvidence}
                     onIdentityFailure={onIdentityFailure}
                     conversationOpen={tab === "followups"}

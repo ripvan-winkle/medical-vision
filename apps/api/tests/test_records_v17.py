@@ -139,7 +139,7 @@ def test_v1_draft_v2_base_v3_lineage_and_fixed_report(context):
     assert before2["comparison"] == {
         "id": v1,
         "number": 1,
-        "texts": {ref: item["text"] for ref, item in before1["content"]["items"].items()},
+        "texts": {ref: item["text"] for ref, item in before1["content"]["review_bindings"].items()},
     }
     saved_old = [report(a, root, v) for v in (v1, v2)]
     assert a.get(root + "/draft").json()["draft"] is None
@@ -162,7 +162,8 @@ def test_v1_draft_v2_base_v3_lineage_and_fixed_report(context):
         "lookup": "missing"
     }
     draft = a.get(root + "/draft").json()["draft"]
-    assert draft["content"] == before1["content"] and draft["base_revision_id"] == v2
+    assert draft["content"] == {key: val for key, val in before1["content"].items() if key != "review_bindings"}
+    assert draft["base_revision_id"] == v2
     assert (
         draft["continuation_source_id"] == v1
         and draft["continuation_source_number"] == 1

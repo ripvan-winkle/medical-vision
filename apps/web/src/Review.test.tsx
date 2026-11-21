@@ -123,6 +123,26 @@ it("edits five local opinions, preserves reasons and original evidence, and loca
   expect(setItem).not.toHaveBeenCalled();
 });
 
+it("uses the displayed item reading for opinion and single-sentence editing", () => {
+  const onChange = vi.fn();
+  const reading = "本项是本次最高模型响应。原资料未列气胸。";
+  render(<Review originals={[{ reference: "E4", label: "气胸", score: 0.8,
+    text: "该标签提供了模型分数，请查看结果分数栏。", reviewText: reading }]}
+    onChange={onChange} onLocate={vi.fn()} />);
+  const opinion = screen.getByRole("group", { name: "气胸的复核意见" });
+  expect(opinion.getAttribute("aria-describedby")).toBe("review-passage-E4");
+  expect(document.getElementById("review-passage-E4")?.textContent).toContain(reading);
+  fireEvent.click(within(opinion).getByLabelText("存疑"));
+  fireEvent.change(screen.getByLabelText("气胸的理由（必填）"), { target: { value: "需要核对" } });
+  expect(onChange.mock.lastCall?.[0].items.E4).toEqual({ opinion: "存疑", reason: "需要核对", text: null });
+  fireEvent.click(screen.getByRole("button", { name: "按句对照并编辑气胸" }));
+  fireEvent.click(screen.getByRole("button", { name: "选择第 2 句" }));
+  expect((screen.getByLabelText("当前句子") as HTMLTextAreaElement).value).toBe("原资料未列气胸。");
+  fireEvent.change(screen.getByLabelText("当前句子"), { target: { value: "保留待对照的标注说明。" } });
+  fireEvent.click(screen.getByRole("button", { name: "应用句子修改" }));
+  expect(onChange.mock.lastCall?.[0].items.E4.text).toBe("本项是本次最高模型响应。保留待对照的标注说明。");
+});
+
 it.each([
   [false, "succeeded"],
   [true, "failed"],

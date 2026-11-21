@@ -137,7 +137,7 @@ export function Followups({
   draftStatus?: string;
   formalStatus?: string;
   onSent?: () => void;
-  onOpenReviewRecords?: () => void;
+  onOpenReviewRecords?: (trigger: HTMLElement) => void;
 }) {
   const memory = useDraftMemory(),
     active = memory ? memory.active && !!memory.owner : true,
@@ -783,6 +783,8 @@ export function Followups({
       )}
       style={compact ? { overflow: "auto" } : undefined}
     >
+      {onOpenReviewRecords && <Button size="small" className="followup-open-records"
+        onClick={event => onOpenReviewRecords(event.currentTarget)}>我的研究记录</Button>}
       {compact && current?.status === "ready" && <div className="followups-compact-composer">
         {basisLabel}
         {!readOnly && questionEntry}
@@ -862,7 +864,6 @@ export function Followups({
                 </li>;
               })}
               </ul>
-              {onOpenReviewRecords && <Button type="link" size="small" onClick={onOpenReviewRecords}>管理研究记录</Button>}
             </section>}
           </aside>}
           <div className="followups-conversation-panel">

@@ -62,12 +62,20 @@ def report_source(value):
 
 
 def report_content(value):
-    result = pick(value, ("items", "note", "summary"))
+    result = pick(value, ("items", "note", "summary", "review_bindings"))
     if isinstance(result, dict) and isinstance(result.get("items"), dict):
         result["items"] = {
             key: pick(item, ("text", "opinion", "reason"))
             for key, item in result["items"].items()
         }
+    if isinstance(result, dict) and isinstance(result.get("review_bindings"), dict):
+        bindings = {}
+        for reference, item in result["review_bindings"].items():
+            binding = pick(item, ("text", "origin", "basis"))
+            if isinstance(binding, dict) and "basis" in binding:
+                binding["basis"] = pick(binding["basis"], ("text", "origin"))
+            bindings[reference] = binding
+        result["review_bindings"] = bindings
     return result
 
 

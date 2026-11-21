@@ -191,10 +191,8 @@ def check_work(engine, work):
         != row["source_digest"]
     ):
         raise ValueError("snapshot mismatch")
-    explanations = [
-        {**item, "text": content["items"][item["reference"]]["text"]}
-        for item in evidence
-    ]
+    review_items = content.get("review_bindings", content["items"])
+    explanations = [{**item, "text": review_items[item["reference"]]["text"]} for item in evidence]
     return check_explanations(evidence, explanations)
 
 

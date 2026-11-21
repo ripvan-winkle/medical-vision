@@ -35,10 +35,20 @@ class EffectiveItem(TypedDict):
     reason: str
 
 
+class ReviewPassage(TypedDict):
+    text: str
+    origin: Literal["item_reading", "machine_original", "reviewer"]
+
+
+class ReviewBinding(ReviewPassage):
+    basis: NotRequired[ReviewPassage]
+
+
 class EffectiveContent(TypedDict):
     items: dict[str, EffectiveItem]
     note: str
     summary: NotRequired[list[dict]]
+    review_bindings: NotRequired[dict[str, ReviewBinding]]
 
 
 class RevisionSummary(TypedDict):
@@ -119,6 +129,37 @@ def effective_content(prior: EffectiveContent, edited_items, edited_note, select
     if selected_summary:
         content["summary"] = selected_summary
     return content
+
+
+def draft_fields(content: EffectiveContent) -> EffectiveContent:
+    fields = content.copy()
+    fields.pop("review_bindings", None)
+    return fields
+
+
+def review_bindings(content: EffectiveContent, originals, reading) -> dict[str, ReviewBinding]:
+    readings = {item["reference"]: item["text"] for item in (reading or {}).get("items", [])}
+    limit = (reading or {}).get("common_original_limitation")
+
+    def passage(text: str) -> str:
+        if limit and text.endswith(limit):
+            return text.removesuffix(limit).rstrip() or text
+        return text
+
+    result: dict[str, ReviewBinding] = {}
+    for ref in REFERENCES:
+        original = normalized(originals[ref]["text"])
+        current = normalized(content["items"][ref]["text"])
+        item_reading = readings.get(ref)
+        basis: ReviewPassage = (
+            {"text": normalized(item_reading), "origin": "item_reading"}
+            if item_reading else {"text": passage(original), "origin": "machine_original"}
+        )
+        if current == original or current == basis["text"]:
+            result[ref] = {"text": basis["text"], "origin": basis["origin"]}
+        else:
+            result[ref] = {"text": passage(current), "origin": "reviewer", "basis": basis}
+    return result
 
 
 def validate_payload(raw):
@@ -241,7 +282,7 @@ def revision_head(run_id: uuid.UUID, request: Request):
             )
             return {
                 "latest": summary(head),
-                "content": head["content"] if head else None,
+                "content": draft_fields(head["content"]) if head else None,
                 "check_status": check,
                 "source_digest": base,
                 "can_edit": True,
@@ -402,13 +443,14 @@ def save(
                 content = effective_content(prior, body.items, body.note, body.summary)
                 if body.reading_digest is not None and body.reading_digest != reading_digest:
                     status, receipt = 409, {"code": "stale_reading", "current_revision_id": str(head["id"]) if head else None}
-                elif content == prior:
+                elif content == draft_fields(prior):
                     status, receipt = (
                         200,
                         {"outcome": "unchanged", "revision": summary(head)},
                     )
                 else:
                     revision_id, attempt_id = uuid.uuid4(), uuid.uuid4()
+                    content["review_bindings"] = review_bindings(content, originals, reading)
                     content_hash = digest(content)
                     continuation_column=",continuation_source_id" if continuation else ""
                     continuation_value=",:continuation" if continuation else ""

@@ -16,7 +16,7 @@ export type ReviewEvidence = {
   label: string;
   score: number | null;
 };
-export type ReviewOriginal = ReviewEvidence & { text: string };
+export type ReviewOriginal = ReviewEvidence & { text: string; reviewText?: string };
 type Opinion = "未复核" | "认可" | "存疑" | "不同意";
 type Item = { opinion: Opinion; reason: string; text: string };
 
@@ -47,6 +47,20 @@ export function hasReviewOpinion(opinion: string | null, reason: string | null) 
 
 export function reviewPassage(text: string, common?: string | null) {
   return common && text.endsWith(common) ? text.slice(0, -common.length).trimEnd() || text : text;
+}
+
+function normalized(text: string) {
+  return text.replace(/\r\n?/g, "\n").normalize("NFC");
+}
+
+function isDefaultText(original: ReviewOriginal, text: string) {
+  const value = normalized(text);
+  return value === normalized(original.text) ||
+    (original.reviewText !== undefined && value === normalized(original.reviewText));
+}
+
+function currentText(original: ReviewOriginal, text: string) {
+  return isDefaultText(original, text) ? original.reviewText ?? original.text : text;
 }
 
 function ReviewHeading({ reviewed, total }: { reviewed: number; total: number }) {
@@ -110,9 +124,11 @@ export function Review({
       items: Object.fromEntries(
         originals.map((original) => {
           const item = next[original.reference];
+          const startingText = initial?.items[original.reference]?.text;
+          const resetsEdit = startingText != null && !isDefaultText(original, startingText);
           return [
             original.reference,
-            { ...item, text: item.text === original.text ? null : item.text },
+            { ...item, text: isDefaultText(original, item.text) ? (resetsEdit ? original.text : null) : item.text },
           ];
         }),
       ),
@@ -144,6 +160,10 @@ export function Review({
       </div>
       {originals.map((original) => {
         const item = items[original.reference];
+        const text = currentText(original, item.text);
+        const passageLabel = isDefaultText(original, item.text)
+          ? original.reviewText ? "本次逐项解读" : "机器原句"
+          : "含本人改写";
         const needsReason =
           item.opinion === "存疑" || item.opinion === "不同意";
         const missing = needsReason && !item.reason.trim();
@@ -169,8 +189,8 @@ export function Review({
                 >按句对照</Button>}
               </div>
               <blockquote id={`review-passage-${original.reference}`} className="review-passage">
-                <span>{item.text === original.text ? "机器原句" : "当前解释"} · </span>
-                {reviewPassage(item.text, commonOriginalLimitation)}
+                <span>{passageLabel} · </span>
+                {reviewPassage(text, commonOriginalLimitation)}
               </blockquote>
             </div>
             <div>
@@ -229,22 +249,24 @@ export function Review({
                   <div className="review-whole-editor">
                     <label htmlFor={`review-edit-${original.reference}`}>{original.label}的人工解释</label>
                     <Input.TextArea id={`review-edit-${original.reference}`}
-                      maxLength={8192} value={item.text} autoSize={{ minRows: 2, maxRows: 8 }}
+                      maxLength={8192} value={text} autoSize={{ minRows: 2, maxRows: 8 }}
                       onChange={event => update(original.reference, { text: event.target.value })} />
                   </div>
                 ) : <SentenceEditor
                   key={original.reference}
                   label={original.label}
                   reference={original.reference}
-                  current={item.text}
+                  current={text}
                   machineText={original.text}
                   basis={sentenceBasis === undefined
-                    ? { label: "机器原稿", text: original.text }
+                    ? original.reviewText
+                      ? { label: "本次逐项解读", text: original.reviewText }
+                      : { label: "机器原稿", text: original.text }
                     : sentenceBasis && { label: sentenceBasis.label, text: sentenceBasis.texts[original.reference] ?? "" }}
                   onLocate={() => onLocate(original.reference)}
                   onTentativeChange={reportTentative}
                   onApply={(before, after) => {
-                    if (itemsRef.current[original.reference].text !== before) return false;
+                    if (currentText(original, itemsRef.current[original.reference].text) !== before) return false;
                     update(original.reference, { text: after });
                     return true;
                   }}

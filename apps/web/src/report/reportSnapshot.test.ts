@@ -299,3 +299,26 @@ it("attributes only altered sentences and preserves a reason-only version", () =
   });
   expect(firstReport.items[3].reading?.humanEdits).toEqual([]);
 });
+
+it("exports a frozen review binding with its origin and keeps legacy snapshots unchanged", () => {
+  const v1 = reportFixture(1, 1);
+  const legacy = createReportSnapshot(v1);
+  const basis = { text: "本项响应最高。原资料未列气胸。", origin: "item_reading" } as const;
+  v1.revision.content.review_bindings = {
+    E1: { text: "机器解释 E1", origin: "machine_original" },
+    E2: { text: "机器解释 E2", origin: "machine_original" },
+    E3: { text: "机器解释 E3", origin: "machine_original" },
+    E4: basis,
+    E5: { text: "机器解释 E5", origin: "machine_original" },
+  };
+  const v1Report = createReportSnapshot(v1);
+  const v2 = structuredClone(v1);
+  v2.revision.content.review_bindings!.E4 = {
+    text: "本项响应最高。保留原资料待核。", origin: "reviewer", basis,
+  };
+  expect(createReportSnapshot(v2).items[3].reviewBinding).toEqual(v2.revision.content.review_bindings!.E4);
+  expect(v1Report.items[3]).toMatchObject({ reviewBinding: basis, originalText: null, humanText: null });
+  expect(legacy.items[3]).not.toHaveProperty("reviewBinding");
+  delete v2.revision.content.review_bindings!.E4;
+  expect(() => createReportSnapshot(v2)).toThrow(/invalid review references/);
+});

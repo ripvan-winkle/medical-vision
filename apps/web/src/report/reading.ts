@@ -8,6 +8,31 @@ export type ResultReading = {
   limitation?: string;
 };
 
+type ReviewPassage = {
+  text: string;
+  origin: "item_reading" | "machine_original";
+};
+export type ReviewBinding = ReviewPassage | {
+  text: string;
+  origin: "reviewer";
+  basis: ReviewPassage;
+};
+
+export function reviewBinding(value: unknown): ReviewBinding {
+  function passage(candidate: unknown): candidate is ReviewPassage {
+    return Boolean(candidate && typeof candidate === "object" && "text" in candidate &&
+      typeof candidate.text === "string" && candidate.text.trim() && "origin" in candidate &&
+      (candidate.origin === "item_reading" || candidate.origin === "machine_original"));
+  }
+  if (passage(value)) return { text: value.text, origin: value.origin };
+  if (value && typeof value === "object" && "text" in value && typeof value.text === "string" &&
+    value.text.trim() && "origin" in value && value.origin === "reviewer" &&
+    "basis" in value && passage(value.basis)) {
+    return { text: value.text, origin: value.origin, basis: { text: value.basis.text, origin: value.basis.origin } };
+  }
+  throw new Error("invalid review binding");
+}
+
 const REPORT_LIMITATIONS = [
   "仅供研究和学习，不构成诊断、治疗或临床决策。",
   "模型分数未经校准，不能用于判断患病概率、判断把握或严重程度，低分不能排除疾病。",

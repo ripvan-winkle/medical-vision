@@ -218,7 +218,7 @@ def covered_revision(base, draft, head):
     if head["saved_draft"]:
         return str(head["id"])
 
-    from .revisions import effective_content, initial_content
+    from .revisions import draft_fields, effective_content, initial_content
 
     if draft["base_revision_id"] == head["id"]:
         prior = head["content"]
@@ -235,11 +235,13 @@ def covered_revision(base, draft, head):
     draft_content = draft["content"]
     items = {ref: DraftItem.model_validate(draft_content["items"][ref]) for ref in REFERENCES}
     content = effective_content(prior, items, draft_content["note"], draft_content.get("summary"))
-    return str(head["id"]) if content == head["content"] else None
+    return str(head["id"]) if content == draft_fields(head["content"]) else None
 
 
 @router.get("/research-runs/{run_id}/draft")
 def get_draft(run_id: uuid.UUID, request: Request, include_saved_coverage: bool = False):
+    from .revisions import draft_fields
+
     user = current(request)
     try:
         with request.app.state.engine.begin() as conn:
@@ -264,7 +266,7 @@ def get_draft(run_id: uuid.UUID, request: Request, include_saved_coverage: bool 
             )
             verified_head = formal_head["id"] if formal_head and formal_head["source_digest"] == base else None
             saved_draft = (
-                {"id": str(verified_head), "content": formal_head["content"]}
+                {"id": str(verified_head), "content": draft_fields(formal_head["content"])}
                 if verified_head and row and formal_head["saved_draft"] and row["base_token"] == base
                 and row["continuation_source_id"] == formal_head["continuation_source_id"] else None
             )

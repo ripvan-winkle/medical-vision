@@ -9,7 +9,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from .cursors import decode_cursor, encode_cursor
 from .identity import COOKIE, current
 from .result_overview import saved_reading_matches
-from .review_drafts import is_current_run, owned_record
+from .review_drafts import digest, is_current_run, owned_record
 from .revision_checks import view_check
 
 router = APIRouter(prefix="/api")
@@ -96,7 +96,7 @@ def detail(run_id: uuid.UUID, revision_id: uuid.UUID, request: Request):
             row = (
                 conn.execute(
                     text(
-                        "SELECT r.id,r.number,r.saved_at,r.content,r.source_snapshot,r.source_digest,r.parent_id,to_jsonb(r)->>'continuation_source_id' AS continuation_source_id,(r.number=(SELECT max(x.number) FROM vision_revisions x WHERE x.run_id=r.run_id)) AS is_latest FROM vision_revisions r WHERE r.id=:revision AND r.run_id=:run AND r.owner_id=:owner"
+                        "SELECT r.id,r.number,r.saved_at,r.content,r.content_digest,r.source_snapshot,r.source_digest,r.parent_id,to_jsonb(r)->>'continuation_source_id' AS continuation_source_id,(r.number=(SELECT max(x.number) FROM vision_revisions x WHERE x.run_id=r.run_id)) AS is_latest FROM vision_revisions r WHERE r.id=:revision AND r.run_id=:run AND r.owner_id=:owner"
                     ),
                     {"revision": revision_id, "run": run_id, "owner": user["id"]},
                 )
@@ -107,6 +107,8 @@ def detail(run_id: uuid.UUID, revision_id: uuid.UUID, request: Request):
                 raise HTTPException(404, "版本不存在或无权访问")
             if not saved_reading_matches(row["source_snapshot"]):
                 raise HTTPException(409, "版本解读快照无法核对")
+            if "review_bindings" in row["content"] and digest(row["content"]) != row["content_digest"]:
+                raise HTTPException(409, "版本复核正文无法核对")
             lineage={}
             if row["continuation_source_id"]:
                 numbers=dict(conn.execute(text("""
@@ -121,18 +123,19 @@ def detail(run_id: uuid.UUID, revision_id: uuid.UUID, request: Request):
             if basis_id:
                 basis = conn.execute(
                     text("""
-                        SELECT id,number,content->'items' AS items
+                        SELECT id,number,content->'items' AS items,content->'review_bindings' AS review_bindings
                         FROM vision_revisions
                         WHERE id=:id AND run_id=:run AND owner_id=:owner AND source_digest=:source
                     """),
                     {"id": basis_id, "run": run_id, "owner": user["id"], "source": row["source_digest"]},
                 ).mappings().first()
                 if basis and isinstance(basis["items"], dict):
+                    passages = (basis["review_bindings"] or {}) if "review_bindings" in row["content"] else {}
                     comparison = {
                         "id": str(basis["id"]),
                         "number": basis["number"],
                         "texts": {
-                            ref: item["text"]
+                            ref: passages.get(ref, item)["text"]
                             for ref, item in basis["items"].items()
                             if isinstance(item, dict) and isinstance(item.get("text"), str)
                         },

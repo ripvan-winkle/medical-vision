@@ -233,3 +233,4 @@
 .followup-retained ul { margin-block: var(--space-1); padding-inline-start: var(--space-4); }
 .followup-retained li p { margin: 0; white-space: pre-wrap; }
 .followup-retained li .ant-btn { max-width: 100%; height: auto; white-space: normal; text-align: start; }
+.followup-open-records { margin-block-end: var(--space-2); }

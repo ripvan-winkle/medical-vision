@@ -7,6 +7,7 @@ import { request } from "./identity";
 import { Review, type ReviewOriginal } from "./Review";
 import { SummaryList } from "./SummaryList";
 import { FormalSave, type FormalSaveHandle, type FormalSaveStatus } from "./FormalSave";
+import type { ReviewBinding } from "./report/reading";
 import type { SummaryEvent } from "./SummaryButton";
 import {
   readMarker,
@@ -27,6 +28,8 @@ type Props = {
   originals: ReviewOriginal[];
   readingDigest?: string;
   commonOriginalLimitation?: string | null;
+  openResearchRecords?: boolean;
+  onReturnToConversation?: () => void;
   onLocate: (reference: string) => void;
   onIdentityFailure: (reason: "401" | "503") => void;
   onRefreshOriginal: () => void;
@@ -57,7 +60,8 @@ type Snapshot = {
   formal_head_id?: string | null;
   saved_draft?: { id: string; content: DraftContent };
 };
-type ComparisonVersion = { revision: { id: string; number: number }; source_digest: string; content: DraftContent };
+type ComparisonVersion = { revision: { id: string; number: number }; source_digest: string;
+  content: DraftContent & { review_bindings?: Record<string, ReviewBinding> } };
 type Receipt = {
   outcome: "applied" | "unchanged" | "conflict";
   revision: number;
@@ -104,6 +108,8 @@ function DraftReview({
   originals,
   readingDigest,
   commonOriginalLimitation,
+  openResearchRecords,
+  onReturnToConversation,
   onLocate,
   onIdentityFailure,
   onRefreshOriginal,
@@ -129,6 +135,7 @@ function DraftReview({
   const [entry, setEntry] = useState<MemoryDraft | null>(null);
   const [mode, setMode] = useState<Mode>("loading");
   const [summaryOpen, setSummaryOpen] = useState(false);
+  const recordsSection = useRef<HTMLDetailsElement>(null);
   const [personalEditor, setPersonalEditor] = useState<{ id?: string; text: string } | null>(null);
   const [removedSummary, setRemovedSummary] = useState<{ item: SummaryItem; index: number } | null>(null);
   useEffect(() => {
@@ -137,6 +144,16 @@ function DraftReview({
     setRemovedSummary(null);
   }, [active, owner, runId, epoch]);
   const [latest, setLatest] = useState<Snapshot | null>(null);
+  const recordsReady = Boolean(active && owner && entry?.owner === owner && mode !== "loading");
+  useEffect(() => {
+    if (!openResearchRecords || !recordsReady) return;
+    setSummaryOpen(true);
+    const frame = requestAnimationFrame(() => {
+      recordsSection.current?.querySelector("summary")?.focus({ preventScroll: true });
+      recordsSection.current?.scrollIntoView?.({ block: "start" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [openResearchRecords, recordsReady]);
   const [comparison, setComparison] = useState<{
     scope: string; value: { label: string; texts: Record<string, string> } | null;
   } | null>(null);
@@ -974,7 +991,10 @@ function DraftReview({
           value: {
             label: `正式版本 v${version.revision.number}`,
             texts: Object.fromEntries(Object.entries(version.content.items).flatMap(
-              ([reference, item]) => typeof item.text === "string" ? [[reference, item.text]] : [],
+              ([reference, item]) => {
+                const text = version.content.review_bindings?.[reference]?.text ?? item.text;
+                return typeof text === "string" ? [[reference, text]] : [];
+              },
             )),
           },
         });
@@ -1134,7 +1154,14 @@ function DraftReview({
     return <Review originals={originals} initial={entry.content} onLocate={onLocate} readOnly
       commonOriginalLimitation={commonOriginalLimitation}
       syncPanel={heading => <>{heading}<Alert type="info" showIcon
-        title="此运行已有更新的 Run。可查看本页已有输入和历史版本。"/></>} />;
+        title="此运行已有更新的 Run。可查看本页已有输入和历史版本。"/>
+        <details ref={recordsSection} className="ui-native-disclosure review-research-records" open={summaryOpen}
+          onToggle={event => setSummaryOpen(event.currentTarget.open)}>
+          <summary>研究摘要与个人记录</summary>
+          {onReturnToConversation && <Button type="link" onClick={onReturnToConversation}>返回当前对话</Button>}
+          <SummaryList items={entry.content.summary ?? []} />
+        </details>
+      </>} />;
   }
   return (
     <>
@@ -1196,9 +1223,10 @@ function DraftReview({
             onConfirmedSave={confirmedSave}
             onStatusChange={onFormalStatusChange}
           />
-          <details id="review-research-records" className="ui-native-disclosure" open={summaryOpen}
+          <details ref={recordsSection} id="review-research-records" className="ui-native-disclosure review-research-records" open={summaryOpen}
             onToggle={event => setSummaryOpen(event.currentTarget.open)}>
             <summary>研究摘要与个人记录</summary>
+            {onReturnToConversation && <Button type="link" onClick={onReturnToConversation}>返回当前对话</Button>}
             <SummaryList items={entry.content.summary ?? []}
               onRemove={removeSummary}
               onEdit={item => setPersonalEditor({ id: item.id, text: item.text })} />

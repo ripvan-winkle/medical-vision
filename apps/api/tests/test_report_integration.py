@@ -6,8 +6,94 @@ from sqlalchemy import event, text
 from test_revision_save_integration import counts, post, setup
 
 from medical_vision_api.reports import report_content, report_result, report_source
+from medical_vision_api.review_drafts import canonical, digest
+from medical_vision_api.revision_checks import check_work
 
 pytest_plugins = ("test_v04_recovery_integration",)
+
+
+def test_new_versions_bind_reviewed_text_and_leave_legacy_checks_readable(context):
+    client = context["a"]
+    root, body = setup(context)
+    run_id = uuid.UUID(root.rsplit("/", 1)[-1])
+    with context["engine"].begin() as conn:
+        conn.execute(text("""
+            UPDATE vision_research_stages
+            SET result=jsonb_set(result, '{source}', '"local_rules"')
+            WHERE run_id=:run AND name='explanation'
+        """), {"run": run_id})
+    run = client.get(root).json()
+    body["source_digest"] = client.get(root + "/revision-head").json()["source_digest"]
+    reading = run["result_reading"]
+    target = reading["focus"][0]
+    passage = next(i["text"] for i in reading["items"] if i["reference"] == target)
+    body["items"][target].update(opinion="存疑", reason="同次证据仍需核对")
+    body["reading_digest"] = "0" * 64
+    assert post(client, root, body).json()["code"] == "stale_reading"
+    body["reading_digest"] = run["reading_digest"]
+
+    def read_saved(receipt):
+        version = receipt["revision"]["id"]
+        check = receipt["initial_check"]["attempt_id"]
+        history = client.get(f"{root}/revisions/{version}").json()
+        url = f"{root}/revisions/{version}/report/attempts/{check}/snapshot"
+        saved = client.get(url)
+        assert saved.status_code == 200
+        assert context["b"].get(url).status_code == 404
+        assert saved.json()["revision"]["content"] == history["content"]
+        return history, saved.json(), url
+
+    first = post(client, root, body)
+    assert first.status_code == 201
+    v1, first_report, v1_url = read_saved(first.json())
+    first_binding = {"text": passage, "origin": "item_reading"}
+    assert len(v1["content"]["review_bindings"]) == 5
+    assert v1["content"]["review_bindings"][target] == first_binding
+    assert v1["content"]["items"][target]["text"] != passage
+    assert "review_bindings" not in client.get(root + "/revision-head").json()["content"]
+    body["base_revision_id"] = v1["revision"]["id"]
+    assert post(client, root, body).json()["outcome"] == "unchanged"
+    basis = passage.split("。", 1)[0] + "。"
+    rewrite = basis + "请核对 2 份原始材料。"
+    body["items"][target]["text"] = rewrite
+    second = post(client, root, body)
+    assert second.status_code == 201
+    v2, second_report, _ = read_saved(second.json())
+    assert v2["content"]["review_bindings"][target] == {
+        "text": rewrite, "origin": "reviewer", "basis": first_binding,
+    }
+    assert v2["comparison"]["texts"][target] == passage
+    assert client.get(v1_url).json() == first_report
+    with context["engine"].connect() as conn:
+        work = conn.execute(text("""
+            SELECT revision_id AS revision,content_digest AS content,source_digest AS source,rule_version AS rule
+            FROM vision_revision_checks WHERE id=:id
+        """), {"id": second_report["check"]["id"]}).mappings().one()
+    assert any(issue["reference"] == target and issue["code"] == "numeric_text_review"
+               for issue in check_work(context["engine"], dict(work)))
+
+    # Install a pre-binding version with the same historical contract as a control.
+    legacy = dict(v1["content"])
+    legacy.pop("review_bindings")
+    legacy_id, check_id = uuid.uuid4(), uuid.uuid4()
+    with context["engine"].begin() as conn:
+        values = {"legacy": legacy_id, "parent": v2["revision"]["id"],
+                  "check": check_id, "content": canonical(legacy), "digest": digest(legacy)}
+        conn.execute(text("""
+            INSERT INTO vision_revisions(id,run_id,record_id,owner_id,number,parent_id,source_digest,
+                content_digest,normalization_version,content,source_snapshot)
+            SELECT :legacy,run_id,record_id,owner_id,3,id,source_digest,:digest,normalization_version,
+                CAST(:content AS jsonb),source_snapshot FROM vision_revisions WHERE id=:parent
+        """), values)
+        conn.execute(text("""
+            INSERT INTO vision_revision_checks(id,run_id,revision_id,attempt,content_digest,source_digest,rule_version,status)
+            SELECT :check,run_id,id,1,content_digest,source_digest,'reference-score-check-v1','queued'
+            FROM vision_revisions WHERE id=:legacy
+        """), values)
+    assert client.get(f"{root}/revisions/{legacy_id}").json()["content"] == legacy
+    old_report = client.get(f"{root}/revisions/{legacy_id}/report/attempts/{check_id}/snapshot")
+    assert old_report.status_code == 200
+    assert old_report.json()["revision"]["content"] == legacy
 
 
 def test_attempt_selection_binding_isolation_and_read_only(context):

@@ -1,6 +1,6 @@
 import { ReportDetail } from "./report/ReportDetail";
 import { hasReviewOpinion, reviewPassage } from "./Review";
-import { SavedReading } from "./report/SavedReading";
+import { SavedReading, SavedReviewBinding } from "./report/SavedReading";
 import { SummaryList, summaryItemLabel } from "./SummaryList";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -424,7 +424,7 @@ function ReportView({
         {showSection("evidence") && (reviewed
           ? <ReportDetail label={`查看 ${item.reference} 完整数值`} paper={paperPreview}>{score}</ReportDetail>
           : score)}
-        {showSection("explanation") && (item.reading ? <>
+        {showSection("explanation") && (item.reviewBinding ? <SavedReviewBinding value={item.reviewBinding} /> : item.reading ? <>
           <SavedReading value={item.reading} />
           {reviewed && !item.reading.machineOriginal && matchedPassage && <p className="report-review-passage">
             <strong>对应机器原句：</strong>{matchedPassage}
@@ -437,7 +437,7 @@ function ReportView({
           人工解释：{show(item.humanText)}
         </p>
         </>)}
-        {showSection("opinions") && (item.reading ? <>
+        {showSection("opinions") && (item.reviewBinding || item.reading ? <>
           <p>{item.opinion === "未复核" ? "未复核" : `本人意见：${show(item.opinion)}`}</p>
           {item.reason && <p style={{whiteSpace: "pre-wrap"}}>本人理由：{item.reason}</p>}
         </> : <p>意见：{show(item.opinion)}；原因：{show(item.reason)}</p>)}

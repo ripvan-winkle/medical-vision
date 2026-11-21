@@ -1,4 +1,4 @@
-import { attributedReading, savedReadingLimitations, type ResultReading } from "./reading";
+import { attributedReading, reviewBinding, savedReadingLimitations, type ResultReading, type ReviewBinding } from "./reading";
 import type { SummaryItem } from "../DraftMemory";
 import type { ResultOverview } from "../ResultOverview";
 
@@ -31,6 +31,7 @@ type Content = {
   items?: Record<string, { text?: Text; opinion?: Text; reason?: Text }> | null;
   note?: Text;
   summary?: SummaryItem[];
+  review_bindings?: Record<string, ReviewBinding>;
 };
 export type ReportInput = {
   selection: {
@@ -219,6 +220,11 @@ export function createReportSnapshot(input: ReportInput) {
     throw new Error("invalid synthetic flag");
   const reading = r.source.result_reading?.version === "run-result-reading-v1"
     ? r.source.result_reading : undefined;
+  const bindings = r.content.review_bindings;
+  if (bindings !== undefined) {
+    assertObject(bindings);
+    if (Object.keys(bindings).length !== REFERENCES.length) throw new Error("invalid review references");
+  }
   const items = REFERENCES.map((reference) => {
     const ev = evidence.get(reference),
       original = originals.get(reference),
@@ -231,17 +237,19 @@ export function createReportSnapshot(input: ReportInput) {
     else throw new Error("invalid score");
     const originalText = text(original?.text);
     const humanText = text(human?.text);
-    const attribution = reading ? attributedReading(reading, reference, originalText, humanText) : undefined;
+    const binding = bindings ? reviewBinding(bindings[reference]) : undefined;
+    const attribution = !binding && reading ? attributedReading(reading, reference, originalText, humanText) : undefined;
     return {
       reference,
       label: text(ev?.label),
       score,
-      originalText: attribution ? attribution.machineOriginal : originalText,
-      humanText: attribution
+      originalText: binding ? null : attribution ? attribution.machineOriginal : originalText,
+      humanText: binding ? null : attribution
         ? attribution.humanEdits.length ? attribution.humanEdits.map(edit => edit.after).filter(Boolean).join("\n") || null : null
         : humanText,
-      ...(attribution ? {
-        reading: attribution,
+      ...(binding ? { reviewBinding: binding } : {}),
+      ...(attribution ? { reading: attribution } : {}),
+      ...(binding || attribution ? {
         opinionAuthor: human?.opinion && human.opinion !== "未复核" ? "reviewer" as const : null,
         reasonAuthor: human?.reason ? "reviewer" as const : null,
       } : {}),

@@ -1,4 +1,30 @@
-import type { attributedReading } from "./reading";
+import { sentenceChanges, splitSentences } from "../SentenceReview";
+import type { attributedReading, ReviewBinding } from "./reading";
+
+const originLabel = {
+  item_reading: "机器解读",
+  machine_original: "机器原句",
+};
+
+export function SavedReviewBinding({ value }: { value: ReviewBinding }) {
+  if (value.origin !== "reviewer") return <p className="report-review-passage" style={{whiteSpace: "pre-wrap"}}>
+    <strong>{originLabel[value.origin]}：</strong>{value.text}
+  </p>;
+  const sentences = splitSentences(value.text);
+  const changes = sentenceChanges(splitSentences(value.basis.text), sentences);
+  const edited = new Set(changes.flatMap(change => change.after));
+  const groups: { label: string; text: string }[] = [];
+  for (const sentence of sentences) {
+    const label = edited.has(sentence) ? "本人改写" : originLabel[value.basis.origin];
+    const last = groups.at(-1);
+    if (last?.label === label) last.text += sentence.raw;
+    else groups.push({ label, text: sentence.raw });
+  }
+  return <div className="report-review-passage">
+    {groups.map(({ label, text }, index) => <p key={index} style={{whiteSpace: "pre-wrap"}}><strong>{label}：</strong>{text}</p>)}
+    {changes.some(change => change.before.length > 0 && change.after.length === 0) && <p>本人删减了部分正文。</p>}
+  </div>;
+}
 
 export function SavedReading({ value }: { value: ReturnType<typeof attributedReading> }) {
   return <>

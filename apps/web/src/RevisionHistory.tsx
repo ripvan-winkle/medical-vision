@@ -1,5 +1,5 @@
-import { SavedReading } from "./report/SavedReading";
-import { attributedReading, savedReadingLimitations, type ResultReading } from "./report/reading";
+import { SavedReading, SavedReviewBinding } from "./report/SavedReading";
+import { attributedReading, savedReadingLimitations, type ResultReading, type ReviewBinding } from "./report/reading";
 import { useEffect, useState } from "react";
 import type { SummaryItem } from "./DraftMemory";
 import { SummaryList } from "./SummaryList";
@@ -38,6 +38,7 @@ type Snapshot = {
     > | null;
     note?: string | null;
     summary?: SummaryItem[];
+    review_bindings?: Record<string, ReviewBinding>;
   };
   source: {
     result_overview?: ResultOverview;
@@ -372,11 +373,13 @@ function HistoryView({
               const original = detail.source.explanation?.items?.find(
                 (x) => x.reference === ev.reference,
               );
+              const binding = detail.content.review_bindings?.[ev.reference];
               const comparisonText = detail.comparison_uses_revision
                 ? detail.comparison?.texts[ev.reference]
-                : original?.text;
+                : binding?.origin === "reviewer" ? binding.basis.text : original?.text;
+              const currentText = binding?.text ?? item?.text;
               const reading = detail.source.result_reading;
-              const attributed = reading?.version === "run-result-reading-v1"
+              const attributed = !binding && reading?.version === "run-result-reading-v1"
                 ? attributedReading(reading, ev.reference, original?.text ?? null, item?.text ?? null)
                 : null;
               return (
@@ -392,7 +395,7 @@ function HistoryView({
                         ? "缺失"
                         : String(ev.score)}
                   </p>
-                  {attributed ? <SavedReading value={attributed} /> : <>
+                  {binding ? <SavedReviewBinding value={binding} /> : attributed ? <SavedReading value={attributed} /> : <>
                   <details className="ui-native-disclosure">
                     <summary>初始解释</summary>
                     <p style={{ whiteSpace: "pre-wrap" }}>机器原稿：{original?.text || "未知"}</p>
@@ -401,20 +404,22 @@ function HistoryView({
                     人工解释：{item?.text ?? "未知"}
                   </p>
                   </>}
-                  {(!attributed || attributed.changed) && typeof item?.text === "string" && typeof comparisonText === "string" && (
+                  {(binding ? binding.origin === "reviewer" && currentText !== comparisonText : !attributed || attributed.changed) &&
+                    typeof currentText === "string" && typeof comparisonText === "string" && (
                     <details className="ui-native-disclosure">
                       <summary>查看句级差异</summary>
                       <SentenceDifferences
                         before={comparisonText}
-                        after={item.text}
-                        basis={detail.comparison ? `正式版本 v${detail.comparison.number}` : "机器原稿"}
+                        after={currentText}
+                        basis={detail.comparison ? `正式版本 v${detail.comparison.number}`
+                          : binding?.origin === "reviewer" && binding.basis.origin === "item_reading" ? "本次逐项解读" : "机器原稿"}
                       />
                     </details>
                   )}
                   {detail.comparison_uses_revision && typeof comparisonText !== "string" && (
                     <p>对照版本此项正文暂不可读，已保存正文仍可查看。</p>
                   )}
-                  {attributed ? <>
+                  {binding || attributed ? <>
                     <p>{item?.opinion === "未复核" ? "未复核" : `本人意见：${item?.opinion ?? "未知"}`}</p>
                     {item?.reason && <p style={{whiteSpace: "pre-wrap"}}>本人理由：{item.reason}</p>}
                   </> : <p>意见：{item?.opinion ?? "未知"}；理由：{item?.reason ?? "未知"}</p>}
