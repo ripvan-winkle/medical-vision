@@ -57,14 +57,16 @@ export function FollowupSources({ runId, base, bodyKey, reference, onReferenceCh
     {current?.status === "failed" && <><Alert type="warning" title="本项依据读取失败，已有会话和数值仍保留。" /><Button onClick={() => { setState(null); setRetry(x => x + 1); }}>重试读取依据</Button></>}
     {data && <>
       <p>依据正文：{data.label} · 当前项 {data.reference}</p>
-      <Disclosure label="本图模型数值（E）" open={onReferenceChange ? undefined : true}>
+      <section className="followup-source-group">
+        <h3>本图模型数值（E）</h3>
         <p>{data.evidence.label} · {data.evidence.reference}</p>
         <p>原始分数：{data.evidence.score === null ? "缺失" : String(data.evidence.score)}</p>
         <p>模型：{data.evidence.model_version}；输出未经校准，不是患病概率。区域与侧别未提供。</p>
-      </Disclosure>
-      {onReferenceChange && <Disclosure label="样例原标注（数据集来源）">
+      </section>
+      {onReferenceChange && <section className="followup-source-group">
+        <h3>样例原标注（数据集来源）</h3>
         {data.sample.status === "matched" && data.sample.data ? <><p>以下为当前登记资料版本，不是历史保存时的资料快照；训练关系仅针对下列具名模型。</p><SampleLearningDetails sample={data.sample.data} /></> : <p>本正文没有可核对的登记样例资料；本人上传、合成输入或未匹配样例不得套用其他样例标注。</p>}
-      </Disclosure>}
+      </section>}
       {onReferenceChange && <Disclosure label="当前检索的通用知识（K）">
         {data.knowledge.status === "no_match" && <p>当前知识集没有与本项匹配的资料。</p>}
         {data.knowledge.status === "read_failed" && <><p>知识目录读取失败，不等于没有相关知识。模型数值和样例资料仍可读。</p><Button onClick={() => { setState(null); setRetry(x => x + 1); }}>重试读取依据</Button></>}

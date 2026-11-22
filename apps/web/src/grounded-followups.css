@@ -6,5 +6,11 @@
   overflow-wrap: anywhere;
 }
 .followup-sources article, .grounded-followups article { min-width: 0; }
+.followup-source-group {
+  padding-block: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+.followup-source-group h3 { margin: 0; font-size: 14px; }
+.followup-source-group p { margin-block: var(--space-2) 0; }
 .followup-sources .ant-collapse-content-box, .grounded-followups .ant-collapse-content-box { min-width: 0; }
 .grounded-followups pre { white-space: pre-wrap; overflow-wrap: anywhere; }

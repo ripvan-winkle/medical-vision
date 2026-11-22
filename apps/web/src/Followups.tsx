@@ -164,7 +164,6 @@ export function Followups({
   const sessionManaged = Boolean(memory);
   const basisKey = `vision-followup-base:${owner}:${runId}`;
   const [, setRecordsRevision] = useState(0);
-  const [sourcesOpen, setSourcesOpen] = useState(false);
   useEffect(() => {
     const changed = () => setRecordsRevision(value => value + 1);
     window.addEventListener("vision-summary-updated", changed);
@@ -1057,8 +1056,7 @@ export function Followups({
           <div className="followups-layout">
           {!compact && <aside className="followups-basis-panel">
             {basisLabel}
-            {sources && <Disclosure label="依据与检索详情" open={readOnly || sourcesOpen}
-              onOpenChange={setSourcesOpen}>{sources}</Disclosure>}
+            {sources}
             {savedRecords.length > 0 && <section className="followup-retained" aria-label="已保留的研究记录">
               <h3>已保留的研究记录</h3>
               <ul>

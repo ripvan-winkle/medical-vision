@@ -196,7 +196,7 @@ export function Review({
                 >按句对照</Button>}
               </div>
               <blockquote id={`review-passage-${original.reference}`} className="review-passage">
-                <span className="review-passage-caption">被评正文 · {passageLabel}</span>
+                <span>被评正文 · {passageLabel}</span>
                 {reviewerEdited
                   ? <SavedReviewBinding value={{ origin: "reviewer", text: passage,
                     basis: { text: machinePassage, origin: machineOrigin } }} />

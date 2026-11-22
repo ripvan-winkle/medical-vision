@@ -49,7 +49,7 @@ it("rejects a mismatched response identity", async () => {
   expect(await screen.findByText(/本项依据读取失败/)).toBeTruthy();
   expect(screen.queryByText("原始分数：0")).toBeNull();
 });
-it("opens three distinct source categories with the current knowledge version and license", async () => {
+it("shows the model and sample sources inline and keeps access to the current knowledge license", async () => {
   const value = {
     ...data(),
     sample: { status: "matched", data: {
@@ -67,6 +67,9 @@ it("opens three distinct source categories with the current knowledge version an
   vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response(JSON.stringify(value)))));
   render(view());
   expect(await screen.findByText("原始分数：0")).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "本图模型数值（E）" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "样例原标注（数据集来源）" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /本图模型数值|样例原标注（数据集来源）/ })).toBeNull();
   expect(screen.getByText(/胸膜增厚/)).toBeTruthy();
   expect(screen.getByText("准确原文")).toBeTruthy();
   expect(screen.getByText(/语料：corpus-v1/)).toBeTruthy();

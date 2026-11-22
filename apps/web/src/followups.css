@@ -177,7 +177,10 @@
   background: var(--color-bg);
   font: inherit;
 }
-.followups-basis-panel .ant-collapse + .ant-collapse { border-top: 1px solid var(--color-border); border-radius: 0; }
+.followups-basis-panel .followup-source-group + .ant-collapse {
+  border-top: 1px solid var(--color-border);
+  border-radius: 0;
+}
 .followups-conversation-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .followups-conversation-toolbar > .ant-btn { margin-inline-start: auto; }
 .followups-full .followups-conversation-panel {
