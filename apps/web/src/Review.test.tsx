@@ -157,7 +157,8 @@ it("lets learners skip review without writing or changing opinions", async () =>
   renderRun();
   const review = await screen.findByRole("tab", { name: "人工复核" });
   fireEvent.click(review);
-  fireEvent.click(screen.getByRole("button", { name: "跳过复核，继续追问" }));
+  expect(screen.queryByRole("button", { name: "跳过复核，继续追问" })).toBeNull();
+  fireEvent.click(screen.getByRole("tab", { name: "追问" }));
   expect(screen.getByRole("tab", { name: "追问" }).getAttribute("aria-selected")).toBe("true");
   fireEvent.click(review);
   expect(screen.getAllByRole("radio", { name: "未复核", checked: true })).toHaveLength(5);

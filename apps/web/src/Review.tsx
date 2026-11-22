@@ -32,7 +32,6 @@ type Props = {
   sentenceBasis?: { label: string; texts: Record<string, string> } | null;
   commonOriginalLimitation?: string | null;
   readOnly?: boolean;
-  onSkipReview?: () => void;
 };
 
 export function ScoreExplanation() {
@@ -66,10 +65,9 @@ function currentText(original: ReviewOriginal, text: string) {
   return isDefaultText(original, text) ? original.reviewText ?? original.text : text;
 }
 
-function ReviewHeading({ reviewed, total, onSkipReview }: {
+function ReviewHeading({ reviewed, total }: {
   reviewed: number;
   total: number;
-  onSkipReview?: () => void;
 }) {
   return (
     <div className="review-summary-heading">
@@ -78,7 +76,6 @@ function ReviewHeading({ reviewed, total, onSkipReview }: {
         <span role="status"><StatusTag status="success">已复核 {reviewed}/{total} 项</StatusTag></span>
       </div>
       <p>选择你想核对的一项，对照原句给出意见。保存版本后，被评正文、你的意见和理由会列在报告中。</p>
-      {onSkipReview && <Button type="link" className="review-skip" onClick={onSkipReview}>跳过复核，继续追问</Button>}
     </div>
   );
 }
@@ -94,7 +91,6 @@ export function Review({
   sentenceBasis,
   commonOriginalLimitation,
   readOnly = false,
-  onSkipReview,
 }: Props) {
   const [items, setItems] = useState<Record<string, Item>>(() =>
     Object.fromEntries(
@@ -148,7 +144,7 @@ export function Review({
     const { opinion, reason } = items[reference];
     return hasReviewOpinion(opinion, reason);
   }).length;
-  const heading = <ReviewHeading reviewed={reviewed} total={originals.length} onSkipReview={onSkipReview} />;
+  const heading = <ReviewHeading reviewed={reviewed} total={originals.length} />;
   return (
     <div className="review-panel" aria-label="人工复核">
       <SurfaceCard className="review-summary" style={{ overflow: "visible" }}>
@@ -162,6 +158,11 @@ export function Review({
         </>}
       </SurfaceCard>
       <div className="review-findings">
+      <div className="review-column-headings" aria-hidden="true">
+        <span>项目与对应正文</span>
+        <span>本人意见</span>
+        <span>原因 / 备注</span>
+      </div>
       {originals.map((original) => {
         const item = items[original.reference];
         const text = currentText(original, item.text);
@@ -199,43 +200,37 @@ export function Review({
                 {reviewerEdited
                   ? <SavedReviewBinding value={{ origin: "reviewer", text: passage,
                     basis: { text: machinePassage, origin: machineOrigin } }} />
-                  : <p>{passage}</p>}
+                  : <> · {passage}</>}
               </blockquote>
             </div>
-            <div className="review-decision">
-              <fieldset className="review-opinions" aria-label={`${original.label}的复核意见`}
-                aria-describedby={`review-passage-${original.reference}`}>
-                <legend>本人意见</legend>
-                <Radio.Group name={`opinion-${original.reference}`} value={item.opinion} disabled={readOnly}
-                  onChange={event => update(original.reference, { opinion: event.target.value as Opinion })}>
-                  {(["未复核", "认可", "存疑", "不同意"] as const).map(opinion =>
-                    <Radio.Button key={opinion} value={opinion}>{opinion}</Radio.Button>
-                  )}
-                </Radio.Group>
-              </fieldset>
-              <details className="review-reason" open={needsReason || item.reason ? true : undefined}>
-                <summary hidden={needsReason}>{item.reason ? "查看补充理由" : "补充理由（可选）"}</summary>
-                <label className="review-reason-label" hidden={!needsReason} htmlFor={reasonId}>
-                  理由{needsReason ? "（必填）" : "（可选）"}
-                </label>
-                <Input.TextArea
-                  id={reasonId}
-                  aria-label={`${original.label}的理由${needsReason ? "（必填）" : "（可选）"}`}
-                  maxLength={8192}
-                  value={item.reason}
-                  readOnly={readOnly}
-                  onChange={event => update(original.reference, { reason: event.target.value })}
-                  aria-required={needsReason}
-                  aria-invalid={missing}
-                  aria-describedby={missing ? `${reasonId}-error` : undefined}
-                  status={missing ? "error" : undefined}
-                  placeholder={needsReason ? "请填写理由" : "补充理由"}
-                  autoSize={{ minRows: 1 }}
-                />
-                {missing && (
-                  <p id={`${reasonId}-error`} className="review-error">请填写此意见的理由。</p>
+            <fieldset className="review-opinions"
+              aria-describedby={`review-passage-${original.reference}`}>
+              <legend>{original.label}的复核意见</legend>
+              <Radio.Group name={`opinion-${original.reference}`} value={item.opinion} disabled={readOnly}
+                onChange={event => update(original.reference, { opinion: event.target.value as Opinion })}>
+                {(["未复核", "认可", "存疑", "不同意"] as const).map(opinion =>
+                  <Radio.Button key={opinion} value={opinion}>{opinion}</Radio.Button>
                 )}
-              </details>
+              </Radio.Group>
+            </fieldset>
+            <div className="review-reason">
+              <Input.TextArea
+                id={reasonId}
+                aria-label={`${original.label}的理由${needsReason ? "（必填）" : "（可选）"}`}
+                maxLength={8192}
+                value={item.reason}
+                readOnly={readOnly}
+                onChange={event => update(original.reference, { reason: event.target.value })}
+                aria-required={needsReason}
+                aria-invalid={missing}
+                aria-describedby={missing ? `${reasonId}-error` : undefined}
+                status={missing ? "error" : undefined}
+                placeholder={needsReason ? "请填写理由（必填）" : "备注（可选）"}
+                autoSize={{ minRows: 1 }}
+              />
+              {missing && (
+                <p id={`${reasonId}-error`} className="review-error">请填写此意见的理由。</p>
+              )}
             </div>
             {sentenceItem === original.reference && !readOnly && (
               <div className="review-compare">

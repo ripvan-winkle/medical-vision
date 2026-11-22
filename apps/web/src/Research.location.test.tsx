@@ -392,8 +392,8 @@ it("reads availability from local evidence and shows each concept next to its ac
   expect(effusion.getByText("胸膜腔内出现液体。")).toBeTruthy();
   expect(effusion.getByText("模型未提供本项分数。")).toBeTruthy();
   expect(lung.queryByRole("button", { name: "了解肺不张（E1）" })).toBeNull();
-  expect(screen.getAllByText("超过解读阈值")).toHaveLength(2);
-  expect(within(screen.getByLabelText("气胸的证据 E4")).queryByText("超过解读阈值")).toBeNull();
+  expect(screen.queryByText("超过解读阈值")).toBeNull();
+  expect(document.querySelector(".research-evidence.is-above-threshold")).toBeNull();
   expect(within(screen.getByLabelText("肿块的证据 E5")).getByText("0.50001")).toBeTruthy();
   fireEvent.focus(score);
   expect(await screen.findByText(/分数不表示病情严重程度/)).toBeTruthy();

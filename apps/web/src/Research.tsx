@@ -422,8 +422,6 @@ function RunResultForId({
     return () => controller.abort();
   }, [located, regionRun, regionRecord, inputSha, savedSha, onIdentityFailure]);
   const reviewNode = useRef<HTMLDivElement>(null);
-  const followupTab = useRef<HTMLButtonElement>(null);
-  const recordsTrigger = useRef<HTMLElement>(null);
   const [recordsFromChat, setRecordsFromChat] = useState(false);
   const citationReturn = useRef<{ sample?: HTMLElement; evidence?: HTMLElement }>({});
   useEffect(() => {
@@ -961,7 +959,7 @@ function RunResultForId({
                         );
                         return (
                           <div
-                            className={`research-evidence${aboveReadingThreshold(item?.score) ? " is-above-threshold" : ""}${(selectedEvidence ?? libraryReturn?.reference) === reference ? " is-selected" : ""}`}
+                            className={`research-evidence${(selectedEvidence ?? libraryReturn?.reference) === reference ? " is-selected" : ""}`}
                             key={reference}
                             tabIndex={-1}
                             aria-label={`${label}的证据 ${reference}`}
@@ -974,7 +972,6 @@ function RunResultForId({
                             <div className="evidence-summary">
                               <strong>{label}</strong>
                               <span>{reference}</span>
-                              {aboveReadingThreshold(item?.score) && <span className="threshold-label">超过解读阈值</span>}
                             </div>
                             <strong className="evidence-score">
                               {item
@@ -1045,7 +1042,6 @@ function RunResultForId({
                       key={key}
                       type="button"
                       role="tab"
-                      ref={key === "followups" ? followupTab : undefined}
                       aria-selected={tab === key}
                       onClick={() => {
                         if (key !== "review") setRecordsFromChat(false);
@@ -1287,16 +1283,6 @@ function RunResultForId({
                         readingDigest={run.reading_digest}
                         commonOriginalLimitation={run.result_reading?.common_original_limitation}
                         openResearchRecords={recordsFromChat}
-                        onSkipReview={() => {
-                          setRecordsFromChat(false);
-                          setTab("followups");
-                          requestAnimationFrame(() => followupTab.current?.focus());
-                        }}
-                        onReturnToConversation={recordsFromChat ? () => {
-                          setRecordsFromChat(false);
-                          setTab("followups");
-                          requestAnimationFrame(() => recordsTrigger.current?.focus());
-                        } : undefined}
                         onLocate={(reference) => setSelectedEvidence(reference)}
                         onIdentityFailure={onIdentityFailure}
                         onRefreshOriginal={() => setRevision((x) => x + 1)}
@@ -1325,8 +1311,7 @@ function RunResultForId({
                     incomingQuote={followupQuote}
                     onQuoteReceived={() => setFollowupQuote(null)}
                     ready={!!reviewOriginals}
-                    onOpenReviewRecords={memory ? (trigger) => {
-                      recordsTrigger.current = trigger;
+                    onOpenReviewRecords={memory ? () => {
                       setRecordsFromChat(true);
                       setReviewOpen(true);
                       setTabsCollapsed(false);

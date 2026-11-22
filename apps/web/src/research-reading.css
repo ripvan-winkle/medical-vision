@@ -214,17 +214,30 @@
 .review-findings {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
+  overflow: clip;
 }
-.review-finding {
+.review-column-headings, .review-finding {
   display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(240px, 1fr);
-  align-items: start;
-  gap: var(--space-4);
-  padding: var(--space-4);
+  grid-template-columns: minmax(0, 1.6fr) minmax(212px, 1fr) minmax(0, 1fr);
   border-bottom: 1px solid var(--color-border);
 }
+.review-column-headings {
+  color: var(--color-text-muted);
+  background: var(--color-bg-subtle);
+}
 .review-finding:last-child { border-bottom: 0; }
-.review-finding > * { min-width: 0; }
+.review-column-headings > span,
+.review-finding > :is(.review-item-info, .review-opinions, .review-reason, .review-compare) {
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+}
+.review-finding > :is(.review-item-info, .review-reason) {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.review-column-headings > span + span,
+.review-finding > :is(.review-opinions, .review-reason) { border-inline-start: 1px solid var(--color-border); }
 .review-research-records { scroll-margin-block-start: calc(var(--app-header-height) + var(--space-3)); }
 .review-item-line {
   display: flex;
@@ -239,13 +252,9 @@
   color: var(--color-text-muted);
   font: 12px/18px var(--font-mono);
 }
-.review-item-line > .ant-btn, .review-skip.ant-btn { padding-inline: 0; }
-.review-panel .review-skip.ant-btn {
-  height: 32px;
-  font: 14px/22px var(--font-sans);
-}
+.review-item-line > .ant-btn { height: auto; padding-inline: 0; }
 .review-passage {
-  margin: var(--space-2) 0 0;
+  margin: var(--space-1) 0 0;
   padding-inline-start: var(--space-2);
   border-inline-start: 2px solid var(--color-border);
   color: var(--color-text);
@@ -254,18 +263,20 @@
   overflow-wrap: anywhere;
 }
 .review-passage p { margin: 0; }
-.review-passage-caption, .review-opinions legend, .review-reason-label {
-  display: block;
-  color: var(--color-text-muted);
-  font: 12px/18px var(--font-sans);
-}
-.review-passage-caption { margin-bottom: var(--space-1); }
-.review-decision { display: grid; gap: var(--space-2); }
+.review-passage-caption { color: var(--color-text-muted); }
 .review-opinions { min-width: 0; margin: 0; padding: 0; border: 0; }
-.review-opinions legend, .review-reason-label { margin-bottom: var(--space-1); }
+.review-opinions legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
 .review-opinions .ant-radio-group {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-content: center;
+  min-height: 100%;
 }
 .review-panel .review-opinions .ant-radio-button-wrapper {
   display: grid;
@@ -287,27 +298,33 @@
 .review-heading-line { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
 
 @media (max-width: 850px) {
+  .review-column-headings { display: none; }
   .review-finding {
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-3);
-    padding: var(--space-3);
   }
+  .review-finding > :is(.review-opinions, .review-reason) { border-inline-start: 0; }
 }
 
 .review-save-receipt { margin: 0; color: var(--color-text-muted); }
-
-.research-five .research-evidence.is-above-threshold {
-  background: var(--color-primary-soft);
-  border-inline-start: 3px solid var(--color-primary);
+.review-revision-check {
+  margin-block: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-subtle);
 }
-.is-above-threshold .evidence-summary { flex-wrap: wrap; }
-.is-above-threshold .evidence-summary .threshold-label,
-.is-above-threshold .evidence-score { color: var(--color-primary); }
-.threshold-label { font-weight: 600; }
+.review-revision-check-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+}
+.review-revision-check-heading > span { color: var(--color-text-muted); }
+.review-revision-check p { margin: var(--space-1) 0 0; }
+
 .evidence-interpretation p { margin: var(--space-2) 0; }
-.review-reason summary, .review-note summary {
+.review-note summary {
   color: var(--color-text-muted);
   cursor: pointer;
   font: 14px/22px var(--font-sans);
 }
-.review-reason summary[hidden], .review-reason-label[hidden] { display: none; }

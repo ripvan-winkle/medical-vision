@@ -67,10 +67,16 @@
   gap: var(--space-2);
 }
 .followup-composer-send { margin-inline-start: auto; }
+.followup-local-fallback { justify-self: start; }
 .followup-mode-notice { margin: 0; color: var(--color-text-muted); font-size: 12px; }
-.followups-composer .followup-mode-button[aria-pressed="true"] {
+.followups-composer .followup-mode-button.ant-btn[aria-pressed="true"]:not(:disabled) {
   color: var(--color-primary);
   background: var(--color-primary-soft);
+}
+.followups-composer .followup-knowledge-button.ant-btn {
+  height: 30px;
+  padding-inline: var(--space-3);
+  border-radius: var(--radius-md);
 }
 .followups-compact-composer {
   display: grid;
@@ -174,6 +180,22 @@
 .followups-basis-panel .ant-collapse + .ant-collapse { border-top: 1px solid var(--color-border); border-radius: 0; }
 .followups-conversation-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .followups-conversation-toolbar > .ant-btn { margin-inline-start: auto; }
+.followups-full .followups-conversation-panel {
+  display: flex;
+  flex-direction: column;
+  max-height: 800px;
+}
+.followups-full .followups-conversation-messages {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-gutter: stable;
+}
+.followups-full :is(.followups-conversation-toolbar, .followups-conversation-entry) {
+  flex: 0 0 auto;
+}
+.followups-full .followups-conversation-entry { margin-top: var(--space-2); }
 .followups-full .followups-suggestions { justify-content: flex-start; margin-bottom: var(--space-2); }
 .followups .followup-turn {
   display: flex;
@@ -229,7 +251,6 @@
 .followup-context-tags { display: flex; flex-wrap: wrap; gap: var(--space-1); padding: var(--space-1) var(--space-2); }
 .followup-knowledge { padding: var(--space-2); border-top: 1px solid var(--color-border); }
 .followup-message-time { color: var(--color-text-muted); font-size: 12px; }
-.followup-knowledge-switch { display: inline-flex; align-items: center; gap: var(--space-2); }
 .followup-retained { padding-block: var(--space-2); overflow-wrap: anywhere; }
 .followup-retained ul { margin-block: var(--space-1); padding-inline-start: var(--space-4); }
 .followup-retained li p { margin: 0; white-space: pre-wrap; }

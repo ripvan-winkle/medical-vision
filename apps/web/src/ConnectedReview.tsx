@@ -29,8 +29,6 @@ type Props = {
   readingDigest?: string;
   commonOriginalLimitation?: string | null;
   openResearchRecords?: boolean;
-  onReturnToConversation?: () => void;
-  onSkipReview?: () => void;
   onLocate: (reference: string) => void;
   onIdentityFailure: (reason: "401" | "503") => void;
   onRefreshOriginal: () => void;
@@ -100,7 +98,7 @@ export function ConnectedReview(props: Props) {
   const memory = useDraftMemory();
   if (!memory)
     return <Review originals={props.originals} onLocate={props.onLocate}
-      commonOriginalLimitation={props.commonOriginalLimitation} onSkipReview={props.onSkipReview} />;
+      commonOriginalLimitation={props.commonOriginalLimitation} />;
   return <DraftReview {...props} />;
 }
 
@@ -110,8 +108,6 @@ function DraftReview({
   readingDigest,
   commonOriginalLimitation,
   openResearchRecords,
-  onReturnToConversation,
-  onSkipReview,
   onLocate,
   onIdentityFailure,
   onRefreshOriginal,
@@ -1170,13 +1166,11 @@ function DraftReview({
   if (latest?.is_current_run === false) {
     return <Review originals={originals} initial={entry.content} onLocate={onLocate} readOnly
       commonOriginalLimitation={commonOriginalLimitation}
-      onSkipReview={onSkipReview}
       syncPanel={heading => <>{heading}<Alert type="info" showIcon
         title="此运行已有更新的 Run。可查看本页已有输入和历史版本。"/>
         <details ref={recordsSection} className="ui-native-disclosure review-research-records" open={summaryOpen}
           onToggle={event => setSummaryOpen(event.currentTarget.open)}>
           <summary>研究摘要与个人记录</summary>
-          {onReturnToConversation && <Button type="link" onClick={onReturnToConversation}>返回当前对话</Button>}
           <SummaryList items={entry.content.summary ?? []} />
         </details>
       </>} />;
@@ -1188,7 +1182,6 @@ function DraftReview({
       key={`${runId}:${resetKey}:${latest?.base ?? ""}`}
       originals={originals}
       initial={entry.content}
-      onSkipReview={onSkipReview}
       commonOriginalLimitation={commonOriginalLimitation}
       sentenceBasis={comparisonId ? (comparison?.scope === comparisonScope ? comparison.value : null) : undefined}
       onChange={changed}
@@ -1246,7 +1239,6 @@ function DraftReview({
           <details ref={recordsSection} id="review-research-records" className="ui-native-disclosure review-research-records" open={summaryOpen}
             onToggle={event => setSummaryOpen(event.currentTarget.open)}>
             <summary>研究摘要与个人记录</summary>
-            {onReturnToConversation && <Button type="link" onClick={onReturnToConversation}>返回当前对话</Button>}
             <SummaryList items={entry.content.summary ?? []}
               onRemove={removeSummary}
               onEdit={item => setPersonalEditor({ id: item.id, text: item.text })} />

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Alert, Button } from "./ui-contract/components";
+import { Button } from "./ui-contract/components";
 import { useDraftMemory } from "./DraftMemory";
 
 type Check = {
@@ -316,19 +316,9 @@ export function RevisionCheck({ runId, revisionId, revisionNumber, onIdentityFai
                 ? `工程检查完成 · ${issues.length} 项待核对。`
                 : "工程检查完成 · 未发现已定义冲突。";
   return (
-    <section aria-label="版本工程检查">
-      <Alert
-        type={
-          status === "unknown" ||
-          status === "unavailable" ||
-          check?.status === "failed" ||
-          check?.status === "interrupted"
-            ? "warning"
-            : "info"
-        }
-        showIcon
-        description={revisionNumber === undefined ? undefined : `核对对象：本次运行的正式版本 v${revisionNumber}。`}
-        title={
+    <section className="review-revision-check" aria-label="版本工程检查">
+      <div className="review-revision-check-heading">
+        <strong role="status">{
           status === "loading"
             ? "正在读取版本工程检查…"
             : status === "sending"
@@ -338,8 +328,9 @@ export function RevisionCheck({ runId, revisionId, revisionNumber, onIdentityFai
                 : status === "unavailable"
                   ? "版本工程检查暂不可用，已保存的版本不受影响。"
                   : label
-        }
-      />
+        }</strong>
+        {revisionNumber !== undefined && <span>核对对象：本次运行的正式版本 v{revisionNumber}。</span>}
+      </div>
       {message && <p role="status">{message}</p>}
       {check?.status === "completed" && issues && (
         <>

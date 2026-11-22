@@ -6,7 +6,7 @@ import { useDraftMemory } from "./DraftMemory";
 import { SummaryButton } from "./SummaryButton";
 import { summaryItemLabel } from "./SummaryList";
 import { request } from "./identity";
-import { Alert, Button, Disclosure, Input, Select, SurfaceCard, Switch, Tag } from "./ui-contract/components";
+import { Alert, Button, Disclosure, Input, Select, SurfaceCard, Tag } from "./ui-contract/components";
 import "./followups.css";
 import { FollowupSources } from "./FollowupSources";
 import { canonicalLabels } from "./Review";
@@ -155,7 +155,7 @@ export function Followups({
   draftStatus?: string;
   formalStatus?: string;
   onSent?: () => void;
-  onOpenReviewRecords?: (trigger: HTMLElement) => void;
+  onOpenReviewRecords?: () => void;
 }) {
   const memory = useDraftMemory(),
     active = memory ? memory.active && !!memory.owner : true,
@@ -534,6 +534,13 @@ export function Followups({
   const composerScope = JSON.stringify([owner, runId, base]);
   const lastComposerScope = useRef<string | null>(null);
   const visibleTurns = recordId ? recordItems : items;
+  const conversationScroll = useRef<HTMLDivElement>(null);
+  const followNewest = useRef(true);
+  const newestTurn = visibleTurns.at(-1);
+  useEffect(() => {
+    const viewport = conversationScroll.current;
+    if (conversationOpen && viewport && followNewest.current) viewport.scrollTop = viewport.scrollHeight;
+  }, [conversationOpen, newestTurn?.id, newestTurn?.status]);
   const completedCompactTurn = compact && conversationOpen && current?.status === "ready"
     ? visibleTurns.find(turn => turn.operation_id === compactSubmission && turn.status !== "pending")
     : undefined;
@@ -725,6 +732,7 @@ export function Followups({
       return;
     }
     if (compact) setCompactSubmission(marker.key);
+    else followNewest.current = true;
     onSent?.();
     void perform(root, {
       base, question: q,
@@ -847,11 +855,18 @@ export function Followups({
   const knowledgeStatus = profile?.value?.knowledge;
   const knowledgeAvailable = knowledgeStatus === "ready" || knowledgeStatus === "isolated";
   const returnToLocal = !showGeneration && plannedMode !== "local";
-  const modeControls = recordId && (fiveLabel ? <label className="followup-knowledge-switch">
-    <Switch aria-label="知识增强" checked={plannedMode === "knowledge"}
-      onChange={enabled => setMode(enabled ? "knowledge" : "qwen")} />
-    <span>知识增强</span>
-  </label> : <>
+  const modeControls = recordId && (fiveLabel ? <Tooltip
+    trigger={["hover", "focus"]}
+    title={invitedLearning
+      ? "开启后检索知识库，关闭后优先使用 Qwen。仅发送五项公开学习问题的规范化表述。"
+      : "开启后检索知识库，关闭后使用 Qwen。"}>
+    <Button type="text" size="small" className="followup-mode-button followup-knowledge-button"
+      icon={<BookOutlined aria-hidden="true" />}
+      aria-pressed={plannedMode === "knowledge"} disabled={pending || busy === scope}
+      onClick={() => setMode(plannedMode === "knowledge" ? (invitedLearning && !qwenAvailable ? "local" : "qwen") : "knowledge")}>
+      知识增强
+    </Button>
+  </Tooltip> : <>
     {showGeneration && <Button type="text" size="small" className="followup-mode-button" icon={<ThunderboltOutlined aria-hidden="true" />}
       aria-label="使用生成服务" aria-pressed={plannedMode !== "local"} disabled={pending || busy === scope}
       onClick={() => setMode(plannedMode === "local" ? "qwen" : "local")}>使用生成服务</Button>}
@@ -894,8 +909,10 @@ export function Followups({
     </p>}
     {modeNotice && !localClinical && !(localSizeQuestion && plannedMode !== "local") && !localAvailability.length &&
       <p className="followup-mode-notice" role="status">{modeNotice}</p>}
-    {fiveLabel && plannedMode !== "local" && selectedMode !== "local" && (!modeReady || invitedLearning) &&
-      <Button type="link" size="small" onClick={() => setMode("local")}>先用本机资料与规则</Button>}
+    {fiveLabel && selectedMode !== "local" && !modeReady &&
+      <Button type="link" size="small" className="followup-local-fallback" onClick={() => setMode("local")}>
+        改用本机回答
+      </Button>}
     {fiveLabel && plannedMode === "local" && (!invitedLearning || qwenAvailable) && <Button type="link" size="small" onClick={() => setMode("qwen")}>
       查看 Qwen 可用状态
     </Button>}
@@ -940,9 +957,6 @@ export function Followups({
         onRefresh={refreshConversation} onIdentityFailure={onIdentityFailure} />}
       {isE3PilotSample && profile?.value && !profile.e3 && <p>此样例的 E3 固定问题需要专用许可。</p>}
     </div>}
-    {fiveLabel && selectedMode !== "local" && modeReady &&
-      <p className="followup-mode-notice">本次发送使用 {selectedMode === "qwen"
-        ? "Qwen（不检索知识库）" : generationModeLabels[selectedMode]}。{invitedLearning && "仅发送五项公开学习问题的规范化表述，其余使用本机资料与规则。"}</p>}
   </form>;
   const questionEntry = <>
     {activeReference && <div className="followups-suggestions" aria-label="建议问题（选择后可修改）">
@@ -987,7 +1001,7 @@ export function Followups({
       style={compact ? { overflow: "auto" } : undefined}
     >
       {onOpenReviewRecords && <Button size="small" className="followup-open-records"
-        onClick={event => onOpenReviewRecords(event.currentTarget)}>我的研究记录</Button>}
+        onClick={onOpenReviewRecords}>我的研究记录</Button>}
       {compact && (current?.status === "ready" || composerMounted) && <div className="followups-compact-composer">
         {basisLabel}
         {composerMounted && questionEntry}
@@ -1067,6 +1081,13 @@ export function Followups({
           <div className="followups-conversation-toolbar">
           <Button size="small" onClick={refreshConversation}>重新读取会话</Button>
           </div>
+          <div className="followups-conversation-messages" ref={compact ? undefined : conversationScroll}
+            role={compact ? undefined : "region"} aria-label={compact ? undefined : "对话记录"}
+            tabIndex={compact ? undefined : 0}
+            onScroll={compact ? undefined : event => {
+              const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
+              followNewest.current = scrollHeight - scrollTop - clientHeight < 24;
+            }}>
           {conversationOpen && recordId && recordTimeline?.error && <p role="alert">影像对话读取失败，可重新读取。</p>}
           {conversationOpen && recordId && !recordTimeline && <p role="status">正在读取影像对话…</p>}
           {conversationOpen && recordId && olderCursor &&
@@ -1216,7 +1237,6 @@ export function Followups({
               );
             })}
           </div>}
-          {!compact && composerMounted && questionEntry}
           {compact && sources && (readOnly ? sources : <Disclosure label="查看追问依据">{sources}</Disclosure>)}
           {!compact && !readOnly && !draftBase && conversationOpen && current?.value?.body_key && (
             <GroundedFollowups
@@ -1228,6 +1248,8 @@ export function Followups({
               onIdentityFailure={onIdentityFailure}
             />
           )}
+          </div>
+          {!compact && composerMounted && <div className="followups-conversation-entry">{questionEntry}</div>}
           </div>
           </div>
         </>
