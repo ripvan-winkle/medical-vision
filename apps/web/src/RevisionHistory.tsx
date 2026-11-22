@@ -11,7 +11,7 @@ import { RouteButton } from "./RouteButton";
 import { BackIconButton } from "./BackIconButton";
 import { carryRecordList, recordListPath } from "./recordQuery";
 import { canonicalLabels, ScoreExplanation } from "./Review";
-import { readMarker, readSaveMarker, useDraftMemory } from "./DraftMemory";
+import { blocksRevisionRead, useDraftMemory } from "./DraftMemory";
 import { Viewer } from "./Images";
 import {
   Alert,
@@ -97,20 +97,7 @@ function HistoryView({
   const memory = useDraftMemory()!;
   const { search } = useLocation();
   const returnPath = recordListPath(search);
-  const draft = memory.drafts.get(runId);
-  const grant = memory.historyGrants.get(runId);
-  const granted = Boolean(
-    draft &&
-    grant &&
-    grant.owner === memory.owner &&
-    grant.revision === draft.revision &&
-    grant.content === JSON.stringify(draft.content),
-  );
-  const blocked = Boolean(
-    readMarker(runId) ||
-    readSaveMarker(runId) ||
-    (draft && (draft.dirty || draft.revision || draft.pending) && !granted),
-  );
+  const blocked = blocksRevisionRead(memory, runId);
   const [cursors, setCursors] = useState<string[]>([""]);
   const [list, setList] = useState<RevisionList | null>(null);
   const [detail, setDetail] = useState<Snapshot | null>(null);

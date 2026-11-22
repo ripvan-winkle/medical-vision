@@ -316,3 +316,17 @@ export function DraftMemoryProvider({ children }: { children: ReactNode }) {
 export function useDraftMemory() {
   return useContext(Context);
 }
+
+export function blocksRevisionRead(memory: Memory, runId: string): boolean {
+  const draft = memory.drafts.get(runId);
+  if (readMarker(runId) || readSaveMarker(runId) || draft?.pending) return true;
+  if (!draft) return false;
+  if (draft.owner !== memory.owner) return true;
+  // A confirmed formal save can cover an earlier synchronized draft. Its
+  // revision number remains available when the records list reopens history.
+  const covered = Boolean(draft.savedDraftRevision && draft.savedDraftRevision === draft.formalBase);
+  if (!draft.dirty && (!draft.revision || covered)) return false;
+  const grant = memory.historyGrants.get(runId);
+  return !(grant && grant.owner === memory.owner && grant.revision === draft.revision
+    && grant.content === JSON.stringify(draft.content));
+}

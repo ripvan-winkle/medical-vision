@@ -10,7 +10,7 @@ import {
 import "./report/print.css";
 import { useLocation, useNavigate, useParams } from "react-router";
 import { Checkbox, Modal, Select } from "antd";
-import { useDraftMemory, readMarker, readSaveMarker } from "./DraftMemory";
+import { useDraftMemory, blocksRevisionRead } from "./DraftMemory";
 import { request } from "./identity";
 import { RouteButton } from "./RouteButton";
 import { carryRecordList } from "./recordQuery";
@@ -91,20 +91,7 @@ function ReportView({
 }) {
   const memory = useDraftMemory()!;
   const { owner, epoch, active, track } = memory;
-  const draft = memory.drafts.get(runId),
-    grant = memory.historyGrants.get(runId);
-  const granted = Boolean(
-    draft &&
-    grant &&
-    grant.owner === owner &&
-    grant.revision === draft.revision &&
-    grant.content === JSON.stringify(draft.content),
-  );
-  const blocked = Boolean(
-    readMarker(runId) ||
-    readSaveMarker(runId) ||
-    (draft && (draft.dirty || draft.revision || draft.pending) && !granted),
-  );
+  const blocked = blocksRevisionRead(memory, runId);
   const [attempts, setAttempts] = useState<Attempt[] | null>(null);
   const [attemptScope, setAttemptScope] = useState("");
   const [manualSelection, setSelected] = useState("");

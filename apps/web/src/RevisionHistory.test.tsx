@@ -80,7 +80,12 @@ function mountReportEditor(entry = workspacePath) {
         <DraftMemoryProvider>
           <Routes>
             <Route path={workspacePath} element={<Editor />} />
-            <Route path="/records" element={<p>记录页已打开</p>} />
+            <Route path="/records" element={<>
+              <p>记录页已打开</p>
+              <RouteButton to={`${workspacePath}/history`}>读回版本列表</RouteButton>
+              <RouteButton to={reportPath}>读回固定报告</RouteButton>
+            </>} />
+            <Route path="/runs/:id/history" element={<RevisionHistory onIdentityFailure={() => {}} />} />
             <Route
               path="/runs/:id/history/:revisionId"
               element={<p>已返回历史版本</p>}
@@ -750,6 +755,7 @@ it.each(["direct", "return from report"] as const)(
       }
       if (url.endsWith("/revision-head"))
         return reply({ latest: saved && revision, content: saved, source_digest: base });
+      if (url.includes("/revisions?cursor=")) return reply({ items: [revision], next_cursor: null });
       if (url.includes("/draft"))
         return reply({ base, draft, ...(saved ? {
           saved_draft: { id: revision.id, content: saved },
@@ -774,6 +780,13 @@ it.each(["direct", "return from report"] as const)(
     fireEvent.click(screen.getByRole("link", { name: "离开工作区" }));
     expect(screen.queryByRole("dialog", { name: "离开前处理草稿" })).toBeNull();
     expect(await screen.findByText("记录页已打开")).toBeTruthy();
+    if (path === "return from report") {
+      fireEvent.click(screen.getByRole("link", { name: "读回固定报告" }));
+      expect(await screen.findByRole("link", { name: "返回历史版本" })).toBeTruthy();
+    } else {
+      fireEvent.click(screen.getByRole("link", { name: "读回版本列表" }));
+      expect(await screen.findByRole("link", { name: "返回最新继续复核" })).toBeTruthy();
+    }
     expect(mock.mock.calls.filter(([, options]) => options?.method)).toHaveLength(2);
   },
 );
