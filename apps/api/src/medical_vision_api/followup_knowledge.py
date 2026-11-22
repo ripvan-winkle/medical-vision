@@ -17,7 +17,12 @@ from .public_learning import SOURCE_FOLLOWUP, SYMPTOM_WORDS, canonical_learning
 from .research_generation import concept_references, ordered_references, term_question
 from .run_contract import LABELS
 from .symptom_knowledge import pneumothorax_symptoms
-from .teaching_answer import LESSONS
+from .teaching_answer import (
+    LESSONS,
+    pleural_sources,
+    pneumothorax_compound,
+    pneumothorax_compound_answer,
+)
 from .v10_trial_contract import SCOPE_PATH, SCOPE_SHA256
 
 SUPPORTED_CONCEPTS = (
@@ -84,6 +89,8 @@ def answer_question(
     refs = ordered_references(normalized)
     if not refs and previous in {f"E{i}" for i in range(1, 6)} and CONTINUATION.search(normalized):
         refs = [previous]
+    if explicit_refs.issubset(refs) and pneumothorax_compound(normalized, refs):
+        return pneumothorax_compound_answer(pleural_sources())
     concept = canonical_learning(normalized, refs, mode="qwen")
     if concept and (lesson := LESSONS.get(concept[0])):
         return lesson.local()

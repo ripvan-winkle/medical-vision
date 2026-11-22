@@ -875,3 +875,61 @@ it("shows the verified local source for a rejected Qwen comparison and opens its
   await screen.findByText("冻结的 K2 投照方式与呼吸相位原文");
   expect(sourceReads).toBe(1);
 });
+
+it("distinguishes an old rejected live Qwen turn and opens both verified local sources", async () => {
+  const { MemoryRouter } = await import("react-router");
+  const binding = { run_id: "run-1", base: "machine", body_key: "machine:key", label: "机器原稿" };
+  const question = "气胸通常有什么表现，为什么可能气短？";
+  const failure = { ...binding, status: "failed", id: "failed", operation_id: "one", question,
+    requested_mode: "qwen", executed_mode: "qwen", generation_origin: "external",
+    generation_contract: "five-label-v1", error_code: "invalid_output", answer: null };
+  const simulated = { ...failure, id: "isolated", operation_id: "two", generation_origin: "isolated" };
+  const unavailable = { ...failure, id: "unavailable", operation_id: "three", executed_mode: null,
+    generation_origin: null, error_code: "not_configured" };
+  const pending = { ...failure, id: "pending", operation_id: "four", status: "awaiting_receipt",
+    requested_mode: "knowledge", executed_mode: "knowledge", vision_knowledge: true, error_code: null };
+  const localAnswer = {
+    text: "常见表现（K7）：合成症状段。\n\n为什么可能气短（K8）：合成机制段。",
+    references: ["K7", "K8"], knowledge_refs: [{ reference: "K7" }, { reference: "K8" }],
+  };
+  const fallback = { ...failure, id: "fallback", operation_id: "five", status: "succeeded", error_code: null,
+    local_fallback: { error_code: "invalid_output", rejection_detail: "teaching_numeric" }, answer: localAnswer };
+  const sent: Record<string, unknown>[] = [];
+  vi.stubGlobal("fetch", vi.fn((url: string, options?: RequestInit) => {
+    if (url.endsWith("/followup-modes")) return json({ run_id: binding.run_id, invited_learning: true,
+      composer: "five-label-v1", vision_knowledge: true, modes: { qwen: "ready", knowledge: "ready" } });
+    if (url.endsWith("/revisions")) return json({ items: [], next_cursor: null });
+    if (options?.method === "POST") {
+      sent.push(JSON.parse(String(options.body)));
+      return json({ created: true });
+    }
+    const ref = url.match(/\/followups\/fallback\/knowledge\/(K[78])\?/)?.[1];
+    if (ref) return json({ snapshot: { reference: ref, entry: {
+      excerpt: { text: `冻结的 ${ref} 原文` },
+      source: { title: `${ref} 来源`, url: "https://example.org/", organization: "发布者", version: "版次", location: "原文段落" },
+      license: { name: "Public domain", url: "https://example.org/license" },
+    } } });
+    const items = [failure, simulated, unavailable, pending, fallback];
+    if (url.endsWith("/record-followups")) return json({ record_id: "record", items, next_cursor: null });
+    return json({ ...binding, items });
+  }));
+  render(<MemoryRouter><Followups {...props} recordId="record" /></MemoryRouter>);
+  await screen.findByText("已调用 Qwen，回复未通过核对，问题已保留。");
+  const turn = (id: string) => within(document.getElementById(`followup-turn-${id}`)!);
+  expect(turn("failed").getByText("请求 · Qwen")).toBeTruthy();
+  expect(turn("isolated").getByText("生成正文或引用未通过核对，问题已保留。")).toBeTruthy();
+  expect(turn("unavailable").getByText("所选服务尚未配置，问题已保留。")).toBeTruthy();
+  expect(turn("pending").getByRole("button", { name: "查看原操作回执" })).toBeTruthy();
+  expect(turn("fallback").getByText("来源 · Vision 本机资料 · Qwen 回答未通过核对")).toBeTruthy();
+  for (const ref of ["K7", "K8"]) {
+    fireEvent.click(turn("fallback").getByRole("button", { name: ref === "K7" ? "查看症状原文" : "查看气短机制原文" }));
+    await screen.findByText(`冻结的 ${ref} 原文`);
+    fireEvent.click(within(screen.getByRole("dialog", { name: "本次回答的知识原文" })).getByRole("button", { name: /close|关闭/i }));
+  }
+  fireEvent.click(turn("failed").getByRole("button", { name: "用本机资料继续" }));
+  expect((screen.getByRole("textbox", { name: "输入问题" }) as HTMLTextAreaElement).value).toBe(question);
+  expect(sent).toEqual([]);
+  fireEvent.click(screen.getByRole("button", { name: "发送问题" }));
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0]).toEqual({ base: "machine", body_key: binding.body_key, question });
+});

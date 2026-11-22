@@ -1906,9 +1906,11 @@ def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_pa
     mechanism = "为什么气胸会让人气短？"
     symptoms_source = "这些症状的出处在哪？"
     compound = "可以按症状和气短原因分开讲讲气胸吗？"
+    owner_compound = "气胸通常有什么表现，为什么可能气短？"
+    other_compound = "气胸常见有哪些症状？气促的机制是什么？"
     qwen_lesson_wires = (
         qwen_symptom, {**qwen_second, "question": normalize("气胸有哪些症状？")},
-        {**qwen_second, "question": normalize(compound)},
+        *({**qwen_second, "question": normalize(question)} for question in (compound, owner_compound, other_compound)),
         {"question": normalize(comparison), "evidence": evidence_items([None] * 5)[2:4]},
         {**qwen_second, "question": normalize(mechanism)},
     )
@@ -1933,6 +1935,8 @@ def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_pa
             "text": "1. 常见症状 [K7]\n气胸可能伴有胸痛、咳嗽和气短，但不一定会胸痛。\n\n"
                     "2、气短的原因（K8）\n空气进入胸膜腔可使肺扩张受限，因此可能感到气短。"},
     }
+    for variant in (owner_compound, other_compound):
+        lesson_output[normalize(variant)] = dict(lesson_output[normalize(compound)])
     calls = []
     knowledge_scopes = []
     citations = {}
@@ -2081,6 +2085,65 @@ def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_pa
     combined = submit(first_root, compound, "qwen")
     assert combined["answer"]["references"] == ["K7", "K8"]
     assert combined["answer"]["text"] == lesson_output[normalize(compound)]["text"]
+
+    on_topic = lesson_output[normalize(owner_compound)]
+    on_topic["text"] = on_topic["text"].replace("胸痛、咳嗽和气短，但不一定会胸痛", "胸口疼痛，也可能气短")
+    accepted = submit(first_root, owner_compound, "qwen")
+    assert accepted["answer"]["text"] == on_topic["text"] and "local_fallback" not in accepted
+    bad_number = "气胸造成气短的概率为50%。"
+    on_topic["text"] = f"1. 常见症状 [K7]：可能有胸痛、咳嗽。\n2、原因 [K8]：肺扩张受限。{bad_number}"
+    before = len(calls)
+    operation = str(uuid.uuid4())
+    fallback = submit(first_root, owner_compound, "qwen", key=operation)
+    assert fallback["status"] == "succeeded" and fallback["executed_mode"] == "qwen"
+    assert fallback["question"] == owner_compound
+    assert fallback["local_fallback"] == {"error_code": "invalid_output", "rejection_detail": "teaching_numeric"}
+    assert fallback["answer"]["references"] == ["K7", "K8"]
+    assert "常见表现（K7）" in fallback["answer"]["text"] and "为什么可能气短（K8）" in fallback["answer"]["text"]
+    assert bad_number not in fallback["answer"]["text"]
+    assert submit(first_root, owner_compound, "qwen", key=operation)["id"] == fallback["id"]
+    assert len(calls) == before + 1 and calls[-1] == ("qwen", {**qwen_second, "question": normalize(owner_compound)})
+    for ref, quote in (("K7", "Chest pain, shortness of breath"), ("K8", "put pressure on the lung")):
+        path = f"{first_root}/followups/{fallback['id']}/knowledge/{ref}"
+        assert quote in client.get(path).raise_for_status().json()["snapshot"]["entry"]["excerpt"]["text"]
+        assert stranger.get(path).status_code == 404
+
+    for refs, reason in ((["K8"], "teaching_references"), (["K7", "K8"], "teaching_facts")):
+        lesson_output[normalize(other_compound)] = {
+            "kind": "education", "references": refs,
+            "text": "胸膜腔内积气会使肺扩张受限，因此可能感到气促。",
+        }
+        partial = submit(first_root, other_compound, "qwen")
+        assert partial["local_fallback"]["rejection_detail"] == reason
+        assert partial["answer"]["references"] == ["K7", "K8"]
+
+    from medical_vision_api.teaching_answer import (
+        LESSONS,
+        PNEUMOTHORAX_MECHANISM,
+        PNEUMOTHORAX_SYMPTOMS,
+    )
+
+    for topic, available in ((PNEUMOTHORAX_SYMPTOMS, "K8"), (PNEUMOTHORAX_MECHANISM, "K7")):
+        with monkeypatch.context() as missing:
+            missing.delitem(LESSONS, topic)
+            failed_compound = submit(first_root, owner_compound, "qwen")
+            assert failed_compound["error_code"] == "invalid_output" and failed_compound["answer"] is None
+            assert "local_fallback" not in failed_compound
+            local_partial = submit(first_root, owner_compound, "local")
+            assert local_partial["answer"]["references"] == [available]
+            assert "本机暂无可核对的对应出处" in local_partial["answer"]["text"]
+    before = calls[:]
+    local_compound = submit(first_root, owner_compound, "local")
+    assert local_compound["id"] != failed_compound["id"] and local_compound["answer"]["references"] == ["K7", "K8"]
+    assert not local_compound.get("executed_mode") and "local_fallback" not in local_compound
+    history = client.get(first_root + "/record-followups").json()["items"]
+    assert next(row for row in history if row["id"] == failed_compound["id"]) == failed_compound
+    for question, ref in (("气胸有哪些症状？", "K7"), (mechanism, "K8")):
+        assert submit(first_root, question, "local")["answer"]["references"] == [ref]
+    for detail in ("我的胸片也是这样吗？", "我今天胸痛？"):
+        case = submit(first_root, owner_compound + detail, "qwen")
+        assert not case.get("executed_mode") and "local_fallback" not in case
+    assert calls == before
     before_private = calls[:]
     mixed = submit(first_root, compound + " 病历号PX-2033，陈明", "qwen")
     assert not mixed.get("executed_mode") and calls == before_private

@@ -9,6 +9,7 @@ from .public_learning import (
     BREATHLESSNESS,
     COMPARE,
     IMAGE_COMPARISON,
+    IMAGE_SIGNS,
     MECHANISM,
     PLEURAL_IMAGE_COMPARISON,
     PNEUMOTHORAX_MECHANISM,
@@ -81,6 +82,55 @@ LESSONS = {
 }
 
 
+_PLEURAL_SECTIONS = (
+    ("K7", "常见表现", PNEUMOTHORAX_SYMPTOMS),
+    ("K8", "为什么可能气短", PNEUMOTHORAX_MECHANISM),
+)
+_OTHER_PLEURAL_TOPIC = re.compile(
+    r"何谓气胸|什么是气胸|气胸(?:是啥|是什么|指什么)|区别|差别|对比|征象|原文|出处|多大|尺寸|发病原因|病因"
+)
+
+
+def pneumothorax_compound(question, labels):
+    normalized = unicodedata.normalize("NFKC", question).strip()
+    return (list(labels) == ["E4"] and not private_or_case_question(normalized)
+            and not IMAGE_SIGNS.search(normalized) and not _OTHER_PLEURAL_TOPIC.search(normalized)
+            and SYMPTOM_WORDS.search(normalized) is not None
+            and any(MECHANISM.search(clause) and BREATHLESSNESS.search(clause)
+                    for clause in re.split(r"[,。;!?]", normalized)))
+
+
+def pleural_sources():
+    return {ref: lesson.local()["knowledge_refs"][0]
+            for ref, _, question in _PLEURAL_SECTIONS if (lesson := LESSONS.get(question))}
+
+
+def _verified_source(sources, ref):
+    snapshot = sources.get(ref) or {}
+    entry = snapshot.get("entry") or {}
+    if (snapshot.get("reference") == ref and entry.get("knowledge_id") == ref
+            and (entry.get("excerpt") or {}).get("text") and (entry.get("concept") or {}).get("text")):
+        return snapshot
+    return None
+
+
+def pneumothorax_compound_answer(sources):
+    references = []
+    parts = []
+    for ref, title, _ in _PLEURAL_SECTIONS:
+        snapshot = _verified_source(sources, ref)
+        if snapshot is None:
+            parts.append(f"{title}：本机暂无可核对的对应出处。")
+            continue
+        entry = snapshot["entry"]
+        parts.append(f"{title}（{ref}）：{entry['concept']['text']}{entry['limitation']}")
+        references.append(ref)
+    return {
+        "text": "\n\n".join(parts), "references": references,
+        "focus": "E4", "knowledge_refs": [sources[ref] for ref in references],
+    }
+
+
 def public_sources(question, labels):
     # Import at request time because the local catalog also uses generation utilities.
     from .followup_knowledge import answer_question
@@ -91,10 +141,11 @@ def public_sources(question, labels):
         for source in local.get("knowledge_refs", []):
             snapshots[source["reference"]] = source
     if "E4" in labels:
-        if SYMPTOM_WORDS.search(question):
-            snapshots["K7"] = LESSONS[PNEUMOTHORAX_SYMPTOMS].local()["knowledge_refs"][0]
-        if MECHANISM.search(question) and BREATHLESSNESS.search(question):
-            snapshots["K8"] = LESSONS[PNEUMOTHORAX_MECHANISM].local()["knowledge_refs"][0]
+        pleural = pleural_sources()
+        if "K7" in pleural and SYMPTOM_WORDS.search(question):
+            snapshots["K7"] = pleural["K7"]
+        if "K8" in pleural and MECHANISM.search(question) and BREATHLESSNESS.search(question):
+            snapshots["K8"] = pleural["K8"]
     if set(labels) == {"E3", "E4"} and IMAGE_COMPARISON.search(question) and COMPARE.search(question):
         snapshots["K9"] = LESSONS[PLEURAL_IMAGE_COMPARISON].local()["knowledge_refs"][0]
     return snapshots
@@ -113,17 +164,13 @@ _E2_HEART_COMPARISON = re.compile(
 )
 
 
-def verified_teaching_fallback(question, sources):
-    # A local explanation is available only for this confirmed comparison
-    # and its already-reviewed, frozen teaching source.
+def verified_teaching_fallback(question, sources, *, compound=False):
+    if compound:
+        answer = pneumothorax_compound_answer(sources)
+        return answer if len(answer["references"]) == len(_PLEURAL_SECTIONS) else None
     normalized = unicodedata.normalize("NFKC", question).strip()
     if (set(sources) != {"K2"} or private_or_case_question(normalized)
-            or not _E2_HEART_COMPARISON.fullmatch(normalized)):
-        return None
-    source = sources["K2"]
-    entry = source.get("entry") or {}
-    if (source.get("reference") != "K2" or entry.get("knowledge_id") != "K2"
-            or not (entry.get("excerpt") or {}).get("text")):
+            or not _E2_HEART_COMPARISON.fullmatch(normalized) or not _verified_source(sources, "K2")):
         return None
     text = (
         "胸片上心影看起来偏大，单凭这一点无法确认心脏本身变大。"
@@ -154,7 +201,7 @@ def teaching_prompt(sources):
     return (
         "回答去身份后的公开教学问题，保留问题中的条件和比较对象。可自由组织中文正文，只用以下资料支持的事实。"
         "比较影像表观与器官本身时，请按资料区分影像征象和能确认的解剖改变。"
-        "复合问题请用中文小标题和换行分段，可用 1. 或 1、编号。"
+        "复合问题请分别回答每一部分，并各自注明出处。建议用不带数字的中文小标题和换行分段。"
         "用普通用户能读懂的中文短语。仅在有帮助时使用所引资料列出的公开缩写，正文不要附网址、邮箱或其他标识。"
         "保留可能性，只讲一般教学事实。不要推断个人或当前影像，不给治疗、就医建议、诊断、测量值或概率。"
         '返回 JSON 对象，只包含 kind、text、references。作答时 kind 为 education，text 是正文，'
@@ -218,7 +265,7 @@ def without_approved_terms(text, references):
     return re.sub(rf"{_TERM_START}(?:{alternatives}){_TERM_END}", " ", text, flags=re.IGNORECASE)
 
 
-def teaching_failure(output, sources):
+def teaching_failure(output, sources, *, required_references=()):
     if not isinstance(output, dict) or set(output) != {"kind", "text", "references"}:
         return "shape"
     kind, text, references = (output[key] for key in ("kind", "text", "references"))
@@ -228,7 +275,8 @@ def teaching_failure(output, sources):
         return "shape"
     if (not isinstance(references, list) or not references
             or any(not isinstance(ref, str) or ref not in sources for ref in references)
-            or len(set(references)) != len(references)):
+            or len(set(references)) != len(references)
+            or not set(required_references).issubset(references)):
         return "references"
     normalized = unicodedata.normalize("NFKC", _CIRCLED_LABEL.sub("", text.strip()))
     if set(_INLINE_REFERENCE.findall(normalized)) - set(references):
@@ -247,7 +295,7 @@ def teaching_failure(output, sources):
     if _CERTAINTY_RISK.search(_QUALIFIED_CERTAINTY.sub(" ", checking)) or _FACT_REVERSAL.search(checking):
         return "facts"
     semantic = {ref for ref, marker in FACT_MARKERS.items() if marker.search(normalized)}
-    if "K8" in semantic and not re.search(r"胸痛|咳嗽", normalized):
+    if "K8" in semantic and not re.search(r"胸痛|胸口疼痛|咳嗽", normalized):
         semantic.discard("K7")
     if not semantic.issubset(references):
         return "facts"

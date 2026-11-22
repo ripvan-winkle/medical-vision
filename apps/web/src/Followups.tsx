@@ -1079,6 +1079,8 @@ export function Followups({
               const turnRun = turn.run_id ?? runId, turnBase = turn.base ?? base;
               const sameBody = turnRun === runId && (!turn.body_key || turn.body_key === current?.value?.body_key);
               const generatedTurn = !!turn.requested_mode && turn.requested_mode !== "local";
+              const rejectedRealQwen = turn.status === "failed" && turn.executed_mode === "qwen" &&
+                turn.generation_origin === "external" && turn.error_code === "invalid_output";
               const answer = turn.status === "succeeded" || turn.status === "approved" ? turn.answer : null;
               const turnRoot = `/api/research-runs/${turnRun}/followups`;
               return (
@@ -1092,6 +1094,7 @@ export function Followups({
                   {turn.e3 ? "来源 · E3 固定知识增强" : turn.source === "legacy" ? "来源 · 历史试验"
                     : turn.local_fallback ? "来源 · Vision 本机资料 · Qwen 回答未通过核对"
                     : turn.error_code === "receipt_not_found" ? "请求 · 知识增强"
+                    : rejectedRealQwen ? "请求 · Qwen"
                     : generatedTurn ? (turn.executed_mode ? `来源 · ${generationModeLabels[turn.executed_mode]}`
                       : turn.status === "pending" ? "正在核对服务许可" : "本轮未调用生成服务") : (answer?.knowledge_refs?.length ? "来源 · 本机资料与规则" : "来源 · 本地规则")}
                   {turn.generation_origin === "isolated" && " · 隔离测试"}
@@ -1127,7 +1130,8 @@ export function Followups({
                 {turn.status === "failed" && turn.source !== "legacy" && turn.source !== "e3" && (
                   <>
                     <p role="alert">{generatedTurn && turn.error_code
-                      ? turn.generation_contract && turn.error_code === "not_configured" ? "所选服务尚未配置"
+                      ? rejectedRealQwen ? "已调用 Qwen，回复未通过核对"
+                        : turn.generation_contract && turn.error_code === "not_configured" ? "所选服务尚未配置"
                         : turn.generation_contract && turn.error_code === "not_authorized" ? "本轮未获得有效发送许可"
                         : generationErrors[turn.error_code] ?? "生成失败"
                       : "处理失败"}，问题已保留。{turn.error_code === "receipt_not_found" && sameBody && !readOnly
@@ -1199,7 +1203,7 @@ export function Followups({
                           color="primary" variant="text"
                           onClick={() => void openSource(turn, x)}
                         >
-                          {x === "K6" ? "查看尺寸界限原文" : x === "K7" ? "查看症状原文" : `查看 ${x} 原文`}
+                          {x === "K6" ? "查看尺寸界限原文" : x === "K7" ? "查看症状原文" : x === "K8" ? "查看气短机制原文" : `查看 ${x} 原文`}
                         </Button>
                       ))}
                     {answer.sample_source && <Button color="primary" variant="text" onClick={() => {

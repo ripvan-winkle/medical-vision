@@ -23,6 +23,7 @@ from .followup_intent import mass_size_requested
 from .mass_size import mass_size_answer
 from .run_contract import LABELS, evidence_items, prose_sentences
 from .teaching_answer import (
+    pneumothorax_compound,
     public_sources,
     teaching_failure,
     teaching_prompt,
@@ -791,17 +792,20 @@ def generated_followup(engine, run, owner, turn, base, body_key, session_hash, m
             raise GenerationError("not_authorized")
         natural = bool(services.private_learning_only and generation.get("public_natural"))
         sources = None
+        compound = False
         if natural and mode == "qwen":
-            sources = public_sources(payload["question"], [item["reference"] for item in evidence])
+            labels = [item["reference"] for item in evidence]
+            compound = pneumothorax_compound(payload["question"], labels)
+            sources = public_sources(payload["question"], labels)
             if not sources:
                 raise GenerationError("no_evidence")
         data = services.invoke(owner, run, mode, "followup", payload, on_dispatch=dispatched, sources=sources)
         if sources is not None:
-            if rejection := teaching_failure(data, sources):
+            if rejection := teaching_failure(data, sources, required_references=("K7", "K8") if compound else ()):
                 if rejection == "no_evidence":
                     raise GenerationError("no_evidence")
                 detail = RejectionDetail(f"teaching_{rejection}")
-                answer = verified_teaching_fallback(payload["question"], sources)
+                answer = verified_teaching_fallback(payload["question"], sources, compound=compound)
                 if answer is None:
                     raise GenerationError("invalid_output", detail=detail)
                 generation["rejection_detail"] = detail.value
