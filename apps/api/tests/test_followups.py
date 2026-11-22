@@ -1817,7 +1817,7 @@ def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_pa
     import hmac
     import unicodedata
 
-    from medical_vision_api import followups
+    from medical_vision_api import followups, research_generation
     from medical_vision_api.invited_learning import load_invitation
     from medical_vision_api.vision_knowledge import PROTOCOL, SCOPE_FIELDS
 
@@ -1853,8 +1853,9 @@ def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_pa
         "想请教一下，胸片上心影偏大就等于心脏真的变大吗？": "胸片上心影偏大就等于心脏真的变大吗?",
         "麻烦问一下，影像上心影扩大与心脏本身增大是同一概念吗？": "影像上心影扩大与心脏本身增大是同一概念吗?",
     }
+    e2_definition = "胸片上的心影增大是什么意思？"
     e2_wires = [{"question": outbound, "evidence": [evidence_items([None] * 5)[1]]}
-                for outbound in e2_variants.values()]
+                for outbound in [*e2_variants.values(), normalize(e2_definition)]]
     e2_answer = {
         "kind": "education", "references": ["K2"],
         "text": "X 光胸片上显得大和心脏本身变大不能直接画等号。投照方式和呼吸相位会影响心胸比（CTR）的测量。[K2]",
@@ -2095,14 +2096,55 @@ def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_pa
         turn = submit(second_root, question, "qwen")
         assert turn["question"] == question and turn["answer"]["text"] == e2_answer["text"]
         assert turn["executed_mode"] == "qwen" and turn["answer"]["references"] == ["K2"]
+        assert "local_fallback" not in turn
         assert calls[-1] == ("qwen", {"question": outbound, "evidence": [evidence_items([None] * 5)[1]]})
         source_path = f"{second_root}/followups/{turn['id']}/knowledge/K2"
         source = client.get(source_path).raise_for_status().json()["snapshot"]["entry"]
         assert "respiratory phase and radiographic projection" in source["excerpt"]["text"]
+    e2_question = next(iter(e2_variants))
+    bad_prose = "胸腔积液是空气积聚。"
+    e2_answer["text"] = bad_prose
+    before_fallback = len(calls)
+    operation = str(uuid.uuid4())
+    recovered = submit(second_root, e2_question, "qwen", key=operation)
+    assert recovered["status"] == "succeeded" and recovered["operation_id"] == operation
+    assert recovered["question"] == e2_question and recovered["executed_mode"] == "qwen"
+    assert recovered["generation_origin"] == "isolated" and recovered["requested_mode"] == "qwen"
+    assert recovered["local_fallback"] == {"error_code": "invalid_output", "rejection_detail": "teaching_facts"}
+    assert recovered["answer"]["references"] == ["K2"] and "无法确认心脏本身变大" in recovered["answer"]["text"]
+    assert bad_prose not in recovered["answer"]["text"]
+    assert submit(second_root, e2_question, "qwen", key=operation)["id"] == recovered["id"]
+    assert len(calls) == before_fallback + 1
+    with ctx["engine"].connect() as conn:
+        persisted = conn.execute(text("""
+            SELECT owner_id::text, run_id::text, body_key, operation_id::text, status, generation, answer
+            FROM vision_followup_turns WHERE id=:id
+        """), {"id": recovered["id"]}).mappings().one()
+        assert persisted["owner_id"] == owner and persisted["run_id"] == second
+        assert persisted["body_key"] == recovered["body_key"] and persisted["operation_id"] == operation
+        assert persisted["status"] == "succeeded"
+        assert persisted["generation"]["rejection_detail"] == "teaching_facts"
+        assert persisted["generation"]["local_fallback"] == recovered["local_fallback"]
+        assert bad_prose not in json.dumps(dict(persisted), ensure_ascii=False)
+    fallback_source = f"{second_root}/followups/{recovered['id']}/knowledge/K2"
+    assert client.get(fallback_source).json()["snapshot"]["reference"] == "K2"
+    assert stranger.get(fallback_source).status_code == 404
+
+    different = submit(second_root, e2_definition, "qwen")
+    assert different["status"] == "failed" and different["error_code"] == "invalid_output"
+    assert different["answer"] is None and "local_fallback" not in different
+    before_missing = len(calls)
+    with monkeypatch.context() as missing:
+        missing.setattr(research_generation, "public_sources", lambda *_: {})
+        insufficient = submit(second_root, e2_question, "qwen")
+    assert insufficient["error_code"] == "no_evidence" and insufficient["answer"] is None
+    assert "local_fallback" not in insufficient and len(calls) == before_missing
+
     before_local = calls[:]
     question = "想请教一下，胸片上心影偏大就等于心脏真的变大吗？这是我自己的胸片。"
     private_e2 = submit(second_root, question, "qwen")
     assert private_e2["question"] == question and not private_e2.get("executed_mode")
+    assert "local_fallback" not in private_e2
     assert "涉及个人情况、当前影像或私有资料" in private_e2["answer"]["text"]
     unknown_e2 = submit(second_root, "想请教一下，心影增大与陌生编号的征象是一回事吗？", "qwen")
     assert not unknown_e2.get("executed_mode") and "未能确认可外发的公开教学问法" in unknown_e2["answer"]["text"]

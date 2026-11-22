@@ -41,6 +41,7 @@ type Turn = {
   knowledge_source?: "milvus" | "parent_recheck" | "empty_scope" | null;
   executed_mode?: GenerationMode | null;
   generation_origin?: GenerationOrigin | null;
+  local_fallback?: { error_code: "invalid_output"; rejection_detail: string };
   error_code?: string | null;
   answer: { text: string; references: string[]; sample_source?: SampleLearning;
     knowledge_refs?: { reference: string }[]; evidence?: GenerationEvidence[]; literature?: Literature[];
@@ -1089,10 +1090,11 @@ export function Followups({
                   {!sameBody && <>{turn.run_number ? `第 ${turn.run_number} 次运行 · ` : ""}{turn.label ?? "来源正文"}
                     {turnRun !== runId && <> · <Link to={`/runs/${turnRun}`}>打开来源运行</Link></>} · </>}
                   {turn.e3 ? "来源 · E3 固定知识增强" : turn.source === "legacy" ? "来源 · 历史试验"
+                    : turn.local_fallback ? "来源 · Vision 本机资料 · Qwen 回答未通过核对"
                     : generatedTurn ? (turn.executed_mode ? `来源 · ${generationModeLabels[turn.executed_mode]}`
                       : turn.status === "pending" ? "正在核对服务许可" : "本轮未调用生成服务") : (answer?.knowledge_refs?.length ? "来源 · 本机资料与规则" : "来源 · 本地规则")}
                   {turn.generation_origin === "isolated" && " · 隔离测试"}
-                  {turn.executed_mode === "qwen" && !!answer?.knowledge_refs?.length && " · Vision 附加出处"}
+                  {turn.executed_mode === "qwen" && !turn.local_fallback && !!answer?.knowledge_refs?.length && " · Vision 附加出处"}
                   {turn.vision_knowledge && answer?.zero_hits && " · 未命中"}
                   {turn.vision_knowledge && answer?.zero_hits && !!answer.knowledge_refs?.length && " · 回答来自 Vision 本机资料"}
                   {turn.knowledge_source && " · " + {

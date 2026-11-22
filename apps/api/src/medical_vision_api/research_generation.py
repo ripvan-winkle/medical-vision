@@ -27,6 +27,7 @@ from .teaching_answer import (
     teaching_failure,
     teaching_prompt,
     validated_teaching,
+    verified_teaching_fallback,
 )
 from .v27_answer_guidance import NUMBER, score_display
 from .vision_knowledge import KnowledgeClient
@@ -799,8 +800,14 @@ def generated_followup(engine, run, owner, turn, base, body_key, session_hash, m
             if rejection := teaching_failure(data, sources):
                 if rejection == "no_evidence":
                     raise GenerationError("no_evidence")
-                raise GenerationError("invalid_output", detail=RejectionDetail(f"teaching_{rejection}"))
-            answer = validated_teaching(data, sources)
+                detail = RejectionDetail(f"teaching_{rejection}")
+                answer = verified_teaching_fallback(payload["question"], sources)
+                if answer is None:
+                    raise GenerationError("invalid_output", detail=detail)
+                generation["rejection_detail"] = detail.value
+                generation["local_fallback"] = {"error_code": "invalid_output", "rejection_detail": detail.value}
+            else:
+                answer = validated_teaching(data, sources)
         elif five_label and mode == "qwen" and mass_size_requested(payload["question"]):
             answer = term_size_answer(data)
         elif five_label and mode == "qwen" and term_question(payload["question"]):
@@ -816,6 +823,7 @@ def generated_followup(engine, run, owner, turn, base, body_key, session_hash, m
     with engine.begin() as conn:
         if answer and not bound_scope(conn):
             answer, error = None, "source_changed"
+            generation.pop("local_fallback", None)
         conn.execute(text("""
             UPDATE vision_followup_turns
             SET status=:status, answer=CAST(:answer AS jsonb), error_code=:error,

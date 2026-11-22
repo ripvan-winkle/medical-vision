@@ -834,3 +834,44 @@ it("consumes a parent when its child is accepted pending and does not reuse it f
   expect(sent[1].body.mode).toBe("knowledge");
   expect(sent[1].body).not.toHaveProperty("parent_operation_id");
 });
+
+it("shows the verified local source for a rejected Qwen comparison and opens its frozen K2", async () => {
+  const { MemoryRouter } = await import("react-router");
+  const binding = { run_id: "run-1", base: "machine", body_key: "machine:key", label: "机器原稿" };
+  const question = "胸片上的心影增大，和心脏本身变大是一回事吗？";
+  const generated = {
+    ...binding, status: "succeeded", id: "generated", operation_id: "one", question,
+    requested_mode: "qwen", executed_mode: "qwen", generation_origin: "external",
+    answer: { text: "实际合格的 Qwen 正文。", references: ["K2"], knowledge_refs: [{ reference: "K2" }] },
+  };
+  const local = {
+    ...generated, id: "local", operation_id: "two",
+    local_fallback: { error_code: "invalid_output", rejection_detail: "teaching_facts" },
+    answer: { ...generated.answer, text: "胸片上心影偏大，单凭这一点无法确认心脏本身变大。" },
+  };
+  let sourceReads = 0;
+  vi.stubGlobal("fetch", vi.fn((url: string) => {
+    if (url.endsWith("/record-followups"))
+      return json({ record_id: "record", items: [generated, local], next_cursor: null });
+    if (url.endsWith("/revisions")) return json({ items: [], next_cursor: null });
+    if (url.includes("/followups/local/knowledge/K2")) {
+      sourceReads++;
+      return json({ snapshot: { reference: "K2", entry: {
+        excerpt: { text: "冻结的 K2 投照方式与呼吸相位原文" },
+        source: { title: "K2 来源", url: "https://example.org/k2", organization: "发布者", version: "版次", location: "原文段落" },
+        license: { name: "CC BY 4.0", url: "https://creativecommons.org/licenses/by/4.0/" },
+      } } });
+    }
+    return json({ ...binding, items: [] });
+  }));
+  render(<MemoryRouter><Followups {...props} recordId="record" /></MemoryRouter>);
+  await screen.findByText("实际合格的 Qwen 正文。");
+  const published = document.getElementById("followup-turn-generated")!;
+  const fallback = document.getElementById("followup-turn-local")!;
+  expect(within(published).getByText(/来源 · Qwen · Vision 附加出处/)).toBeTruthy();
+  expect(within(fallback).getByText("来源 · Vision 本机资料 · Qwen 回答未通过核对")).toBeTruthy();
+  expect(within(fallback).queryByRole("button", { name: "重试此问题" })).toBeNull();
+  fireEvent.click(within(fallback).getByRole("button", { name: "查看 K2 原文" }));
+  await screen.findByText("冻结的 K2 投照方式与呼吸相位原文");
+  expect(sourceReads).toBe(1);
+});

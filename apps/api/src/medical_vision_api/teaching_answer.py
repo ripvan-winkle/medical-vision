@@ -13,8 +13,11 @@ from .public_learning import (
     PLEURAL_IMAGE_COMPARISON,
     PNEUMOTHORAX_MECHANISM,
     PNEUMOTHORAX_SYMPTOMS,
+    PUBLIC_EQUIVALENCE,
     PUBLIC_LABELS,
+    PUBLIC_TOPIC_ALIASES,
     SYMPTOM_WORDS,
+    private_or_case_question,
 )
 from .symptom_knowledge import PLEURAL_SYMPTOMS
 
@@ -95,6 +98,38 @@ def public_sources(question, labels):
     if set(labels) == {"E3", "E4"} and IMAGE_COMPARISON.search(question) and COMPARE.search(question):
         snapshots["K9"] = LESSONS[PLEURAL_IMAGE_COMPARISON].local()["knowledge_refs"][0]
     return snapshots
+
+
+_IMAGE_HEART_SHADOW = (
+    r"(?:胸片|影像|X[ \t]*(?:光|射线|线))(?:上|中)(?:的|看到的)?"
+    rf"(?:心影增大|{'|'.join(re.escape(alias) for alias in PUBLIC_TOPIC_ALIASES['E2'])})"
+)
+_ACTUAL_HEART = r"心脏(?:本身|本体|实际|真的|真正)?(?:变大|增大|扩大)"
+_EQUIVALENCE = "|".join(re.escape(term) for term in PUBLIC_EQUIVALENCE)
+_E2_HEART_COMPARISON = re.compile(
+    rf"(?:{_IMAGE_HEART_SHADOW}\s*[,]?\s*(?:和|与|跟){_ACTUAL_HEART}是?(?:{_EQUIVALENCE})"
+    rf"|{_IMAGE_HEART_SHADOW}(?:就|是)?(?:等于|等同于|相当于){_ACTUAL_HEART})"
+    r"(?:了)?(?:吗|么|呢)?[?。]?"
+)
+
+
+def verified_teaching_fallback(question, sources):
+    # A local explanation is available only for this confirmed comparison
+    # and its already-reviewed, frozen teaching source.
+    normalized = unicodedata.normalize("NFKC", question).strip()
+    if (set(sources) != {"K2"} or private_or_case_question(normalized)
+            or not _E2_HEART_COMPARISON.fullmatch(normalized)):
+        return None
+    source = sources["K2"]
+    entry = source.get("entry") or {}
+    if (source.get("reference") != "K2" or entry.get("knowledge_id") != "K2"
+            or not (entry.get("excerpt") or {}).get("text")):
+        return None
+    text = (
+        "胸片上心影看起来偏大，单凭这一点无法确认心脏本身变大。"
+        "K2 说明，投照方式和呼吸相位都可能影响在胸片上测得的心胸比。"
+    )
+    return validated_teaching({"text": text, "references": ["K2"]}, sources)
 
 
 _CHEST_XRAY_TERMS = ("X光", "X 光", "X线", "X 线", "X射线", "X 射线", "X-ray", "X-rays")

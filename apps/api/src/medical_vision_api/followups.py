@@ -214,6 +214,7 @@ def view_turn(row):
         } if binding else {}),
         "answer": answer,
         **({"generation_contract": FIVE_LABEL_CONTRACT} if five_label else {}),
+        **({"local_fallback": generation["local_fallback"]} if answer and generation.get("local_fallback") else {}),
         "error_code": row["error_code"],
         "created_at": row["created_at"].isoformat(),
         "quotes": public_quotes(row.get("quotes") or []),
