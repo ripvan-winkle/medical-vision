@@ -7,18 +7,24 @@ import re
 import unicodedata
 from typing import Any
 
-from .followup_intent import size_intent
+from .followup_intent import LOCATION_QUERY, size_intent
 from .followup_rules import LOCATION_QUESTIONS, MEDICAL_DECISIONS
 from .followup_rules import answer_question as evidence_answer
 from .knowledge import CATALOG, FIELDS
 from .knowledge_retrieval import retrieve_by_label
 from .mass_size import mass_size_answer
-from .public_learning import SOURCE_FOLLOWUP, SYMPTOM_WORDS, canonical_learning
+from .public_learning import (
+    SYMPTOM_WORDS,
+    canonical_learning,
+    effusion_location_question,
+    source_followup_question,
+)
 from .research_generation import concept_references, ordered_references, term_question
 from .run_contract import LABELS
 from .symptom_knowledge import pneumothorax_symptoms
 from .teaching_answer import (
     LESSONS,
+    effusion_location_answer,
     pleural_sources,
     pneumothorax_compound,
     pneumothorax_compound_answer,
@@ -91,10 +97,12 @@ def answer_question(
         refs = [previous]
     if explicit_refs.issubset(refs) and pneumothorax_compound(normalized, refs):
         return pneumothorax_compound_answer(pleural_sources())
+    if explicit_refs.issubset(refs) and effusion_location_question(normalized, refs):
+        return effusion_location_answer()
     concept = canonical_learning(normalized, refs, mode="qwen")
     if concept and (lesson := LESSONS.get(concept[0])):
         return lesson.local()
-    if SOURCE_FOLLOWUP.fullmatch(normalized):
+    if source_followup_question(normalized):
         return {"text": "当前正文没有可核对的对应出处。可从已有回答打开原文，或重新指定要了解的主题。",
                 "references": [], "focus": None}
     if SYMPTOM_WORDS.search(normalized):
@@ -110,7 +118,7 @@ def answer_question(
             "references": [focus] if focus else [],
             "focus": focus,
         }
-    if any(word in question for word in LOCATION_QUESTIONS):
+    if LOCATION_QUERY.search(normalized) or any(word in question for word in LOCATION_QUESTIONS):
         return evidence_answer(question, evidence, previous, model)
     knowledge_requested = size == "term_size" or requests_concept(normalized)
     if not knowledge_requested:

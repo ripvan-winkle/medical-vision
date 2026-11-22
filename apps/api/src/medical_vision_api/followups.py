@@ -28,10 +28,11 @@ from .identity import digest as session_digest
 from .knowledge_retrieval import retrieve_by_label
 from .public_learning import (
     PUBLIC_TOPIC_ALIASES,
-    SOURCE_FOLLOWUP,
     canonical_learning,
+    effusion_location_question,
     private_or_case_question,
     public_question,
+    source_followup_question,
     uses_previous_topic,
 )
 from .research_generation import (
@@ -611,11 +612,19 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
             raise HTTPException(403, "当前账号尚无外部学习服务许可")
         if retry_id is not None and (original["generation"] or {}).get("learning_policy") != "public-sample-v1":
             raise HTTPException(409, "请在当前输入框重新选择学习方式")
+        if mode == "knowledge" and parent is not None and base != "machine":
+            raise HTTPException(409, "续问只能绑定当前正文的知识轮次")
         eligible_source = base == "machine" and sample_for_body(scope) and not quotes
         if eligible_source:
             labels = ordered_references(question, aliases=PUBLIC_TOPIC_ALIASES)
             parent_labels = []
-            if parent is None and mode == "knowledge" and not labels and uses_previous_topic(question):
+            if (
+                parent is None and mode == "knowledge" and uses_previous_topic(question)
+                and (not labels or (
+                    source_followup_question(question)
+                    and set(labels).issubset(recent_public_labels(conn, user["id"], run_id, scope["key"]))
+                ))
+            ):
                 parent = recent_knowledge_parent(conn, user["id"], run_id, scope["key"])
             if parent is not None and mode == "knowledge":
                 parent_labels = conn.execute(text("""
@@ -629,7 +638,21 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
                 labels = recent_public_labels(conn, user["id"], run_id, scope["key"])
             if not labels and mode == "qwen" and re.match(r"\s*(?:那|这些|它们|两者)", question):
                 labels = recent_public_labels(conn, user["id"], run_id, scope["key"])
+            anatomy = effusion_location_question(question, labels)
+            if parent_labels and parent_labels != labels and anatomy:
+                independent = public_question(question, labels, mode=mode)
+                if independent:
+                    client = vision_knowledge.scoped_client(services, user["id"], run_id)
+                    record = owned_record(conn, run_id, user["id"])
+                    if not client or not services.grants.permits(str(user["id"]), str(run_id), "knowledge", "revisit"):
+                        raise HTTPException(409, "续问只能绑定当前正文的知识轮次")
+                    binding_scope = client.scope(user["id"], record, run_id, scope["key"])
+                    if vision_knowledge.approved_parent(conn, user["id"], run_id, scope["key"], parent, binding_scope) is None:
+                        raise HTTPException(409, "续问只能绑定当前正文的知识轮次")
+                    parent, parent_labels = None, []
             public_intent = public_question(question, labels, mode=mode, inherited=parent_labels)
+            if public_intent and anatomy:
+                reference = None
         if public_intent is None:
             mode, parent = "local", None
             if not eligible_source:
@@ -715,10 +738,20 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
         )
         if comparison and not size_intent(question) and not wants_concepts:
             generation = {"comparison_references": comparison}
-        if SOURCE_FOLLOWUP.fullmatch(question.strip()) and (sources := recent_local_sources(
-            conn, user["id"], run_id, scope["key"],
-        )):
-            generation = {"previous_local_sources": sources}
+        if source_followup_question(question):
+            sources = recent_local_sources(conn, user["id"], run_id, scope["key"])
+            named = set(ordered_references(question, aliases=PUBLIC_TOPIC_ALIASES))
+            if named:
+                allowed = {"K" + label[1:] for label in named}
+                if named & {"E3", "E4"}:
+                    allowed.add("K9")
+                if "E4" in named:
+                    allowed.update(("K7", "K8"))
+                if "E5" in named:
+                    allowed.add("K6")
+                sources = [source for source in sources if source["reference"] in allowed]
+            if sources:
+                generation = {"previous_local_sources": sources}
     else:
         if retry_id is not None and not public_intent:
             generation = {key: original["generation"][key] for key in ("payload", "contract", "learning_policy", "public_natural")

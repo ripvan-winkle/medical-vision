@@ -4,6 +4,7 @@ import re
 import unicodedata
 from typing import Any
 
+from .followup_intent import LOCATION_QUERY
 from .run_contract import LABELS
 
 MEDICAL_DECISIONS = ("确诊", "诊断", "治疗", "用药", "手术", "患病概率", "患病率")
@@ -31,7 +32,7 @@ def answer_question(
         focus = previous
     if any(word in question for word in MEDICAL_DECISIONS):
         return {"text": "当前研究证据不能用于诊断、判断患病概率或决定治疗；这类问题超出证据追问范围。", "references": [focus] if focus else [], "focus": focus}
-    if any(word in question for word in LOCATION_QUESTIONS):
+    if LOCATION_QUERY.search(question) or any(word in question for word in LOCATION_QUESTIONS):
         return {
             "text": "当前证据未提供可定位区域或侧别，不能据标签或分数推断位置、范围或侧别。",
             "references": [focus] if focus else [],

@@ -3,9 +3,10 @@
 import re
 import unicodedata
 
-from .followup_intent import size_intent
+from .followup_intent import LOCATION_QUERY, size_intent
 from .run_contract import LABELS
 
+EFFUSION_LOCATION = "胸腔积液的液体一般积在哪里？"
 PNEUMOTHORAX_SYMPTOMS = "气胸有哪些常见症状？"
 PNEUMOTHORAX_SIGNS = "在胸部影像教学中，气胸有哪些影像征象？"
 PNEUMOTHORAX_MECHANISM = "在一般教学中，气胸为什么可能导致气短？"
@@ -32,13 +33,28 @@ PUBLIC_EQUIVALENCE = (
 COMPARE = re.compile("|".join(("区别", "差别", "区分", "对照", "比较", *PUBLIC_EQUIVALENCE)))
 PUBLIC_TOPIC_ALIASES = {"E2": ("心影偏大", "心影扩大", "心影变大", "心影看起来大")}
 _COURTESY_PREFIX = re.compile(r"^(?:(?:想请教一下|请教一下|打扰一下|麻烦问一下)[\s,，:：]*)+")
-SOURCE_FOLLOWUP = re.compile(r"^(?:那|请问|可以|能否|能不能|能)?(?:看看|看|给我|说说)?(?:上一轮|上轮|刚才|上述|这条|这个|它的|(?:这些|那些|上述|刚才的)?症状(?:的)?)?(?:原文|出处|资料来源|来源)(?:在哪(?:里|儿)?|是什么|吗|呢)?[？?。！!]*$")
+_SOURCE_CUE = re.compile(r"出自|出处|原文|来源|来自")
+
+_CASE_LOCATION = re.compile(
+    r"我(?:的)?(?:身体|身上|积液|胸|肺|片|图)|胸片|影像|[图片]上|"
+    r"[左右](?:侧|边|肺)|侧别|范围|上一轮|上轮|刚才|上述|上一项"
+)
+_ANATOMY_RELATION = re.compile(
+    r"肺(?:的)?(?:外面|外部|里|内部)|胸膜腔(?:的)?(?:位置|在哪)|解剖位置|液体(?:的)?(?:位置|部位)"
+)
+
+
+def effusion_location_question(question, references):
+    normalized = unicodedata.normalize("NFKC", question).strip()
+    return (list(references) == ["E3"] and not private_or_case_question(normalized)
+            and not _SOURCE_CUE.search(normalized) and not _CASE_LOCATION.search(normalized)
+            and bool(LOCATION_QUERY.search(normalized) or _ANATOMY_RELATION.search(normalized)))
 
 
 def uses_previous_topic(question):
     normalized = unicodedata.normalize("NFKC", question).strip()
     return not PRIVATE_OR_CASE.search(normalized) and (
-        SOURCE_FOLLOWUP.fullmatch(normalized) or
+        source_followup_question(normalized) or
         GENERAL_IMAGE.search(normalized) and IMAGE_SIGNS.search(normalized)
     )
 
@@ -52,14 +68,18 @@ def canonical_learning(question, references, *, mode, parent_labels=()):
         return None
     if references and inherited and any(ref not in inherited for ref in references):
         return None
+    if source_followup_question(normalized):
+        if not inherited:
+            return None
+        labels = "、".join(PUBLIC_LABELS[ref] for ref in inherited)
+        return f"请核对{labels}上一轮学习回答的公开资料出处。", inherited
     sign_labels = references or inherited
+    if not inherited and effusion_location_question(normalized, sign_labels):
+        return EFFUSION_LOCATION, sign_labels
     if set(sign_labels) == {"E3", "E4"} and IMAGE_COMPARISON.search(normalized) and COMPARE.search(normalized):
         return PLEURAL_IMAGE_COMPARISON, ["E3", "E4"]
     if sign_labels == ["E4"] and MECHANISM.search(normalized) and BREATHLESSNESS.search(normalized):
         return PNEUMOTHORAX_MECHANISM, sign_labels
-    if inherited and SOURCE_FOLLOWUP.fullmatch(normalized):
-        labels = "、".join(PUBLIC_LABELS[ref] for ref in inherited)
-        return f"请核对{labels}上一轮学习回答的公开资料出处。", inherited
     if (mode == "knowledge" and sign_labels == ["E4"] and (not parent_labels or list(parent_labels) == ["E4"])
             and GENERAL_IMAGE.search(normalized) and IMAGE_SIGNS.search(normalized)):
         return PNEUMOTHORAX_SIGNS, sign_labels
@@ -110,13 +130,44 @@ PUBLIC_WORDS = (
     "然后", "而", "但", "并", "又", "也", "两个", "两项", "是", "有", "的", "吗", "呢", "吧", "一下", "人",
     "受到", "影响", "关系", "有关", "关联", "因为", "所以", "情况",
 )
-_PUBLIC_TOKENS = re.compile(
-    "|".join(re.escape(word) for word in sorted(set(PUBLIC_WORDS), key=lambda x: (-len(x), x)))
-    + r"|[\s，。！？；、：,.!?;:（）()\-]"
+_EFFUSION_LOCATION_WORDS = (
+    "液体", "身体", "人体", "位置", "部位", "地方", "哪个", "在哪个", "哪儿", "哪里", "何处", "一层",
+    "积在", "积存", "积聚", "聚在", "聚集", "堆积", "解剖", "肺", "胸壁", "之间",
+    "外面", "外部", "内部", "胸腔内壁", "两层",
 )
+
+
+def _reviewed_tokens(words):
+    return re.compile(
+        "|".join(re.escape(word) for word in sorted(set(words), key=lambda x: (-len(x), x)))
+        + r"|[\s，。！？；、：,.!?;:（）()\-]"
+    )
+
+
+_PUBLIC_TOKENS = _reviewed_tokens(PUBLIC_WORDS)
+_EFFUSION_LOCATION_TOKENS = _reviewed_tokens((*PUBLIC_WORDS, *_EFFUSION_LOCATION_WORDS))
+_SOURCE_TOKENS = _reviewed_tokens((
+    *PUBLIC_LABELS.values(),
+    *(alias for names in PUBLIC_TOPIC_ALIASES.values() for alias in names),
+    "胸膜腔积液", "积液",
+    "这段", "这条", "这句", "这个", "那段", "那句", "上述", "上一轮", "上轮", "刚才", "它的",
+    "这些", "那些", "答案", "回答", "症状", "位置", "解剖", "解剖位置", "说法", "说明", "解释", "关于",
+    "资料", "文献", "参考资料", "参考文献", "原文", "出处", "资料来源", "来源", "出自", "来自",
+    "哪篇", "哪一篇", "哪段", "哪一段", "哪节", "哪一节", "篇", "段", "文章", "论文", "原文段落",
+    "哪", "在", "在哪", "在哪里", "在哪儿", "哪里", "哪儿", "何处", "什么", "是什么", "什么地方", "哪一个",
+    "请问", "请", "可以", "能", "能否", "能不能", "看看", "查看", "看", "给我", "告诉我", "说说", "核对",
+    "的", "是", "为", "和", "或", "以及", "那", "吗", "呢",
+))
 _PUBLIC_RELATION = re.compile(
     r"什么|为何|为什么|怎么|如何|哪|定义|症状|征象|区别|差别|区分|比较|关系|机制|原因|来源|出处|原文|尺寸|多大|解释|介绍|讲讲|说说"
 )
+
+
+def source_followup_question(question):
+    normalized = _COURTESY_PREFIX.sub("", unicodedata.normalize("NFKC", question).strip())
+    if not _SOURCE_CUE.search(normalized) or private_or_case_question(normalized):
+        return False
+    return "".join(_SOURCE_TOKENS.findall(normalized)) == normalized
 
 
 def public_question(question, references, *, inherited=(), mode):
@@ -125,15 +176,18 @@ def public_question(question, references, *, inherited=(), mode):
     if not normalized or len(normalized) > 220 or private_or_case_question(normalized):
         return None
     normalized = _COURTESY_PREFIX.sub("", normalized)
-    pieces = [match.group() for match in _PUBLIC_TOKENS.finditer(normalized)]
-    if "".join(pieces) != normalized or not (_PUBLIC_RELATION.search(normalized) or COMPARE.search(normalized)):
+    source = source_followup_question(normalized)
+    if _SOURCE_CUE.search(normalized) and (not source or mode != "knowledge" or not inherited):
+        return None
+    anatomy = effusion_location_question(normalized, references)
+    tokens = _SOURCE_TOKENS if source else _EFFUSION_LOCATION_TOKENS if anatomy else _PUBLIC_TOKENS
+    pieces = [match.group() for match in tokens.finditer(normalized)]
+    if "".join(pieces) != normalized or not (source or anatomy or _PUBLIC_RELATION.search(normalized) or COMPARE.search(normalized)):
         return None
     if references and inherited and any(ref not in inherited for ref in references):
         return None
     labels = list(references or inherited)
     if not labels or any(label not in PUBLIC_LABELS for label in labels):
-        return None
-    if mode == "qwen" and SOURCE_FOLLOWUP.fullmatch(normalized):
         return None
     prefix = ""
     if mode == "knowledge":

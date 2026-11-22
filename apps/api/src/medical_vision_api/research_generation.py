@@ -21,8 +21,11 @@ from sqlalchemy import text
 from .explainer import ExplainerConfig, ExplainerError, validate_url
 from .followup_intent import mass_size_requested
 from .mass_size import mass_size_answer
+from .public_learning import effusion_location_question
 from .run_contract import LABELS, evidence_items, prose_sentences
 from .teaching_answer import (
+    bind_effusion_location_reference,
+    effusion_location_source_only,
     pneumothorax_compound,
     public_sources,
     teaching_failure,
@@ -792,16 +795,23 @@ def generated_followup(engine, run, owner, turn, base, body_key, session_hash, m
             raise GenerationError("not_authorized")
         natural = bool(services.private_learning_only and generation.get("public_natural"))
         sources = None
-        compound = False
+        compound = effusion_location = False
+        required_references = ()
         if natural and mode == "qwen":
             labels = [item["reference"] for item in evidence]
             compound = pneumothorax_compound(payload["question"], labels)
+            effusion_location = effusion_location_question(payload["question"], labels)
+            required_references = ("K7", "K8") if compound else ("K3",) if effusion_location else ()
             sources = public_sources(payload["question"], labels)
-            if not sources:
+            if not sources or (effusion_location and not effusion_location_source_only(sources)):
                 raise GenerationError("no_evidence")
         data = services.invoke(owner, run, mode, "followup", payload, on_dispatch=dispatched, sources=sources)
         if sources is not None:
-            if rejection := teaching_failure(data, sources, required_references=("K7", "K8") if compound else ()):
+            if effusion_location:
+                data = bind_effusion_location_reference(data)
+            if rejection := teaching_failure(
+                data, sources, required_references=required_references, effusion_location=effusion_location,
+            ):
                 if rejection == "no_evidence":
                     raise GenerationError("no_evidence")
                 detail = RejectionDetail(f"teaching_{rejection}")

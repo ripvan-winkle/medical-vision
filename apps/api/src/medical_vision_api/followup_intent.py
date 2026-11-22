@@ -4,6 +4,10 @@ import unicodedata
 
 from .run_contract import LABELS
 
+LOCATION_QUERY = re.compile(
+    r"什么(?:位置|部位|地方)|哪(?:个(?:位置|部位|地方)|一层)|在(?:哪儿|哪里|何处)|在哪(?:[？?。]|$)"
+)
+
 SIZE_WORDS = re.compile(r"多大|大小|直径|尺寸|长径|多少(?:毫米|厘米)|多(?:长|宽)")
 CURRENT_IMAGE = re.compile(r"本图|图上|片上|(?:这|该|此|本)[张幅]|当前(?:胸片|影像|图片)|本次(?:胸片|影像|运行)")
 def size_intent(question: str) -> str | None:

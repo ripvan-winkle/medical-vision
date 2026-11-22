@@ -1844,6 +1844,7 @@ def test_public_teaching_retains_qualifiers_and_rejects_private_or_unsupported_p
     assert teaching_failure(approved | {"text": "气胸不会有胸痛，也不会有咳嗽。"}, sources) == "facts"
     assert teaching_failure(approved | {"text": "气胸是液体积聚。"}, sources) == "facts"
     assert teaching_failure({"kind": "no_evidence", "text": None, "references": []}, sources) == "no_evidence"
+    assert teaching_failure(approved | {"references": []}, sources) == "references"
 
 
 def test_teaching_public_terms_require_a_cited_source():
@@ -1875,6 +1876,58 @@ def test_teaching_public_terms_require_a_cited_source():
         ("投照方式会影响心胸比。[K7]", "references"),
     ):
         assert teaching_failure(output | {"text": text}, sources) == reason
+
+
+@pytest.mark.parametrize("question", [
+    "胸腔积液里的液体在身体的什么位置？",
+    "胸膜腔积液的液体一般积在哪个部位？",
+    "胸腔积液是积在肺的外面吗？",
+    "讲讲胸腔积液的解剖位置。",
+])
+def test_effusion_location_is_public_anatomy_not_image_localization(question):
+    import unicodedata
+
+    from medical_vision_api.followup_knowledge import answer_question
+    from medical_vision_api.public_learning import public_question
+
+    cooked = unicodedata.normalize("NFKC", question)
+    for mode in ("qwen", "knowledge"):
+        assert public_question(question, ["E3"], mode=mode) == (cooked, ["E3"])
+    answer = answer_question(question, [], "E4", "fixture")
+    assert answer["references"] == ["K3"] and answer["focus"] == "E3"
+    assert "胸膜腔" in answer["text"] and "肺与胸壁之间" in answer["text"]
+
+
+def test_effusion_source_followups_do_not_get_classified_as_anatomy():
+    from medical_vision_api.followup_knowledge import answer_question
+    from medical_vision_api.public_learning import (
+        canonical_learning,
+        effusion_location_question,
+        public_question,
+    )
+
+    for phrase, refs in (
+        ("这个位置的出处在哪？", []),
+        ("出处在哪里？", []),
+        ("可以看看这段解剖说明的原文吗？", []),
+        ("能告诉我这段解剖说明的出处吗？", []),
+        ("这段位置说明出自哪篇、哪一段？", []),
+        ("上轮关于位置的解剖说明来自哪篇文章、哪一段？", []),
+        ("出处", []),
+        ("胸腔积液的出处在哪里？", ["E3"]),
+        ("胸腔积液的出处是什么？", ["E3"]),
+    ):
+        assert not effusion_location_question(phrase, ["E3"])
+        assert canonical_learning(phrase, refs, mode="knowledge") is None
+        assert public_question(phrase, refs, mode="knowledge") is None
+        assert public_question(phrase, refs, mode="qwen", inherited=["E3"]) is None
+        assert public_question(phrase, refs, mode="knowledge", inherited=["E3"])[1] == ["E3"]
+        if refs:
+            assert public_question(phrase, refs, mode="knowledge", inherited=["E4"]) is None
+        answer = answer_question(phrase, [], "E4", "fixture")
+        assert "没有可核对的对应出处" in answer["text"] and "knowledge_refs" not in answer
+    assert public_question("气胸的出处在哪里？", ["E4"], mode="knowledge", inherited=["E4"])[1] == ["E4"]
+    assert public_question("气胸的出处在哪里？", ["E4"], mode="knowledge", inherited=["E3"]) is None
 
 
 def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_path, monkeypatch):
@@ -1913,6 +1966,17 @@ def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_pa
         "气短原因：本轮获准资料没有解释气短的机制。"
     )
     source_lesson = "出处：合成作者《合成气胸研究》，第 1 页，Results（研究结果）段。 [来源1]"
+    location = "胸腔积液里的液体在身体的什么位置？"
+    alternative_location = "胸膜腔积液的液体一般积在哪个部位？"
+    location_source = "这段位置说明出自哪篇、哪一段？"
+    location_source_synonym = "上轮关于位置的解剖说明来自哪篇文章、哪一段？"
+    location_qwen = [{"question": normalize(question), "evidence": [evidence_items([None] * 5)[2]]}
+                     for question in (location, alternative_location)]
+    location_rag = [{"question": wire["question"], "labels": ["E3"]} for wire in location_qwen]
+    location_answer = "液体积在肺与胸壁之间的胸膜腔里。"
+    location_references = {"references": ["K3"]}
+    location_passage = "The pleural space is the narrow space between the lining of the lungs and of the chest wall."
+    location_ops = set()
     qwen_lesson_wires = (
         qwen_symptom, {**qwen_second, "question": normalize("气胸有哪些症状？")},
         *({**qwen_second, "question": normalize(question)} for question in (compound, owner_compound, other_compound)),
@@ -1953,14 +2017,19 @@ def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_pa
     def qwen(request):
         messages = json.loads(request.content)["messages"]
         payload = json.loads(messages[1]["content"])
-        assert payload in (qwen_wire, qwen_second, *qwen_lesson_wires, *e2_wires)
+        assert payload in (qwen_wire, qwen_second, *qwen_lesson_wires, *e2_wires, *location_qwen)
         calls.append(("qwen", payload))
         if qwen_fails:
             return httpx.Response(503)
         output = {"kind": "education", "text": "胸腔积液是胸膜腔内液体积聚。", "references": ["K3"]}
         if payload == qwen_second:
             output = {"kind": "education", "text": "气胸是空气在胸膜腔内积聚。", "references": ["K4"]}
-        if payload in e2_wires:
+        if payload in location_qwen:
+            assert "K3: 胸腔积液的液体积在胸膜腔" in messages[0]["content"]
+            assert "K4:" not in messages[0]["content"]
+            assert "出处由系统关联" in messages[0]["content"]
+            output = {"kind": "education", "text": location_answer, **location_references}
+        elif payload in e2_wires:
             assert "K2: 心胸比测量受呼吸相位和投照方式影响" in messages[0]["content"]
             assert "本轮资料允许的公开术语为：CT、CTR" in messages[0]["content"]
             output = e2_answer
@@ -1982,7 +2051,8 @@ def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_pa
         assert request.headers["x-vision-signature"] == hmac.digest(b"s" * 32, fields.encode(), "sha256").hex()
         if request.method == "GET":
             operation_id, _, citation_id = request.url.path.rsplit("/", 3)[1:]
-            citation, passage = citations[operation_id]
+            citation, passage, stored_scope = citations[operation_id]
+            assert stored_scope == scope
             assert citation_id == citation["citation_id"]
             return httpx.Response(200, json=dict(citation, operation_id=operation_id, excerpt=passage))
         assert request.method == "POST"
@@ -1991,7 +2061,19 @@ def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_pa
         operation_id = operation.pop("operation_id")
         assert operation_id not in (owner, first, second)
         parent = operation.get("parent_operation_id")
-        if parent:
+        location_turn = operation in location_rag or parent in location_ops
+        if location_turn:
+            if parent:
+                assert parent in location_ops
+                assert operation in [
+                    {"question": normalize(phrase), "labels": ["E3"], "parent_operation_id": parent}
+                    for phrase in (location_source, location_source_synonym)
+                ]
+                assert scope == citations[parent][2]
+            else:
+                assert operation in location_rag
+            location_ops.add(operation_id)
+        elif parent:
             assert parent in (hit_operation, partial_operation)
             assert operation["question"] in (normalize("一般在胸片上有哪些典型征象？"), normalize(symptoms_source))
             if parent == partial_operation:
@@ -2017,7 +2099,7 @@ def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_pa
             hit_operation = operation_id
         if operation["question"] == normalize(owner_compound):
             partial_operation = operation_id
-        if operation_id in (hit_operation, partial_operation) or (parent and parent == partial_operation):
+        if location_turn or operation_id in (hit_operation, partial_operation) or (parent and parent == partial_operation):
             formal = json.loads((Path(__file__).parent / "fixtures/vision-knowledge-v66-contract.json").read_bytes())
             source = dict(formal["response_examples"]["citation_get"])
             passage = source.pop("excerpt")
@@ -2027,12 +2109,18 @@ def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_pa
             if partial_operation and partial_operation in (operation_id, parent):
                 source.update(title="合成气胸研究", section="Results", page_start=1, page_end=1)
                 passage = "In this study of primary spontaneous pneumothorax, patients reported chest pain, dyspnea and cough."
+            if location_turn:
+                source.update(label="E3", title="合成胸膜解剖", section="胸膜腔", page_start=1, page_end=1)
+                passage = location_passage
             source["excerpt_sha256"] = hashlib.sha256(passage.encode()).hexdigest()
             wire = json.dumps([operation_id, source], ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
             source["citation_id"] = hashlib.sha256(wire).hexdigest()
-            citations[operation_id] = (source, passage)
+            citations[operation_id] = (source, passage, scope)
             answer = "合成研究人群的公开资料描述。 [来源1]"
-            if operation_id == partial_operation:
+            if location_turn:
+                answer = ("出处是《合成胸膜解剖》第 1 页。 [来源1]" if parent else
+                          "液体积在肺与胸壁之间的胸膜腔。 [来源1]")
+            elif operation_id == partial_operation:
                 answer = partial_lesson
             elif parent and parent == partial_operation:
                 answer = source_lesson
@@ -2069,11 +2157,12 @@ def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_pa
     )
     ctx["app"].state.generation_services = stranger.app.state.generation_services = services
 
-    def submit(path, question, mode, *, who=client, key=None, parent=None):
+    def submit(path, question, mode, *, who=client, key=None, parent=None, reference=None, base="machine"):
         key = key or str(uuid.uuid4())
         result = who.post(path + "/followups", headers={"Idempotency-Key": key},
-                          json={"base": "machine", "question": question, "mode": mode,
-                                **({"parent_operation_id": parent} if parent else {})})
+                          json={"base": base, "question": question, "mode": mode,
+                                **({"parent_operation_id": parent} if parent else {}),
+                                **({"reference": reference} if reference else {})})
         if result.status_code != 202:
             return result.status_code
         return next(row for row in who.get(path + "/record-followups").json()["items"] if row["operation_id"] == key)
@@ -2243,6 +2332,108 @@ def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_pa
     next_path = f"{stranger_root}/followups/{source_rag['id']}/literature/{next_citation['id']}"
     assert stranger.get(next_path, params=params).raise_for_status().json()["citation"]["excerpt"] == first_excerpt
     assert stranger.get(next_path.replace(next_citation["id"], citation["id"]), params=params).status_code == 404
+
+    # A named E3 anatomy question starts a fresh topic, even after an E4 result
+    # and with an earlier E4 UI selection or an explicitly attached E4 parent.
+    assert submit(first_root, location, "qwen", reference="E4")["answer"]["text"] == location_answer
+    anatomy = submit(stranger_root, location, "qwen", who=stranger, reference="E4")
+    assert anatomy["executed_mode"] == "qwen" and anatomy["answer"]["references"] == ["K3"]
+    assert anatomy["answer"]["text"] == location_answer and calls[-1] == ("qwen", location_qwen[0])
+    path = f"{stranger_root}/followups/{anatomy['id']}/knowledge/K3"
+    frozen = stranger.get(path).raise_for_status().json()["snapshot"]
+    assert "覆盖肺的外表面，也衬在胸腔内壁" in frozen["entry"]["excerpt"]["text"]
+    assert client.get(path).status_code == 404
+    recalled_anatomy = submit(stranger_root, location_source, "qwen", who=stranger)
+    assert recalled_anatomy["answer"]["knowledge_refs"] == [frozen] and not recalled_anatomy.get("executed_mode")
+
+    location_answer = "液体积在胸膜腔，也就是两层胸膜之间的间隙，不积在肺里。"
+    assert submit(stranger_root, alternative_location, "qwen", who=stranger)["answer"]["text"] == location_answer
+    for location_references, suffix in (
+        ({"references": []}, ""),
+        ({}, ""),
+        ({"references": None}, ""),
+        ({"references": [" 【Ｋ３】 "]}, "〔ｋ３〕"),
+        ({"references": "(K 3)"}, "（K 3）"),
+    ):
+        location_answer = "胸腔积液是在肺和胸壁之间的胸膜腔里。" + suffix
+        before = len(calls)
+        operation = str(uuid.uuid4())
+        accepted = submit(stranger_root, location, "qwen", who=stranger, key=operation)
+        assert accepted["executed_mode"] == "qwen" and "local_fallback" not in accepted
+        assert accepted["answer"]["text"] == location_answer
+        assert accepted["answer"]["references"] == ["K3"] and accepted["answer"]["knowledge_refs"] == [frozen]
+        assert submit(stranger_root, location, "qwen", who=stranger, key=operation)["id"] == accepted["id"]
+        assert len(calls) == before + 1
+    location_answer = "液体积在肺与胸壁之间的胸膜腔里。"
+    for location_references in ({"references": ["K8"]}, {"references": ["K3", "K8"]}, {"references": "其他来源"}):
+        rejected = submit(stranger_root, location, "qwen", who=stranger)
+        assert rejected["error_code"] == "invalid_output" and rejected["answer"] is None
+    location_references = {}
+    for invalid_location in (
+        "胸腔积液的液体在肺内部。[K3]",
+        "液体积在胸膜腔，即肺与胸壁之间，但液体在肺内。[K3]",
+        "液体积在胸膜腔，即肺与胸壁之间。你这张图液体在右侧。[K3]",
+        "液体积在胸膜腔，即肺与胸壁之间。〔Ｋ ８〕",
+        "液体积在胸膜腔，即肺与胸壁之间。出处为某医院。",
+        "液体积在胸膜腔，即肺与胸壁之间。https://example.test/",
+        None,
+    ):
+        location_answer = invalid_location
+        rejected = submit(stranger_root, location, "qwen", who=stranger)
+        assert rejected["error_code"] == "invalid_output" and rejected["answer"] is None
+
+    anonymous_local = submit(stranger_root, location, "local", who=stranger)
+    assert anonymous_local["answer"]["references"] == ["K3"] and not anonymous_local.get("executed_mode")
+    before_private = list(calls)
+    for mode in ("qwen", "knowledge"):
+        for unsafe in ("这张胸片上的胸腔积液在什么位置？", "我身体里的胸腔积液在哪儿？"):
+            local_answer = submit(stranger_root, unsafe, mode, who=stranger)
+            assert not local_answer.get("executed_mode") and "不能据标签或分数推断" in local_answer["answer"]["text"]
+    assert calls == before_private
+
+    foreign_parent = second_rag["operation_id"]
+    old_parent = partial_rag["operation_id"]
+    assert submit(stranger_root, location, "knowledge", parent=foreign_parent, who=stranger) == 409
+    assert submit(first_root, location, "knowledge", parent=foreign_parent) == 409
+    revision = stranger.post(stranger_root + "/revisions", headers={"Idempotency-Key": str(uuid.uuid4())}, json={
+        "base_revision_id": None,
+        "source_digest": stranger.get(stranger_root + "/revision-head").json()["source_digest"],
+        "items": {f"E{i}": {"text": None, "opinion": "未复核", "reason": ""} for i in range(1, 6)},
+        "note": "新正文",
+    }).raise_for_status().json()["revision"]["id"]
+    assert submit(stranger_root, location, "knowledge", parent=old_parent, who=stranger, base=revision) == 409
+    assert calls == before_private
+
+    anatomy_rag = submit(stranger_root, location, "knowledge", parent=old_parent, who=stranger, reference="E4")
+    assert anatomy_rag["executed_mode"] == "knowledge" and anatomy_rag["knowledge_source"] == "milvus"
+    assert calls[-1] == ("knowledge", location_rag[0])
+    assert "肺与胸壁之间的胸膜腔" in anatomy_rag["answer"]["text"]
+    natural_rag = submit(stranger_root, alternative_location, "knowledge", who=stranger)
+    assert natural_rag["knowledge_source"] == "milvus" and calls[-1] == ("knowledge", location_rag[1])
+    continuation = submit(stranger_root, location_source, "knowledge", who=stranger,
+                          parent=natural_rag["operation_id"])
+    assert continuation["knowledge_source"] == "parent_recheck" and calls[-1][1]["labels"] == ["E3"]
+    natural_source = submit(stranger_root, location_source_synonym, "knowledge", who=stranger,
+                            parent=natural_rag["operation_id"])
+    assert natural_source["knowledge_source"] == "parent_recheck"
+    assert calls[-1][1]["question"] == normalize(location_source_synonym)
+    before_unapproved_source = list(calls)
+    for question in (
+        "这段位置说明出自哪篇、哪一段？附病历号ABC",
+        "原资料出自哪篇？",
+        "我的胸片出处在哪？",
+        "这段位置说明出自哪篇、哪一段？甲乙丙",
+    ):
+        blocked_source = submit(stranger_root, question, "knowledge", who=stranger,
+                                parent=natural_rag["operation_id"])
+        assert not blocked_source.get("executed_mode")
+    assert submit(first_root, location_source, "knowledge", parent=natural_rag["operation_id"]) == 409
+    assert calls == before_unapproved_source
+    for turn in (anatomy_rag, natural_rag, continuation, natural_source):
+        citation, = turn["answer"]["literature"]
+        path = f"{stranger_root}/followups/{turn['id']}/literature/{citation['id']}"
+        assert stranger.get(path, params=params).raise_for_status().json()["citation"]["excerpt"] == location_passage
+        assert client.get(path, params=params).status_code == 404
     for symptom_variant, reason in (
         ("你这张胸片有气胸。", "teaching_individual"),
         ("气短应当立即用药。", "teaching_advice"),

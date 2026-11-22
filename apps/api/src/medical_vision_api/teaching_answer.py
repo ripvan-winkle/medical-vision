@@ -18,9 +18,31 @@ from .public_learning import (
     PUBLIC_LABELS,
     PUBLIC_TOPIC_ALIASES,
     SYMPTOM_WORDS,
+    effusion_location_question,
     private_or_case_question,
 )
 from .symptom_knowledge import PLEURAL_SYMPTOMS
+
+EFFUSION_LOCATION_SOURCE = {
+    **PLEURAL_SYMPTOMS,
+    "knowledge_id": "K3",
+    "label": "胸腔积液的位置",
+    "concept": {
+        "text": "胸腔积液的液体积在胸膜腔，也就是肺与胸壁之间、两层胸膜之间的狭小间隙。",
+        "kind": "authored_explanation",
+    },
+    "excerpt": {
+        "text": "NHLBI 总述导读：胸膜覆盖肺的外表面，也衬在胸腔内壁。两层胸膜之间的狭小间隙叫胸膜腔，胸腔积液时液体积在这个间隙内。",
+        "kind": "authored_explanation",
+    },
+    "limitation": "这是通用解剖位置，不能判断个人或本图的侧别。",
+    "source": {**PLEURAL_SYMPTOMS["source"], "location": "总述中胸膜、胸膜腔和胸腔积液三段"},
+}
+
+
+def effusion_location_answer():
+    return frozen_answer(EFFUSION_LOCATION_SOURCE, "vision-nhlbi-effusion-location-v1", "E3")
+
 
 MECHANISM_SOURCE = {
     **PLEURAL_SYMPTOMS,
@@ -140,6 +162,8 @@ def public_sources(question, labels):
         local = answer_question(f"什么是{PUBLIC_LABELS[label]}？", [], None, "")
         for source in local.get("knowledge_refs", []):
             snapshots[source["reference"]] = source
+    if effusion_location_question(question, labels):
+        snapshots["K3"] = effusion_location_answer()["knowledge_refs"][0]
     if "E4" in labels:
         pleural = pleural_sources()
         if "K7" in pleural and SYMPTOM_WORDS.search(question):
@@ -182,6 +206,7 @@ def verified_teaching_fallback(question, sources, *, compound=False):
 _CHEST_XRAY_TERMS = ("X光", "X 光", "X线", "X 线", "X射线", "X 射线", "X-ray", "X-rays")
 _SOURCE_TERMS = {
     "K2": ("CTR", "CT", *_CHEST_XRAY_TERMS),
+    "K3": ("NHLBI",),
     "K6": ("CT",),
     "K7": ("NHLBI",),
     "K8": ("NHLBI",),
@@ -193,11 +218,23 @@ def approved_source_terms(references):
     return {term for ref in references for term in _SOURCE_TERMS.get(ref, ())}
 
 
+def effusion_location_source_only(sources):
+    return sources == {"K3": effusion_location_answer()["knowledge_refs"][0]}
+
+
 def teaching_prompt(sources):
     facts = "\n".join(f"{ref}: {source['entry']['concept']['text']} {source['entry']['limitation']}"
                       for ref, source in sources.items())
     terms = "、".join(sorted(approved_source_terms(sources)))
     public_terms = f"本轮资料允许的公开术语为：{terms}。\n" if terms else ""
+    if effusion_location_source_only(sources):
+        return (
+            "用中文回答胸腔积液的一般解剖位置，说明胸膜腔与肺和胸壁的关系。只使用下方资料。"
+            "不要推断个人情况或本图的侧别，也不要给出诊断、建议、测量值、概率或链接。"
+            '只返回 JSON，格式为 {"kind":"education","text":"实际中文回答"}。'
+            "出处由系统关联，正文无需写编号、出处或参考文献。"
+            '无资料可答时返回 {"kind":"no_evidence","text":null}。\n' + facts
+        )
     return (
         "回答去身份后的公开教学问题，保留问题中的条件和比较对象。可自由组织中文正文，只用以下资料支持的事实。"
         "比较影像表观与器官本身时，请按资料区分影像征象和能确认的解剖改变。"
@@ -227,6 +264,10 @@ _LIST_LABEL = re.compile(rf"{_LAYOUT_START}(?:[0-9]{{1,2}}[.、)]|\([0-9]{{1,2}}
 _TERM_START = r"(?<![A-Za-z0-9_@/.-])"
 _TERM_END = r"(?![A-Za-z0-9_@/-]|\.[A-Za-z0-9])"
 _INLINE_REFERENCE = re.compile(rf"{_TERM_START}K[0-9]+{_TERM_END}")
+_LOCATION_INLINE_REFERENCE = re.compile(rf"{_TERM_START}K[ \t]*[0-9]+{_TERM_END}", re.IGNORECASE)
+_LOCATION_REFERENCE_VALUE = re.compile(r"[\[({【〔〈《]*[ \t]*K[ \t]*3[ \t]*[\])}】〕〉》]*", re.IGNORECASE)
+_LOCATION_SOURCE_CLAIM = re.compile(r"(?:出处|资料来源|来源|资料)(?:[：:]|为|是|来自)\s*([^。；;，,\n]+)")
+
 _LINK_OR_IDENTIFIER = re.compile(
     r"https?://|ftp://|mailto:|\bwww\.|\]\([A-Za-z0-9./#?_~%-]|"
     r"[A-Za-z][A-Za-z0-9_-]*\.[A-Za-z][A-Za-z0-9_-]*",
@@ -265,7 +306,39 @@ def without_approved_terms(text, references):
     return re.sub(rf"{_TERM_START}(?:{alternatives}){_TERM_END}", " ", text, flags=re.IGNORECASE)
 
 
-def teaching_failure(output, sources, *, required_references=()):
+_ANATOMY_BETWEEN = re.compile(
+    r"(?:肺[^。！？；\n]{0,24}(?:胸壁|胸腔内壁)|(?:胸壁|胸腔内壁)[^。！？；\n]{0,24}肺)"
+    r"[^。！？；\n]{0,12}(?:之间|间隙|中间)|"
+    r"(?:两层胸膜|胸膜的两层|脏层胸膜(?:和|与)壁层胸膜)(?:的)?(?:之间|间隙|中间)"
+)
+_WRONG_EFFUSION_LOCATION = re.compile(
+    r"(?P<neg>而不是|并不是|不是|而非|并非|并不|不|非)?"
+    r"(?:积在|积聚在|聚集在|位于|积于|积存于|积聚于|累积在|存在于|在)"
+    r"(?:左|右)?(?:肺内|肺里|肺泡|肺组织|肺实质|肺的内部|[左右]侧)"
+)
+
+
+def bind_effusion_location_reference(output):
+    if not isinstance(output, dict) or not {"kind", "text"} <= set(output) <= {"kind", "text", "references"}:
+        return output
+    supplied = output.get("references")
+    if isinstance(supplied, str):
+        supplied = [supplied] if supplied.strip() else []
+    if supplied is None:
+        supplied = []
+    if not isinstance(supplied, list) or any(
+        not isinstance(ref, str) or not _LOCATION_REFERENCE_VALUE.fullmatch(unicodedata.normalize("NFKC", ref).strip())
+        for ref in supplied
+    ):
+        return output
+    if output["kind"] == "education":
+        return {**output, "references": ["K3"]}
+    if output["kind"] == "no_evidence" and not supplied:
+        return {**output, "references": []}
+    return output
+
+
+def teaching_failure(output, sources, *, required_references=(), effusion_location=False):
     if not isinstance(output, dict) or set(output) != {"kind", "text", "references"}:
         return "shape"
     kind, text, references = (output[key] for key in ("kind", "text", "references"))
@@ -279,9 +352,16 @@ def teaching_failure(output, sources, *, required_references=()):
             or not set(required_references).issubset(references)):
         return "references"
     normalized = unicodedata.normalize("NFKC", _CIRCLED_LABEL.sub("", text.strip()))
-    if set(_INLINE_REFERENCE.findall(normalized)) - set(references):
+    inline = _LOCATION_INLINE_REFERENCE if effusion_location else _INLINE_REFERENCE
+    named = {ref.upper().replace(" ", "").replace("\t", "") for ref in inline.findall(normalized)}
+    if named - set(references):
         return "references"
-    checking = _INLINE_REFERENCE.sub("", _LIST_LABEL.sub("", normalized))
+    if effusion_location and any(
+        not re.fullmatch(r"(?:NHLBI|(?:美国)?(?:国家|国立)心肺血液研究所|[\[（(【〔]?[Kk][ \t]*3[\]）)】〕]?)", value.strip())
+        for value in _LOCATION_SOURCE_CLAIM.findall(normalized)
+    ):
+        return "references"
+    checking = inline.sub("", _LIST_LABEL.sub("", normalized))
     if _INDIVIDUAL_RISK.search(checking):
         return "individual"
     if _ADVICE_RISK.search(checking):
@@ -292,6 +372,11 @@ def teaching_failure(output, sources, *, required_references=()):
         return "numeric"
     if _ASCII_RISK.search(without_approved_terms(checking, references)):
         return "ascii_format"
+    if effusion_location and (
+        "胸膜腔" not in checking or not _ANATOMY_BETWEEN.search(checking)
+        or any(not match["neg"] for match in _WRONG_EFFUSION_LOCATION.finditer(checking))
+    ):
+        return "facts"
     if _CERTAINTY_RISK.search(_QUALIFIED_CERTAINTY.sub(" ", checking)) or _FACT_REVERSAL.search(checking):
         return "facts"
     semantic = {ref for ref, marker in FACT_MARKERS.items() if marker.search(normalized)}
