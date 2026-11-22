@@ -77,7 +77,7 @@ function ReviewHeading({ reviewed, total, onSkipReview }: {
         <h2>人工复核</h2>
         <span role="status"><StatusTag status="success">已复核 {reviewed}/{total} 项</StatusTag></span>
       </div>
-      <p>核对解释是否有依据。保存版本后，被评正文、你的意见和理由会列在报告中。</p>
+      <p>选择你想核对的一项，对照原句给出意见。保存版本后，被评正文、你的意见和理由会列在报告中。</p>
       {onSkipReview && <Button type="link" className="review-skip" onClick={onSkipReview}>跳过复核，继续追问</Button>}
     </div>
   );
@@ -213,8 +213,9 @@ export function Review({
                   )}
                 </Radio.Group>
               </fieldset>
-              <div className="review-reason">
-                <label className="review-reason-label" htmlFor={reasonId}>
+              <details className="review-reason" open={needsReason || item.reason ? true : undefined}>
+                <summary hidden={needsReason}>{item.reason ? "查看补充理由" : "补充理由（可选）"}</summary>
+                <label className="review-reason-label" hidden={!needsReason} htmlFor={reasonId}>
                   理由{needsReason ? "（必填）" : "（可选）"}
                 </label>
                 <Input.TextArea
@@ -234,7 +235,7 @@ export function Review({
                 {missing && (
                   <p id={`${reasonId}-error`} className="review-error">请填写此意见的理由。</p>
                 )}
-              </div>
+              </details>
             </div>
             {sentenceItem === original.reference && !readOnly && (
               <div className="review-compare">
@@ -275,20 +276,23 @@ export function Review({
       })}
       </div>
       {commonOriginalLimitation && <p className="review-shared-limit">{commonOriginalLimitation}</p>}
-      <Input.TextArea
-        id="review-note"
-        aria-label="总体备注"
-        placeholder="总体备注（可选）"
-        maxLength={8192}
-        value={note}
-        readOnly={readOnly}
-        onChange={(e) => {
-          noteRef.current = e.target.value;
-          setNote(e.target.value);
-          emit(itemsRef.current, e.target.value);
-        }}
-        autoSize={{ minRows: 3 }}
-      />
+      <details className="review-note" open={note ? true : undefined}>
+        <summary>总体备注（可选）</summary>
+        <Input.TextArea
+          id="review-note"
+          aria-label="总体备注"
+          placeholder="总体备注（可选）"
+          maxLength={8192}
+          value={note}
+          readOnly={readOnly}
+          onChange={(e) => {
+            noteRef.current = e.target.value;
+            setNote(e.target.value);
+            emit(itemsRef.current, e.target.value);
+          }}
+          autoSize={{ minRows: 2 }}
+        />
+      </details>
     </div>
   );
 }

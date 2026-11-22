@@ -370,8 +370,8 @@ it("reads availability from local evidence and shows each concept next to its ac
     { reference: "E1", label: "肺不张", score: 0 },
     { reference: "E2", label: "心影增大", score: 0.8 },
     { reference: "E3", label: "积液", score: null },
-    { reference: "E4", label: "气胸", score: 0.3 },
-    { reference: "E5", label: "肿块", score: 0.2 },
+    { reference: "E4", label: "气胸", score: 0.5 },
+    { reference: "E5", label: "肿块", score: 0.50001 },
   ];
   const fetchMock = vi.fn<(path: string, options?: RequestInit) => Promise<Response>>(() =>
     Promise.resolve(Response.json(result("a", items.map(item => ({ ...item, text: "单独保存的原稿" })), items))));
@@ -392,6 +392,9 @@ it("reads availability from local evidence and shows each concept next to its ac
   expect(effusion.getByText("胸膜腔内出现液体。")).toBeTruthy();
   expect(effusion.getByText("模型未提供本项分数。")).toBeTruthy();
   expect(lung.queryByRole("button", { name: "了解肺不张（E1）" })).toBeNull();
+  expect(screen.getAllByText("超过解读阈值")).toHaveLength(2);
+  expect(within(screen.getByLabelText("气胸的证据 E4")).queryByText("超过解读阈值")).toBeNull();
+  expect(within(screen.getByLabelText("肿块的证据 E5")).getByText("0.50001")).toBeTruthy();
   fireEvent.focus(score);
   expect(await screen.findByText(/分数不表示病情严重程度/)).toBeTruthy();
   fireEvent.click(overview);

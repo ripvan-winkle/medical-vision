@@ -295,3 +295,19 @@
 }
 
 .review-save-receipt { margin: 0; color: var(--color-text-muted); }
+
+.research-five .research-evidence.is-above-threshold {
+  background: var(--color-primary-soft);
+  border-inline-start: 3px solid var(--color-primary);
+}
+.is-above-threshold .evidence-summary { flex-wrap: wrap; }
+.is-above-threshold .evidence-summary .threshold-label,
+.is-above-threshold .evidence-score { color: var(--color-primary); }
+.threshold-label { font-weight: 600; }
+.evidence-interpretation p { margin: var(--space-2) 0; }
+.review-reason summary, .review-note summary {
+  color: var(--color-text-muted);
+  cursor: pointer;
+  font: 14px/22px var(--font-sans);
+}
+.review-reason summary[hidden], .review-reason-label[hidden] { display: none; }

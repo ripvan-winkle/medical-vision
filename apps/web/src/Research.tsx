@@ -63,13 +63,30 @@ type Run = ResearchEvaluationRun & {
   reading_digest?: string;
   explanation_focus?: string[] | null;
 };
-const concepts = [
-  "肺组织部分或全部含气减少。",
-  "心脏轮廓在影像上显得增大。",
-  "胸膜腔内出现液体。",
-  "胸膜腔内出现气体。",
-  "肺部局灶性占位，性质需结合其他信息判断。",
-];
+const concepts: Record<string, string> = {
+  E1: "肺组织部分或全部含气减少。",
+  E2: "心脏轮廓在影像上显得增大。",
+  E3: "胸膜腔内出现液体。",
+  E4: "胸膜腔内出现气体。",
+  E5: "肺部局灶性占位，性质需结合其他信息判断。",
+};
+
+const readingPointers: Record<string, string> = {
+  E1: "回看原片时，可请判读者指出哪些区域提示肺组织膨胀不足；本次模型只给出整张图的分类分数。",
+  E2: "核对心影时可以先看胸片的投照方式。本次模型输出的是分类分数，心胸比需在原片上测量。",
+  E3: "要回答积液在哪一侧、有多少，需要查看影像判读或测量记录。本次分数只对应积液这一项。",
+  E4: "要了解图中哪一侧有气体、范围多大，需要回到原片判读。本次分数只对应气胸这一项。",
+  E5: "要知道疑似占位的直径，需要原影像上的测量值。本次模型给出的是肿块这一项的分类分数。",
+};
+
+function aboveReadingThreshold(score: number | null | undefined) {
+  return typeof score === "number" && score > 0.5;
+}
+
+function findingScoreText(score: number) {
+  const rounded = score.toFixed(4);
+  return rounded === "0.5000" && score !== 0.5 ? String(score) : rounded;
+}
 
 function ResultHelp({ label, children, active, setActive, iconSize }: {
   label: string;
@@ -944,7 +961,7 @@ function RunResultForId({
                         );
                         return (
                           <div
-                            className={`research-evidence${(selectedEvidence ?? libraryReturn?.reference) === reference ? " is-selected" : ""}`}
+                            className={`research-evidence${aboveReadingThreshold(item?.score) ? " is-above-threshold" : ""}${(selectedEvidence ?? libraryReturn?.reference) === reference ? " is-selected" : ""}`}
                             key={reference}
                             tabIndex={-1}
                             aria-label={`${label}的证据 ${reference}`}
@@ -957,12 +974,13 @@ function RunResultForId({
                             <div className="evidence-summary">
                               <strong>{label}</strong>
                               <span>{reference}</span>
+                              {aboveReadingThreshold(item?.score) && <span className="threshold-label">超过解读阈值</span>}
                             </div>
                             <strong className="evidence-score">
                               {item
                                 ? item.score === null
                                   ? "缺失"
-                                  : item.score.toFixed(4)
+                                  : findingScoreText(item.score)
                                 : run.evidence
                                   ? "缺失"
                                   : failedStage
@@ -971,7 +989,7 @@ function RunResultForId({
                             </strong>
                             <div className="evidence-detail-row evidence-learning-row">
                               <div className="evidence-concept">
-                                {concepts[Number(reference.slice(1)) - 1]}
+                                {concepts[reference]}
                                 {(item?.score === null || item?.score === 0) && (
                                   <div>{item.score === null ? "模型未提供本项分数。" : "本次模型输出为数值零。"}</div>
                                 )}
@@ -1386,6 +1404,21 @@ function RunResultForId({
             >
               {selected && (
                 <div className="evidence-details research-drawer-body">
+                  <section className="evidence-interpretation" aria-label={`${selected.label}的本项解读`}>
+                    <h3 className="detail-section-title">{selected.label} · 本项解读</h3>
+                    <p>{concepts[selected.reference]}</p>
+                    {selected.score === null ? <p>本次运行没有给出{selected.label}的分数。</p> : <>
+                      <p>模型对「{selected.label}」这一特征的响应为 <strong>{findingScoreText(selected.score)}</strong>。
+                        {aboveReadingThreshold(selected.score)
+                          ? "超过 0.5，按本项目的规则列为重点解读项。"
+                          : focus?.includes(selected.reference) && selected.reference === highestEvidence?.reference
+                            ? "本次五项中分数最高，按规则列入解读。"
+                            : "本项分数未超过 0.5 的解读阈值。"}
+                      </p>
+                      <p>{readingPointers[selected.reference]}</p>
+                    </>}
+                    {learning && <p>样例原标注：{sourceLabelComparison(learning, selected.reference, selected.label)}。</p>}
+                  </section>
                   <div className="evidence-identifiers">
                     <StatusTag status="neutral">影像：{run.record_id.slice(0, 8)}</StatusTag>
                     <StatusTag status="neutral">运行：{run.run_number ? `第 ${run.run_number} 次` : run.id.slice(0, 8)}</StatusTag>
