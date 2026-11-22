@@ -1,6 +1,8 @@
+# Historical v0.1 fixture. The supported workstation entry is scripts/local.sh.
 name: medicalvision-v01-app
 services:
   api:
+    profiles: ["historical-v01"]
     build:
       context: ../../apps/api
       args:
@@ -20,6 +22,7 @@ services:
       db:
         condition: service_healthy
   db:
+    profiles: ["historical-v01"]
     image: postgres@sha256:87201f8f52bd05781bb86075ebb45674e96b1d08104d56402458c31289d0718d
     environment:
       POSTGRES_DB: vision_app

@@ -28,13 +28,7 @@
 
 ### 日常重启
 
-打开 Docker Desktop，从本机 Medical LLM 仓根目录启动知识增强。
-
-```bash
-conda run --no-capture-output -n medical python -B docs/local-notes/vision-invited-learning/run.py
-```
-
-看到就绪后，按 [Vision 本机统一入口](../../README.md#integrated-acceptance) 启动 API 和前端。有效普通账号可在自己的内置样例「追问」核对双路是否已开通。仅做检查无需发送问题。Medical LLM 的自检核对原签名、数据库和向量，并可回读旧引用。需要只回读历史时可给该命令加 `--read-only`。
+按 [Vision 统一启动入口](../../README.md#integrated-acceptance) 执行 `bash scripts/local.sh up`。该命令也会启动或复用 56503 知识服务，`status` 可执行签名与检索存储检查。登录普通账号、打开自己的内置样例，在「追问」核对双路是否可用。
 
 ## 统一入口的阶段证据
 

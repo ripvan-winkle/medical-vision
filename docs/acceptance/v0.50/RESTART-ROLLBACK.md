@@ -2,8 +2,8 @@
 
 ## 日常重启
 
-1. 使用本机 Medical LLM 持久入口启动知识增强，等终端确认就绪。有需要时在 Medical LLM 仓根目录运行 `conda run --no-capture-output -n medical python -B docs/local-notes/vision-invited-learning/run.py`。
-2. 回到 `/Users/winkle/project/medical_ai/medical-vision` 的 `dev`，按 [统一启动](../../../README.md#integrated-acceptance) 启动 PostgreSQL、Vision API 和 Web。API 读取已有的本机私有配置。前端已经运行且源码同步时，可复用 Vite 进程。
+1. 打开 Docker Desktop，从 Medical Vision 主目录 `dev` 执行 `bash scripts/local.sh up`。已有服务将被复用。
+2. 执行 `bash scripts/local.sh status` 检查 Web、API、业务库和签名知识服务。详见[统一启动](../../../README.md#integrated-acceptance)。
 3. 打开 [15173](http://127.0.0.1:15173/)，用普通受邀账号打开自己的内置样例，在追问栏核对双路。`/api/ready` 只证明 API 与数据库就绪。遇到待回执先点「查看原操作回执」；服务未恢复时可用本机资料继续。回执明确找不到时，可主动提交新问题。
 
 ## 隔离回退
