@@ -1908,6 +1908,11 @@ def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_pa
     compound = "可以按症状和气短原因分开讲讲气胸吗？"
     owner_compound = "气胸通常有什么表现，为什么可能气短？"
     other_compound = "气胸常见有哪些症状？气促的机制是什么？"
+    partial_lesson = (
+        "常见表现：这项原发性自发性气胸研究记录了胸痛、气短和咳嗽。 [来源1]\n\n"
+        "气短原因：本轮获准资料没有解释气短的机制。"
+    )
+    source_lesson = "出处：合成作者《合成气胸研究》，第 1 页，Results（研究结果）段。 [来源1]"
     qwen_lesson_wires = (
         qwen_symptom, {**qwen_second, "question": normalize("气胸有哪些症状？")},
         *({**qwen_second, "question": normalize(question)} for question in (compound, owner_compound, other_compound)),
@@ -1943,6 +1948,7 @@ def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_pa
     qwen_fails = False
     symptom_variant = "气胸的常见症状包括胸痛、气短及咳嗽。"
     hit_operation = None
+    partial_operation = None
 
     def qwen(request):
         messages = json.loads(request.content)["messages"]
@@ -1968,7 +1974,7 @@ def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_pa
         })
 
     def knowledge(request):
-        nonlocal hit_operation
+        nonlocal hit_operation, partial_operation
         scope = [request.headers[f"x-vision-{key}"] for key in SCOPE_FIELDS]
         assert owner not in scope and first not in scope and second not in scope
         fields = "\n".join((PROTOCOL, request.method, request.url.path, *scope,
@@ -1986,13 +1992,16 @@ def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_pa
         assert operation_id not in (owner, first, second)
         parent = operation.get("parent_operation_id")
         if parent:
-            assert parent == hit_operation
+            assert parent in (hit_operation, partial_operation)
             assert operation["question"] in (normalize("一般在胸片上有哪些典型征象？"), normalize(symptoms_source))
+            if parent == partial_operation:
+                assert operation["question"] == normalize(symptoms_source)
             assert operation["labels"] == ["E4"]
         else:
             assert operation in (rag_wire, {"question": "气胸常见有哪些表现", "labels": ["E4"]},
                                  {"question": normalize(mechanism), "labels": ["E4"]},
                                  {"question": normalize(compound), "labels": ["E4"]},
+                                 {"question": normalize(owner_compound), "labels": ["E4"]},
                                  {"question": "影像征象：" + normalize(comparison), "labels": ["E3", "E4"]})
         calls.append(("knowledge", operation))
         result = {
@@ -2006,17 +2015,27 @@ def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_pa
             result["retrieval_source"] = "parent_recheck"
         if len(knowledge_scopes) == 2:
             hit_operation = operation_id
+        if operation["question"] == normalize(owner_compound):
+            partial_operation = operation_id
+        if operation_id in (hit_operation, partial_operation) or (parent and parent == partial_operation):
             formal = json.loads((Path(__file__).parent / "fixtures/vision-knowledge-v66-contract.json").read_bytes())
             source = dict(formal["response_examples"]["citation_get"])
             passage = source.pop("excerpt")
             source.pop("operation_id")
             source.pop("citation_id")
             source.update(label="E4", authors="合成作者", section="合成研究人群", edition="合成版次")
+            if partial_operation and partial_operation in (operation_id, parent):
+                source.update(title="合成气胸研究", section="Results", page_start=1, page_end=1)
+                passage = "In this study of primary spontaneous pneumothorax, patients reported chest pain, dyspnea and cough."
             source["excerpt_sha256"] = hashlib.sha256(passage.encode()).hexdigest()
             wire = json.dumps([operation_id, source], ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
             source["citation_id"] = hashlib.sha256(wire).hexdigest()
             citations[operation_id] = (source, passage)
             answer = "合成研究人群的公开资料描述。 [来源1]"
+            if operation_id == partial_operation:
+                answer = partial_lesson
+            elif parent and parent == partial_operation:
+                answer = source_lesson
             result.update(retrieval_status="hit", provider_admissions=1, response=answer,
                           answer_sha256=hashlib.sha256(answer.encode()).hexdigest(), citations=[source])
         return httpx.Response(200, json=result)
@@ -2206,6 +2225,24 @@ def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_pa
         """), {"id": combined_rag["id"]}).scalar_one()
     assert receipt["provider_admissions"] == 0 and receipt["retrieval_status"] == "no_hit"
     assert ("knowledge", {"question": normalize(compound), "labels": ["E4"]}) in calls
+    partial_rag = submit(stranger_root, owner_compound, "knowledge", who=stranger)
+    assert partial_rag["question"] == owner_compound and partial_rag["answer"]["text"] == partial_lesson
+    assert not partial_rag["answer"]["zero_hits"] and partial_rag["can_continue"]
+    assert partial_rag["executed_mode"] == "knowledge" and partial_rag["knowledge_source"] == "milvus"
+    citation, = partial_rag["answer"]["literature"]
+    assert citation["title"] == "合成气胸研究" and citation["location"] == "第 1 页 · Results"
+    params = {"base": "machine", "body_key": partial_rag["body_key"]}
+    first_path = f"{stranger_root}/followups/{partial_rag['id']}/literature/{citation['id']}"
+    first_excerpt = stranger.get(first_path, params=params).raise_for_status().json()["citation"]["excerpt"]
+    assert "chest pain, dyspnea and cough" in first_excerpt
+    assert client.get(first_path, params=params).status_code == 404
+    source_rag = submit(stranger_root, symptoms_source, "knowledge", parent=partial_rag["operation_id"], who=stranger)
+    assert source_rag["answer"]["text"] == source_lesson and source_rag["knowledge_source"] == "parent_recheck"
+    next_citation, = source_rag["answer"]["literature"]
+    assert next_citation["id"] != citation["id"] and next_citation["location"] == citation["location"]
+    next_path = f"{stranger_root}/followups/{source_rag['id']}/literature/{next_citation['id']}"
+    assert stranger.get(next_path, params=params).raise_for_status().json()["citation"]["excerpt"] == first_excerpt
+    assert stranger.get(next_path.replace(next_citation["id"], citation["id"]), params=params).status_code == 404
     for symptom_variant, reason in (
         ("你这张胸片有气胸。", "teaching_individual"),
         ("气短应当立即用药。", "teaching_advice"),

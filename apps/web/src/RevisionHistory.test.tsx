@@ -80,6 +80,7 @@ function mountReportEditor(entry = workspacePath) {
         <DraftMemoryProvider>
           <Routes>
             <Route path={workspacePath} element={<Editor />} />
+            <Route path="/records" element={<p>记录页已打开</p>} />
             <Route
               path="/runs/:id/history/:revisionId"
               element={<p>已返回历史版本</p>}
@@ -695,6 +696,124 @@ it("guards an ordinary page link and preserves the input on cancel", async () =>
   expect(await screen.findByText("记录页已打开")).toBeTruthy();
 });
 
+it.each(["link", "browser back"] as const)(
+  "leaves through %s after a successful draft sync without an additional edit",
+  async navigation => {
+    const mock = vi.fn((path: string, options?: RequestInit) => {
+      if (path.endsWith("/draft") && options?.method === "PUT")
+        return reply({ outcome: "applied", revision: 1 });
+      if (path.endsWith("/draft")) return reply({ base, draft: null });
+      if (path.endsWith("/revision-head")) return reply({ latest: null, source_digest: base });
+      return reply({ stages: [{ name: "explanation", result: { items: originals } }] });
+    });
+    vi.stubGlobal("fetch", mock);
+    const router = createMemoryRouter([{
+      path: "*",
+      element: <DraftMemoryProvider>
+        <HistoryNavigationGuard />
+        <Routes>
+          <Route path={workspacePath} element={<Editor />} />
+          <Route path="/records" element={<p>记录页已打开</p>} />
+        </Routes>
+      </DraftMemoryProvider>,
+    }], { initialEntries: ["/records", workspacePath], initialIndex: 1 });
+    render(<RouterProvider router={router} />);
+    fireEvent.change(await openLungReviewEditor(), { target: { value: "已暂存的修改" } });
+    fireEvent.click(screen.getByRole("button", { name: "暂存草稿" }));
+    await screen.findByText("草稿已同步。");
+    if (navigation === "link") fireEvent.click(screen.getByRole("link", { name: "离开工作区" }));
+    else await act(async () => { await router.navigate(-1); });
+    expect(screen.queryByRole("dialog", { name: "离开前处理草稿" })).toBeNull();
+    expect(await screen.findByText("记录页已打开")).toBeTruthy();
+    expect(mock.mock.calls.filter(([, options]) => options?.method)).toHaveLength(1);
+  },
+);
+
+it.each(["direct", "return from report"] as const)(
+  "leaves after saving a synced draft as v1: %s",
+  async path => {
+    const revision = { id: "v1", number: 1, saved_at: "now" };
+    let saved: DraftContent | null = null;
+    let draft: { base_token: string; base_revision_id: null; revision: number; content: DraftContent } | null = null;
+    const mock = vi.fn((url: string, options?: RequestInit) => {
+      if (url.endsWith("/report/attempts")) return reply({ items: [] });
+      if (url.endsWith("/draft") && options?.method === "PUT") {
+        const { items, note } = JSON.parse(String(options.body));
+        draft = { base_token: base, base_revision_id: null, revision: 1, content: { items, note } };
+        return reply({ outcome: "applied", revision: 1 });
+      }
+      if (url.endsWith("/revisions") && options?.method === "POST") {
+        const { items, note, covered_draft_revision } = JSON.parse(String(options.body));
+        expect(covered_draft_revision).toBe(1);
+        saved = { items, note };
+        return reply({ outcome: "created", revision }, 201);
+      }
+      if (url.endsWith("/revision-head"))
+        return reply({ latest: saved && revision, content: saved, source_digest: base });
+      if (url.includes("/draft"))
+        return reply({ base, draft, ...(saved ? {
+          saved_draft: { id: revision.id, content: saved },
+          covered_revision_id: revision.id,
+          formal_head_id: revision.id,
+        } : {}) });
+      return reply({ stages: [{ name: "explanation", result: { items: originals } }] });
+    });
+    vi.stubGlobal("fetch", mock);
+    mountReportEditor();
+    fireEvent.change(await openLungReviewEditor(), { target: { value: "已定稿的 v1" } });
+    fireEvent.click(screen.getByRole("button", { name: "暂存草稿" }));
+    await screen.findByText("草稿已同步。");
+    fireEvent.click(screen.getByRole("button", { name: "保存版本" }));
+    await screen.findByText("人工 v1 已保存。");
+    if (path === "return from report") {
+      fireEvent.click(screen.getByRole("link", { name: "打开固定报告" }));
+      await screen.findByRole("dialog", { name: "报告预览" });
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      expect((await openLungReviewEditor() as HTMLTextAreaElement).value).toBe("已定稿的 v1");
+    }
+    fireEvent.click(screen.getByRole("link", { name: "离开工作区" }));
+    expect(screen.queryByRole("dialog", { name: "离开前处理草稿" })).toBeNull();
+    expect(await screen.findByText("记录页已打开")).toBeTruthy();
+    expect(mock.mock.calls.filter(([, options]) => options?.method)).toHaveLength(2);
+  },
+);
+
+it.each(["edit after sync", "rejected draft", "rejected formal save"] as const)(
+  "keeps the leave prompt with %s",
+  async scenario => {
+    vi.stubGlobal("fetch", vi.fn((path: string, options?: RequestInit) => {
+      if (path.endsWith("/draft") && options?.method === "PUT") {
+        return scenario === "rejected draft" ? reply({}, 422) : reply({ outcome: "applied", revision: 1 });
+      }
+      if (path.endsWith("/revisions") && options?.method === "POST") return reply({}, 403);
+      if (path.endsWith("/draft")) return reply({ base, draft: null });
+      if (path.endsWith("/revision-head")) return reply({ latest: null, source_digest: base });
+      return reply({ stages: [{ name: "explanation", result: { items: originals } }] });
+    }));
+    mountEditor();
+    const input = await openLungReviewEditor() as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: "仍需保护的复核" } });
+    fireEvent.click(screen.getByRole("button", { name: "暂存草稿" }));
+    if (scenario === "rejected draft") {
+      await screen.findByText(/同步请求被拒绝/);
+    } else {
+      await screen.findByText("草稿已同步。");
+      if (scenario === "edit after sync") {
+        fireEvent.change(input, { target: { value: "暂存后的新编辑" } });
+      } else {
+        fireEvent.click(screen.getByRole("button", { name: "保存版本" }));
+        await screen.findByText(/拒绝了保存请求/);
+      }
+    }
+    fireEvent.click(screen.getByRole("link", { name: "离开工作区" }));
+    const prompt = screen.getByRole("dialog", { name: "离开前处理草稿" });
+    if (scenario === "rejected formal save")
+      expect(within(prompt).getByText(/拒绝了保存请求/)).toBeTruthy();
+    expect(screen.queryByText("记录页已打开")).toBeNull();
+    expect(input.value).toBe(scenario === "edit after sync" ? "暂存后的新编辑" : "仍需保护的复核");
+  },
+);
+
 it.each([201, 403, 409, 500])(
   "ordinary page navigation after save returns %s",
   async (saveStatus) => {
@@ -815,7 +934,7 @@ it.each(["取消", "保存后继续", "放弃草稿并继续"])(
   },
 );
 
-it("explains why save-and-leave cannot silently skip a stale formal base", async () => {
+it("explains why save-and-open-history cannot silently skip a stale formal base", async () => {
   const draft = blank();
   draft.note = "已同步的旧基准草稿";
   const headContent: DraftContent = {items:Object.fromEntries(originals.map(o=>[o.reference,{text:o.text,opinion:"未复核",reason:""}])),note:"最新正式版本"};
@@ -829,10 +948,10 @@ it("explains why save-and-leave cannot silently skip a stale formal base", async
   mountEditor();
   await screen.findByText("草稿已同步。");
   await screen.findByText(/当前草稿基于较早版本/);
-  fireEvent.click(screen.getByRole("link",{name:"离开工作区"}));
-  fireEvent.click(screen.getByRole("button",{name:"保存后继续"}));
+  fireEvent.click(screen.getByRole("button",{name:"查看正式版本历史"}));
+  fireEvent.click(await screen.findByRole("button",{name:"保存后查看历史"}));
   expect(await screen.findByText(/请先核对最新正式版本/)).toBeTruthy();
-  expect(screen.getByRole("dialog",{name:"离开前处理草稿"})).toBeTruthy();
+  expect(screen.getByRole("dialog",{name:"切换历史前处理草稿"})).toBeTruthy();
   expect(mock.mock.calls.filter(([,options])=>options?.method==="POST")).toHaveLength(0);
   fireEvent.click(screen.getByRole("button",{name:/取\s*消/}));
   fireEvent.click(screen.getByRole("button",{name:"基于最新正式版本继续（保留当前输入）"}));

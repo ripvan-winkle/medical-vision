@@ -191,6 +191,12 @@ function DraftReview({
     };
   }
   const saveInstance = useRef(Symbol("draft-review"));
+  const unconfirmedFormalWrite = useRef<string | null>(null);
+  const writeScope = JSON.stringify([owner, runId]);
+  const trackFormalWrite = useCallback((unconfirmed: boolean) => {
+    if (unconfirmed || unconfirmedFormalWrite.current === writeScope)
+      unconfirmedFormalWrite.current = unconfirmed ? writeScope : null;
+  }, [writeScope]);
   const historySaveGeneration = useRef<number | null>(null);
   const historySaveOperation = useRef<number | null>(null);
   const historySourceGeneration = useRef<number | null>(null);
@@ -345,6 +351,7 @@ function DraftReview({
                 });
               setCurrent({ ...current, dirty: changed });
               setMode(changed ? "dirty" : "clean");
+              trackFormalWrite(false);
             }
           } else if (
             forceConflict ||
@@ -394,7 +401,7 @@ function DraftReview({
           setMode("unavailable");
       }
     },
-    [baseUrl, drafts, fetchJson, stableOriginals, owner, runId, setCurrent],
+    [baseUrl, drafts, fetchJson, stableOriginals, owner, runId, setCurrent, trackFormalWrite],
   );
   useEffect(() => {
     if (!active || !owner) return;
@@ -466,6 +473,7 @@ function DraftReview({
           savedDraftRevision: undefined,
         });
         setMode(changed ? "dirty" : "clean");
+        trackFormalWrite(false);
       }
     } catch (error) {
       if (
@@ -623,7 +631,8 @@ function DraftReview({
       }
       return true;
     }
-    const unsettled = () => tentativeRef.current || busy.current || readMarker(runId) || readSaveMarker(runId);
+    const unsettled = () => tentativeRef.current || busy.current ||
+      unconfirmedFormalWrite.current === writeScope || readMarker(runId) || readSaveMarker(runId);
     const showProtection = () => {
       destination.current = target;
       setHistoryError("");
@@ -672,7 +681,11 @@ function DraftReview({
         .finally(() => { verifyingNavigation.current = false; });
       return true;
     }
-    if (unsettled() || current.dirty || current.revision || current.pending) {
+    // Ordinary navigation preserves a synchronized draft. History and reanalysis
+    // still require their own verification before changing the working context.
+    const needsDraftDecision = current.revision > 0 &&
+      (opensHistory || target.kind === "reanalyze" || mode !== "clean");
+    if (unsettled() || current.dirty || needsDraftDecision || current.pending) {
       showProtection();
       return true;
     }
@@ -885,6 +898,7 @@ function DraftReview({
         return;
       }
       if (abandonedSave) saves.delete(runId);
+      trackFormalWrite(false);
       drafts.delete(runId);
       setHistoryPrompt(false);
       setConfirmDiscard(false);
@@ -1083,7 +1097,8 @@ function DraftReview({
       {formalStatus?.phase === "unknown" && <p role="alert">保存结果未知。{formalStatus.message}</p>}
       {formalStatus?.phase === "unavailable" && <p role="alert">正式版本服务暂不可用，草稿已保留。</p>}
       {formalStatus?.phase === "conflict" && <p role="alert">{formalStatus.message || "正式版本已变化，请返回人工复核核对最新版本。"}</p>}
-      {validateHistorySave && formalStatus?.phase === "ready" && formalStatus.message && formalStatus.message !== historyError &&
+      {(validateHistorySave || unconfirmedFormalWrite.current === writeScope) &&
+        formalStatus?.phase === "ready" && formalStatus.message && formalStatus.message !== historyError &&
         <p role="alert">{formalStatus.message}</p>}
       <Space wrap>
         {formalStatus?.phase === "unknown" && <Button onClick={() => void saveRef.current?.query()}>查询原保存结果</Button>}
@@ -1223,6 +1238,7 @@ function DraftReview({
             sourceVerified={originalsCurrent && latest?.base === entry.base}
             onHistorySaved={historySaved}
             onHistorySaveStatus={setFormalStatus}
+            onFormalWriteChange={trackFormalWrite}
             captureSaveProof={captureSaveProof}
             onConfirmedSave={confirmedSave}
             onStatusChange={onFormalStatusChange}

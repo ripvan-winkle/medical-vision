@@ -797,27 +797,39 @@ it("labels a signed no-hit with a frozen K7 local answer separately from a faile
 it("consumes a parent when its child is accepted pending and does not reuse it for the next question", async () => {
   const { MemoryRouter } = await import("react-router");
   const binding = { run_id: "run-1", base: "machine", body_key: "machine:key", label: "机器原稿" };
+  const paper = { display_id: "1", title: "合成气胸研究", version: "r1",
+    location: "第 1 页 · Results", url: "https://example.com/paper" };
+  const partial = "表现：研究记录了胸痛、气短和咳嗽。 [来源1]\n\n原因：本轮资料缺少气短机制。";
+  const provenance = "出处：合成作者《合成气胸研究》，第 1 页，Results（研究结果）段。 [来源1]";
   const original = { ...binding, status: "succeeded", id: "original", operation_id: "original-op",
-    question: "气胸有哪些症状？", requested_mode: "knowledge", executed_mode: "knowledge",
-    can_continue: true, vision_knowledge: true, answer: { text: "先前详细回答" } };
+    question: "气胸通常有什么表现，为什么可能气短？", requested_mode: "knowledge", executed_mode: "knowledge",
+    generation_contract: "five-label-v1", can_continue: true, vision_knowledge: true,
+    answer: { text: partial, zero_hits: false, literature: [{ ...paper, id: "first-cite" }] } };
   const sent: { key: string; body: Record<string, unknown> }[] = [];
   let complete = false;
   vi.stubGlobal("fetch", vi.fn((url: string, options?: RequestInit) => {
     if (url.endsWith("/followup-modes")) return json({ run_id: binding.run_id, invited_learning: true,
       composer: "five-label-v1", vision_knowledge: true, modes: { qwen: "isolated", knowledge: "isolated" } });
     if (url.endsWith("/revisions")) return json({ items: [], next_cursor: null });
+    if (url.includes("/followups/0/literature/next-cite?")) return json({
+      run_id: binding.run_id, turn_id: "0", body_key: binding.body_key,
+      citation: { ...paper, id: "next-cite", excerpt: "This study recorded chest pain, dyspnea and cough." },
+    });
     if (options?.method === "POST") {
       sent.push({ key: new Headers(options.headers).get("Idempotency-Key")!, body: JSON.parse(String(options.body)) });
       return json({ created: true });
     }
     const next = sent.map(({ key, body }, index) => ({ ...binding, id: String(index), operation_id: key,
       question: body.question, status: complete ? "succeeded" : "pending", vision_knowledge: true,
-      requested_mode: "knowledge", executed_mode: "knowledge", answer: complete ? { text: "完成了这轮续问" } : null }));
+      generation_contract: "five-label-v1", requested_mode: "knowledge", executed_mode: "knowledge",
+      answer: complete ? { text: provenance, zero_hits: false, literature: [{ ...paper, id: "next-cite" }] } : null }));
     if (url.endsWith("/record-followups")) return json({ record_id: "record", items: [original, ...next], next_cursor: null });
     return json({ ...binding, items: [original, ...next] });
   }));
   render(<MemoryRouter><Followups {...props} recordId="record" /></MemoryRouter>);
-  await screen.findByText("先前详细回答");
+  const answer = await screen.findByText(/表现：研究记录了胸痛、气短和咳嗽/);
+  expect(answer.textContent).toBe(partial);
+  expect(screen.queryByText("本轮没有可引用的文献。")).toBeNull();
   const continuation = await screen.findByRole("button", { name: "沿此轮续问" });
   fireEvent.click(continuation);
   const question = screen.getByRole("textbox", { name: "输入问题" });
@@ -827,7 +839,13 @@ it("consumes a parent when its child is accepted pending and does not reuse it f
   expect(sent[0].body.parent_operation_id).toBe("original-op");
   expect(screen.queryByRole("button", { name: "移除续问轮次" })).toBeNull();
   complete = true;
-  await screen.findByText("完成了这轮续问", {}, { timeout: 5000 });
+  const sourcedAnswer = await screen.findByText(provenance, {}, { timeout: 5000 });
+  expect(screen.getAllByRole("button", { name: "查看原文 1" })).toHaveLength(2);
+  const sourceTurn = sourcedAnswer.closest<HTMLElement>(".followup-turn")!;
+  fireEvent.click(within(sourceTurn).getByRole("button", { name: "查看原文 1" }));
+  const dialog = await screen.findByRole("dialog", { name: "本轮文献原文" });
+  await within(dialog).findByText("This study recorded chest pain, dyspnea and cough.");
+  fireEvent.click(within(dialog).getByRole("button", { name: /关闭|Close/ }));
   fireEvent.change(question, { target: { value: "胸腔积液和气胸在胸片上有何区别？" } });
   fireEvent.click(screen.getByRole("button", { name: "发送问题" }));
   await waitFor(() => expect(sent).toHaveLength(2));

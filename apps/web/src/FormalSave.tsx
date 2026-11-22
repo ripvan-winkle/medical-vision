@@ -50,6 +50,7 @@ type Props = {
   onHistorySaved: (content: DraftContent, operationId: string) => void;
   onStatusChange?: (status: string) => void;
   onHistorySaveStatus?: (status: FormalSaveStatus) => void;
+  onFormalWriteChange: (unconfirmed: boolean) => void;
   captureSaveProof: () => FrozenSave["proof"];
   onConfirmedSave: (
     frozen: FrozenSave,
@@ -97,6 +98,7 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
       onHistorySaved,
       onStatusChange,
       onHistorySaveStatus,
+      onFormalWriteChange,
       captureSaveProof,
       onConfirmedSave,
     },
@@ -250,18 +252,14 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
         headRefreshed = true;
         if (
           !signal.aborted &&
-          frozen &&
-          frozen.key === key &&
-          frozen.proof &&
-          receipt.revision &&
-          refreshed?.latest?.id === receipt.revision.id &&
-          refreshed.source_digest === frozen.body.source_digest
-        )
-          confirmedCallback.current(
-            frozen,
-            receipt.revision,
-            refreshed.source_digest,
-          );
+          refreshed &&
+          (refreshed.latest?.id ?? null) === (receipt.revision?.id ?? null) &&
+          (!frozen || refreshed.source_digest === frozen.body.source_digest)
+        ) {
+          onFormalWriteChange(false);
+          if (frozen?.key === key && frozen.proof && receipt.revision)
+            confirmedCallback.current(frozen, receipt.revision, refreshed.source_digest);
+        }
         if (signal.aborted) return;
         setState("ready");
         setMessage(savedMessage);
@@ -414,6 +412,7 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
         setMessage("无法准备保存操作，输入已保留，未发送请求。");
         return "无法准备保存操作，输入已保留，未发送请求。";
       }
+      onFormalWriteChange(true);
       if (!writeSaveMarker(runId, { owner, key: frozen.key })) {
         setMessage("无法记录保存操作，未发送请求。");
         return "无法记录保存操作，未发送请求。";
@@ -446,6 +445,7 @@ export const FormalSave = forwardRef<FormalSaveHandle, Props>(
       )
         return;
       inFlight.current = true;
+      onFormalWriteChange(true);
       setState("checking");
       try {
         const response = await request(
