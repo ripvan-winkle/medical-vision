@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
+from .followup_knowledge import FOLLOWUP_KNOWLEDGE_IDS
 from .followups import context
 from .identity import current, require_origin
 from .knowledge import KnowledgeError, load_entry
@@ -166,7 +167,7 @@ def resolve_source(run_id: uuid.UUID, body: SourceRequest, request: Request):
                         "references": [body.reference],
                     }
                 elif body.turn_id:
-                    if body.reference not in {f"K{i}" for i in range(1, 6)} or body.catalog_sha256 or body.display_sha256 or body.knowledge_mode:
+                    if body.reference not in FOLLOWUP_KNOWLEDGE_IDS or body.catalog_sha256 or body.display_sha256 or body.knowledge_mode:
                         raise HTTPException(422, "知识来源无效")
                     answer = conn.execute(text("SELECT answer FROM vision_followup_turns WHERE id=:turn AND owner_id=:owner AND run_id=:run AND body_key=:key AND status='succeeded' AND NOT deleted AND superseded_by IS NULL"), {"turn":body.turn_id,"owner":user["id"],"run":run_id,"key":scope["key"]}).scalar_one_or_none()
                     ks = [x for x in answer.get("knowledge_refs", []) if isinstance(x, dict) and x.get("reference") == body.reference] if isinstance(answer, dict) and body.reference in answer.get("references", []) else []

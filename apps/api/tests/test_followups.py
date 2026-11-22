@@ -1216,3 +1216,470 @@ def test_v66_official_vision_knowledge_fixture(monkeypatch):
     assert remote_result(client, binding, operation) == (None, "invalid_output")
     examples["failed"] = {**examples["failed"], "error_code": "UPSTREAM_UNAVAILABLE"}
     assert remote_result(client, binding, operation) == (None, "provider_error")
+
+
+def test_first_use_learning_in_one_record_with_scoped_qwen_and_signed_knowledge(ctx):
+    from datetime import UTC, datetime, timedelta
+
+    from medical_vision_api.e3_pilot_transport import QueryKeys
+    from medical_vision_api.explainer import ExplainerConfig
+    from medical_vision_api.research_generation import (
+        GenerationServices,
+        Grant,
+        GrantBook,
+        QwenAdapter,
+        payload_digest,
+    )
+    from medical_vision_api.vision_knowledge import KnowledgeClient, approval_digest
+
+    client, stranger = ctx["a"], ctx["b"]
+    run, unrelated, _ = ctx["runs"]
+    owner = client.get("/api/auth/me").json()["id"]
+    root = f"/api/research-runs/{run}"
+    unrelated_root = f"/api/research-runs/{unrelated}"
+    definition, criterion, measurement = ("什么是肿块", "多大才算肿块", "那这张有多大？")
+    publisher = "https://link.springer.com/chapter/10.1007/978-3-030-11149-6_5"
+
+    def request_turn(at, question, mode="local", base="machine"):
+        key = str(uuid.uuid4())
+        result = client.post(at + "/followups", headers={"Idempotency-Key": key}, json={
+            "base": base, "question": question, "mode": mode,
+            **({"generation_contract": "five-label-v1"} if mode != "local" else {}),
+        })
+        if result.status_code != 202:
+            return result
+        return next(row for row in client.get(at + "/record-followups").json()["items"] if row["operation_id"] == key)
+
+    no_service = client.get(root + "/followup-modes").json()
+    assert no_service["modes"] == {"qwen": "not_configured", "knowledge": "not_configured"}
+    local = request_turn(root, definition)
+    assert local["answer"]["references"] == ["K5"] and "局灶性团块" in local["answer"]["text"]
+    assert "0.9000" not in local["answer"]["text"]
+    common = request_turn(root, criterion)
+    assert common["answer"]["references"] == ["K6"] and "大于 3 厘米（30 毫米）" in common["answer"]["text"]
+    source_url = f"{root}/followups/{common['id']}/knowledge/K6"
+    response = client.get(source_url).json()["snapshot"]
+    assert response["entry"]["source"]["url"] == publisher
+    assert "measuring >3 cm" in response["entry"]["excerpt"]["text"]
+    assert stranger.get(source_url).status_code == 404
+    saved = client.post(root + "/summary-sources", json={
+        "kind": "knowledge", "base": "machine", "turn_id": common["id"], "reference": "K6",
+    }).raise_for_status().json()["source"]
+    assert saved["knowledge_refs"] == [response]
+    here = request_turn(root, measurement)
+    assert "没有影像尺寸或直径的测量值" in here["answer"]["text"] and here["answer"]["references"] == ["E5"]
+    assert "厘米" not in here["answer"]["text"]
+    assert request_turn(root, "那多大才算？")["answer"]["references"] == ["K6"]
+    assert request_turn(unrelated_root, "那多大才算？")["answer"]["references"] == []
+    assert request_turn(root, "什么是气胸")["answer"]["references"] == ["K4"]
+    missing = request_turn(root, "多大才算气胸")
+    assert "没有给出「气胸」可引用的尺寸界限" in missing["answer"]["text"]
+    assert missing["answer"]["references"] == ["K4"]
+
+    qwen_wire = {"question": definition, "evidence": [evidence_items([None] * 5)[4]]}
+    qwen_size_wire = {**qwen_wire, "question": criterion}
+    rag_wire = {"question": definition, "labels": ["E5"]}
+    rag_size_wire = {**rag_wire, "question": criterion}
+    calls = []
+    formal = json.loads((Path(__file__).parent / "fixtures/vision-knowledge-v66-contract.json").read_bytes())
+    receipt = formal["response_examples"]["complete"]
+    source = dict(formal["response_examples"]["citation_get"])
+    excerpt = source.pop("excerpt")
+    source.pop("operation_id")
+    source.pop("citation_id")
+    source.update(label="E5", title="合成 E5 学习资料")
+    parent = None
+    saved_citations = {}
+    qwen_comparator, rag_case = ">", "approved"
+    supported_excerpt = "A mass is defined as an opacity (solid or partly solid) measuring >3 cm"
+
+    def fake_qwen(request):
+        messages = json.loads(request.content)["messages"]
+        payload = json.loads(messages[1]["content"])
+        if payload["question"] == criterion:
+            assert "严格比较符" in messages[0]["content"] and payload == qwen_size_wire
+            calls.append("qwen-size")
+            answer = {"kind": "term_size", "reference": "E5", "comparator": qwen_comparator, "value": 30,
+                      "unit": "mm", "scope": "pulmonary-imaging-terminology"}
+        else:
+            assert "通用术语" in messages[0]["content"] and payload == qwen_wire
+            calls.append("qwen-definition")
+            answer = {"kind": "concepts", "concepts": [{"reference": "E5", "text": "合成术语说明。"}], "literature": []}
+        return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {"content": json.dumps(answer)}}]})
+
+    def fake_knowledge(request):
+        nonlocal parent
+        assert request.headers["x-vision-actor"] != owner and request.headers["x-vision-run"] != run
+        if request.method == "POST":
+            payload = json.loads(request.content)
+            operation = payload.pop("operation_id")
+            threshold = payload["question"] == criterion
+            assert payload == (rag_size_wire | {"parent_operation_id": parent} if threshold else rag_wire)
+            if not threshold:
+                parent = operation
+            calls.append("knowledge-size" if threshold else "knowledge-definition")
+            operation_receipt = {**receipt, "operation_id": operation, "parent_operation_id": payload.get("parent_operation_id"),
+                                 "retrieval_executed": not threshold, "retrieval_source": "parent_recheck" if threshold else "milvus"}
+            if threshold and rag_case == "no_hit":
+                return httpx.Response(200, json={**operation_receipt, "citations": [], "retrieval_status": "no_hit",
+                                                 "provider_admissions": 0, "response": "没有引文，但据说约 25 毫米。"})
+            answer = "根据获准合成资料的术语说明。 [来源1]"
+            passage = excerpt
+            meta = dict(source)
+            if threshold:
+                answer = "局灶性肺部阴影直径大于 30 毫米时称为肿块。 [来源1]"
+                passage = supported_excerpt
+                meta.update(source_url=publisher, title="CT Diagnosis and Management of Focal Lung Disease")
+                if rag_case == "wrong_comparator":
+                    answer = "局灶性肺部阴影直径 ≥30 毫米时称为肿块。 [来源1]"
+                if rag_case == "wrong_passage":
+                    passage = "A mass is defined as an opacity measuring ≥3 cm."
+                if rag_case == "unapproved_source":
+                    meta["source_url"] = "https://example.org/other-source"
+            meta["excerpt_sha256"] = hashlib.sha256(passage.encode()).hexdigest()
+            signed_bytes = json.dumps([operation, meta], ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+            signed_source = {**meta, "citation_id": hashlib.sha256(signed_bytes).hexdigest()}
+            saved_citations[operation] = (signed_source, passage)
+            return httpx.Response(200, json={**operation_receipt, "response": answer,
+                                           "answer_sha256": hashlib.sha256(answer.encode()).hexdigest(),
+                                           "citations": [signed_source]})
+        operation, citation_id = request.url.path.split("/")[-3::2]
+        signed_source, passage = saved_citations[operation]
+        assert citation_id == signed_source["citation_id"]
+        calls.append("source")
+        return httpx.Response(200, json={**signed_source, "operation_id": operation, "excerpt": passage})
+
+    until = datetime.now(UTC) + timedelta(minutes=3)
+    services = GenerationServices(
+        GrantBook([
+            Grant(owner, run, "qwen", "followup", payload_digest(qwen_wire), until),
+            Grant(owner, run, "knowledge", "followup", approval_digest(rag_wire), until),
+            Grant(owner, run, "knowledge", "revisit", "", until),
+            *[Grant(owner, run, "qwen", "followup", payload_digest(qwen_size_wire), until) for _ in range(2)],
+            *[Grant(owner, run, "knowledge", "followup",
+                    approval_digest(rag_size_wire, parent_digest=approval_digest(rag_wire)), until) for _ in range(5)],
+        ]),
+        qwen=QwenAdapter(ExplainerConfig("https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen3.8-flash", "fixture"),
+                         transport=httpx.MockTransport(fake_qwen)),
+        five_label_followups=True,
+        five_label_targets=frozenset({(owner, run), (owner, unrelated)}),
+        vision_knowledge=KnowledgeClient(
+            QueryKeys("isolated-first-use", b"s"*32, b"t"*32, frozenset({uuid.UUID(owner)}), 53761),
+            httpx.MockTransport(fake_knowledge),
+        ),
+    )
+    ctx["app"].state.generation_services = services
+    assert client.get(root + "/followup-modes").json()["modes"] == {"qwen": "isolated", "knowledge": "isolated"}
+    assert client.get(unrelated_root + "/followup-modes").json()["modes"] == {
+        "qwen": "approval_required", "knowledge": "approval_required",
+    }
+    assert request_turn(root, criterion, "knowledge").status_code == 409
+    qwen = request_turn(root, definition, "qwen")
+    closed_size = request_turn(root, criterion, "qwen")
+    def measurement_after_online():
+        before = calls[:]
+        measured = request_turn(root, measurement)
+        assert "executed_mode" not in measured and measured["answer"]["focus"] == "E5"
+        assert measured["answer"]["references"] == ["E5"]
+        assert "本图结果" in measured["answer"]["text"]
+        assert "没有影像尺寸或直径的测量值" in measured["answer"]["text"]
+        evidence = client.get(root + "/followup-sources/E5", params={
+            "base": "machine", "body_key": measured["body_key"],
+        }).raise_for_status().json()
+        assert evidence["evidence"]["reference"] == "E5" and evidence["run_id"] == run
+        assert calls == before
+
+    measurement_after_online()
+    rag = request_turn(root, definition, "knowledge")
+    open_size = request_turn(root, criterion, "knowledge")
+    measurement_after_online()
+    assert request_turn(unrelated_root, measurement)["answer"]["focus"] is None
+    revised = client.post(root + "/revisions", json={
+        "base_revision_id": None, "source_digest": client.get(root + "/revision-head").json()["source_digest"],
+        "items": {f"E{i}": {"text": None, "opinion": "未复核", "reason": ""} for i in range(1, 6)}, "note": "隔离正文",
+    }, headers={"Idempotency-Key": str(uuid.uuid4())}).raise_for_status().json()["revision"]["id"]
+    assert request_turn(root, measurement, base=revised)["answer"]["focus"] is None
+    assert [(row["executed_mode"], row["generation_origin"]) for row in (qwen, closed_size, rag, open_size)] == [
+        ("qwen", "isolated"), ("qwen", "isolated"), ("knowledge", "isolated"), ("knowledge", "isolated"),
+    ]
+    assert closed_size["answer"]["references"] == ["K6"]
+    assert open_size["answer"]["literature"][0]["url"] == publisher
+    assert "严格大于 30 mm" in open_size["answer"]["text"]
+    for record, expected in ((rag, excerpt), (open_size, supported_excerpt)):
+        citation = record["answer"]["literature"][0]
+        source_path = f"{root}/followups/{record['id']}/literature/{citation['id']}"
+        found = client.get(source_path, params={"base": "machine", "body_key": record["body_key"]})
+        assert found.json()["citation"]["excerpt"] == expected
+    qwen_comparator = ">="
+    failed = request_turn(root, criterion, "qwen")
+    assert (failed["status"], failed["error_code"], failed["answer"]) == ("failed", "invalid_output", None)
+    for rag_case in ("wrong_comparator", "wrong_passage", "unapproved_source"):
+        failed = request_turn(root, criterion, "knowledge")
+        assert (failed["status"], failed["error_code"], failed["answer"]) == ("failed", "invalid_output", None)
+    rag_case = "no_hit"
+    insufficient = request_turn(root, criterion, "knowledge")
+    assert insufficient["answer"]["zero_hits"] and not insufficient["answer"]["literature"]
+    assert "缺少可引用的尺寸界限" in insufficient["answer"]["text"]
+    assert "25" not in insufficient["answer"]["text"]
+    before = calls[:]
+    for mode in ("qwen", "knowledge"):
+        assert request_turn(root, measurement, mode).status_code == 422
+        turn = request_turn(root, measurement)
+        assert "executed_mode" not in turn and not turn["answer"]["references"]
+    assert calls == before
+    assert calls[:5] == ["qwen-definition", "qwen-size", "knowledge-definition", "knowledge-size", "source"]
+    assert client.get(source_url).json()["snapshot"] == response
+
+
+def test_qwen_definition_rejection_is_sanitized_in_storage_and_duplicate_does_not_send(ctx):
+    from datetime import UTC, datetime, timedelta
+
+    from medical_vision_api.explainer import ExplainerConfig
+    from medical_vision_api.research_generation import (
+        GenerationServices,
+        Grant,
+        GrantBook,
+        QwenAdapter,
+        payload_digest,
+    )
+
+    owner = ctx["a"].get("/api/auth/me").json()["id"]
+    run = ctx["runs"][0]
+    payload = {"question": "什么是肿块", "evidence": [evidence_items([None] * 5)[4]]}
+    responses = [
+        ({"finish_reason": "length", "message": {"content": "constructed-outside-log"}}, "provider_finish"),
+        ({"finish_reason": "stop", "message": {"content": "{constructed-outside-log"}}, "provider_content_json"),
+        ({"finish_reason": "stop", "message": {"content": json.dumps({
+            "kind": "concepts", "concepts": [{"reference": "E5", "text": "肿块大于 3 cm。"}], "literature": [],
+        })}}, "concept_number"),
+    ]
+    seen = []
+
+    def provider(request):
+        messages = json.loads(request.content)["messages"]
+        assert json.loads(messages[1]["content"]) == payload
+        assert "尺寸界限留给专门追问" in messages[0]["content"]
+        pick = len(seen)
+        seen.append(pick)
+        return httpx.Response(200, json={"choices": [responses[pick][0]]})
+
+    until = datetime.now(UTC) + timedelta(minutes=1)
+    services = GenerationServices(
+        GrantBook(Grant(owner, run, "qwen", "followup", payload_digest(payload), until) for _ in responses),
+        qwen=QwenAdapter(
+            ExplainerConfig("https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen3.8-flash", "fixture"),
+            transport=httpx.MockTransport(provider),
+        ),
+        five_label_followups=True, five_label_targets=frozenset({(owner, run)}),
+    )
+    ctx["app"].state.generation_services = services
+    root = f"/api/research-runs/{run}/followups"
+    request_body = {"base": "machine", "mode": "qwen", "generation_contract": "five-label-v1",
+                    "question": payload["question"]}
+    for _, expected in responses:
+        headers = {"Idempotency-Key": str(uuid.uuid4())}
+        sent = ctx["a"].post(root, headers=headers, json=request_body).raise_for_status().json()
+        assert ctx["a"].post(root, headers=headers, json=request_body).json() == {
+            "id": sent["id"], "created": False,
+        }
+        with ctx["engine"].connect() as conn:
+            status, public, answer, revision = conn.execute(text("""
+                SELECT status,error_code,answer,generation FROM vision_followup_turns WHERE id=:id
+            """), {"id": sent["id"]}).one()
+        assert (status, public, answer) == ("failed", "invalid_output", None)
+        assert revision == {
+            "contract": "five-label-v1", "payload": payload, "origin": "isolated",
+            "executed_mode": "qwen", "rejection_detail": expected,
+        }
+        rows = ctx["a"].get(root).json()["items"]
+        assert "rejection_detail" not in next(row for row in rows if row["id"] == sent["id"])
+    assert seen == [0, 1, 2]
+
+
+@pytest.mark.parametrize("disallowed", [
+    "至少 30 毫米", "大于等于 3 厘米", "≥30 mm", "3 cm 及以上", "30 毫米以上",
+    "30mm 及其以上", "三十毫米以上", "3 cm（即 30 毫米）及以上", "未超过 3 厘米", "大于 20 毫米",
+])
+def test_size_claim_rejects_inclusive_or_mismatched_boundary_even_with_strict_claim(disallowed):
+    from medical_vision_api.vision_knowledge import validated_size_text
+
+    assert validated_size_text(f"直径大于 3 厘米。另一界限为{disallowed}。") is None
+    assert validated_size_text("直径严格大于 3 厘米。以上内容仅供健康科普。") is not None
+
+
+@pytest.mark.parametrize("frozen", [False, True], ids=["constructed-matrix", "frozen-exact-bytes"])
+def test_failed_threshold_recovers_original_signed_receipt_only(ctx, frozen):
+    from dataclasses import replace
+    from datetime import UTC, datetime, timedelta
+
+    from medical_vision_api.e3_pilot_transport import QueryKeys
+    from medical_vision_api.mass_size import MASS_SIZE
+    from medical_vision_api.research_generation import (
+        GenerationServices,
+        Grant,
+        GrantBook,
+    )
+    from medical_vision_api.vision_knowledge import KnowledgeClient, approval_digest
+
+    client, stranger = ctx["a"], ctx["b"]
+    run, unrelated, _ = ctx["runs"]
+    owner = client.get("/api/auth/me").json()["id"]
+    root = f"/api/research-runs/{run}"
+    base = "machine"
+    body_key = client.get(root + "/followups").json()["body_key"]
+    question = "多大才算肿块"
+    formal = json.loads((Path(__file__).parent / "fixtures/vision-knowledge-v66-contract.json").read_bytes())
+    if frozen:
+        fixture_dir = os.environ.get("VISION_THRESHOLD_RECEIPT_FIXTURES")
+        if not fixture_dir:
+            pytest.skip("requires approved, locally frozen threshold receipts")
+        folder = Path(fixture_dir)
+        raw_receipt, raw_citation = [(folder / f"owner-knowledge-threshold-original-{name}.json").read_bytes()
+                                    for name in ("upstream", "citation")]
+        receipt, metadata = json.loads(raw_receipt), json.loads(raw_citation)
+        op = uuid.UUID(receipt["operation_id"])
+        parent = uuid.UUID(receipt["parent_operation_id"])
+    else:
+        op, parent = uuid.uuid4(), uuid.uuid4()
+        excerpt = MASS_SIZE["excerpt"]["text"]
+        meta = {k: v for k, v in formal["response_examples"]["citation_get"].items()
+                if k not in {"operation_id", "citation_id", "excerpt"}}
+        meta.update(label="E5", source_url=MASS_SIZE["source"]["url"],
+                    excerpt_sha256=hashlib.sha256(excerpt.encode()).hexdigest())
+        digest = hashlib.sha256(json.dumps([str(op), meta], sort_keys=True, ensure_ascii=False,
+                                           separators=(",", ":")).encode()).hexdigest()
+        source = meta | {"citation_id": digest}
+        metadata = source | {"operation_id": str(op), "excerpt": excerpt}
+        answer = "肺部术语界限大于 3 厘米。 [来源1]\n\n以上内容仅供健康科普。"
+        receipt = formal["response_examples"]["complete"] | {
+            "operation_id": str(op), "parent_operation_id": str(parent), "response": answer,
+            "answer_sha256": hashlib.sha256(answer.encode()).hexdigest(), "citations": [source],
+            "retrieval_executed": False, "retrieval_source": "parent_recheck",
+        }
+        raw_receipt, raw_citation = json.dumps(receipt).encode(), json.dumps(metadata).encode()
+
+    calls = []
+    scenario = "valid"
+    receipt_path = f"/api/v1/vision-knowledge/operations/{op}"
+    citation_path = f"{receipt_path}/citations/{metadata['citation_id']}"
+
+    def provider(request):
+        assert request.method == "GET" and request.content == b""
+        assert request.url.port == 53761 and not request.url.query
+        for field, value in scope.items():
+            assert request.headers[f"x-vision-{field}"] == value
+        calls.append(request.url.path)
+        if request.url.path == receipt_path:
+            if scenario == "denied":
+                return httpx.Response(403)
+            if scenario == "wrong_operation":
+                return httpx.Response(200, json=receipt | {"operation_id": str(uuid.uuid4())})
+            if scenario == "wrong_parent":
+                return httpx.Response(200, json=receipt | {"parent_operation_id": str(uuid.uuid4())})
+            if scenario == "source_missing":
+                return httpx.Response(200, json=receipt | {"citations": []})
+            if scenario == "no_hit":
+                return httpx.Response(200, json=receipt | {"citations": [], "provider_admissions": 0, "retrieval_status": "no_hit"})
+            return httpx.Response(200, content=raw_receipt)
+        assert request.url.path == citation_path
+        if scenario == "changed_excerpt":
+            return httpx.Response(200, json=metadata | {"excerpt": "替换的原文。"})
+        return httpx.Response(200, content=raw_citation)
+
+    service_client = KnowledgeClient(
+        QueryKeys("isolated-receipt", b"s" * 32, b"t" * 32, frozenset({uuid.UUID(owner)}), 53761),
+        httpx.MockTransport(provider),
+    )
+    owner_id, run_id = uuid.UUID(owner), uuid.UUID(run)
+    record = client.get(root).json()["record_id"]
+    scope = service_client.scope(owner_id, record, run_id, body_key)
+    until = datetime.now(UTC) + timedelta(minutes=3)
+    services = GenerationServices(
+        GrantBook([Grant(owner, run, "knowledge", "revisit", "", until)]),
+        five_label_followups=True, five_label_targets=frozenset({(owner, run)}), vision_knowledge=service_client,
+    )
+    ctx["app"].state.generation_services = services
+    parent_payload = {"operation_id": str(parent), "question": "什么是肿块", "labels": ["E5"]}
+    parent_binding = {"scope": scope, "payload": parent_payload, "parent_digest": None, "dispatched": True}
+    binding = {
+        "scope": scope, "dispatched": True, "parent_digest": approval_digest(parent_payload),
+        "payload": {"operation_id": str(op), "question": question, "labels": ["E5"], "parent_operation_id": str(parent)},
+    }
+    turn, first = uuid.uuid4(), uuid.uuid4()
+    previous_finished_at = datetime.now(UTC) - timedelta(minutes=2)
+
+    def insert(turn_id, op_id, binding, status, answer=None, error=None):
+        generation = {"contract": "five-label-v1", "vision_knowledge": binding, "executed_mode": "knowledge", "origin": "isolated"}
+        with ctx["engine"].begin() as conn:
+            conn.execute(text("""
+                INSERT INTO vision_followup_turns
+                    (id,operation_id,owner_id,run_id,body_key,fingerprint,question,status,answer,error_code,
+                     requested_mode,generation,finished_at)
+                VALUES (:id,:op,:owner,:run,:body,:fingerprint,:question,:status,CAST(:answer AS jsonb),:error,
+                        'knowledge',CAST(:generation AS jsonb),:finished)
+            """), {"id": turn_id, "op": op_id, "owner": owner, "run": run, "body": body_key,
+                   "fingerprint": hashlib.sha256(str(op_id).encode()).hexdigest(), "question": binding["payload"]["question"],
+                   "status": status, "answer": json.dumps(answer) if answer is not None else None,
+                   "error": error, "generation": json.dumps(generation), "finished": previous_finished_at})
+
+    insert(first, parent, parent_binding, "succeeded", {"text": "冻结首轮。", "references": [], "zero_hits": False})
+    insert(turn, op, binding, "failed", error="invalid_output")
+    params = {"base": base, "body_key": body_key}
+    path = f"{root}/followup-receipts/{op}"
+    action = {"X-Vision-Receipt-Action": "recover-failed"}
+    recover = params | {"recover_failed": "true"}
+    ordinary = client.get(path, params=params).json()
+    assert ordinary["status"] == "failed" and ordinary["turn"]["can_recover_receipt"]
+    assert client.get(path, params=recover).status_code == 403
+    assert stranger.get(path, params=recover, headers=action).status_code == 404
+    assert client.get(path.replace(run, unrelated), params=recover, headers=action).status_code in (404, 409)
+    assert client.get(path, params=recover | {"body_key": "wrong"}, headers=action).status_code == 409
+    assert not calls
+
+    if not frozen:
+        with ctx["engine"].begin() as conn:
+            conn.execute(text("""
+                UPDATE vision_followup_turns SET generation=jsonb_set(generation, '{vision_knowledge,dispatched}', 'false')
+                WHERE id=:id
+            """), {"id": turn})
+        assert client.get(path, params=recover, headers=action).status_code == 409
+        with ctx["engine"].begin() as conn:
+            conn.execute(text("""
+                UPDATE vision_followup_turns SET generation=jsonb_set(generation, '{vision_knowledge,dispatched}', 'true')
+                WHERE id=:id
+            """), {"id": turn})
+        assert client.get(path.replace(str(op), str(parent)), params=recover, headers=action).status_code == 409
+        ctx["app"].state.generation_services = replace(services, grants=GrantBook())
+        assert client.get(path, params=recover, headers=action).status_code == 403
+        ctx["app"].state.generation_services = services
+        with ctx["engine"].begin() as conn:
+            conn.execute(text("UPDATE vision_followup_turns SET deleted=true WHERE id=:id"), {"id": first})
+        assert client.get(path, params=recover, headers=action).status_code == 409
+        assert not calls
+        with ctx["engine"].begin() as conn:
+            conn.execute(text("UPDATE vision_followup_turns SET deleted=false WHERE id=:id"), {"id": first})
+        for scenario in ("wrong_operation", "wrong_parent", "source_missing", "no_hit", "changed_excerpt"):
+            invalid = client.get(path, params=recover, headers=action).raise_for_status().json()
+            assert invalid["status"] == "failed" and invalid["turn"]["error_code"] == "invalid_output"
+            assert "receipt_recovery" not in invalid["turn"]
+        scenario = "denied"
+        assert client.get(path, params=recover, headers=action).status_code == 403
+        with ctx["engine"].connect() as conn:
+            assert conn.execute(text("SELECT finished_at FROM vision_followup_turns WHERE id=:id"),
+                                {"id": turn}).scalar_one() == previous_finished_at
+        calls.clear()
+
+    scenario = "valid"
+    result = client.get(path, params=recover, headers=action).raise_for_status().json()["turn"]
+    assert result["id"] == str(turn) and result["operation_id"] == str(op)
+    assert result["status"] == "succeeded" and result["error_code"] is None
+    assert result["receipt_recovery"]["original_error_code"] == "invalid_output"
+    assert datetime.fromisoformat(result["receipt_recovery"]["original_finished_at"]) == previous_finished_at
+    assert "据本轮引用整理" in result["answer"]["text"]
+    assert "严格大于 30 mm" in result["answer"]["text"] and "恰好 30 mm 未达到" in result["answer"]["text"]
+    assert "生成建议" not in result["answer"]["text"]
+    cite_url = f"{root}/followups/{turn}/literature/{metadata['citation_id']}"
+    assert client.get(cite_url, params=params).raise_for_status().json()["citation"]["excerpt"] == metadata["excerpt"]
+    assert client.get(path, params=recover, headers=action).json()["turn"] == result
+    assert calls == [receipt_path, citation_path, citation_path]
+    assert len(client.get(root + "/record-followups").json()["items"]) == 2

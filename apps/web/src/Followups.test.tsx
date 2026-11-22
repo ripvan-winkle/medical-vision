@@ -730,3 +730,34 @@ it("shows Qwen terminology separately from local image scores and keeps the term
   expect(within(single).queryByRole("region", { name: "获准文献" })).toBeNull();
   expect(within(within(mixed).getByRole("region", { name: "本图数值" })).getByText(/0.7/)).toBeTruthy();
 });
+
+it("shows unavailable modes before input and submits current-image measurement locally without changing the switch", async () => {
+  const { MemoryRouter } = await import("react-router");
+  const base = { run_id: "run-1", base: "machine", body_key: "machine:key", label: "机器原稿" };
+  const posts: Record<string, unknown>[] = [];
+  vi.stubGlobal("fetch", vi.fn((url: string, options?: RequestInit) => {
+    if (url.endsWith("/followup-modes")) return json({
+      run_id: base.run_id, composer: "five-label-v1", vision_knowledge: true,
+      modes: { qwen: "approval_required", knowledge: "not_configured" },
+    });
+    if (url.endsWith("/record-followups")) return json({ record_id: "record", items: [], next_cursor: null });
+    if (url.endsWith("/revisions")) return json({ items: [], next_cursor: null });
+    if (options?.method === "POST") {
+      posts.push(JSON.parse(String(options.body)));
+      return json({ id: "size", created: true });
+    }
+    return json({ ...base, items: [] });
+  }));
+  render(<MemoryRouter><Followups {...props} recordId="record" /></MemoryRouter>);
+  const toggle = await screen.findByRole("switch", { name: "知识增强" });
+  expect(await screen.findByText(/本轮|当前模式尚无有效发送许可/, { selector: "p[role=status]" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "先用本机资料与规则" })).toBeTruthy();
+  fireEvent.click(toggle);
+  expect(await screen.findByText(/知识增强服务尚未配置/)).toBeTruthy();
+  const question = "那这张有多大？";
+  fireEvent.change(screen.getByRole("textbox", { name: "输入问题" }), { target: { value: question } });
+  expect(screen.getByText("本轮尺寸问题由本机资料与规则核对。")).toBeTruthy();
+  expect(toggle.getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: "发送问题" }));
+  await waitFor(() => expect(posts).toEqual([{ question, base: "machine", body_key: "machine:key" }]));
+});

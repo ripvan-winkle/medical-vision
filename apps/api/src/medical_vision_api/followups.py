@@ -15,7 +15,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from . import draft_followup_bases, vision_knowledge
 from .comparison_followups import answer_comparison, comparison_references
 from .cursors import decode_cursor, encode_cursor
-from .followup_knowledge import answer_question
+from .followup_intent import mass_size_requested, size_intent
+from .followup_knowledge import FOLLOWUP_KNOWLEDGE_IDS, answer_question
 from .followup_quotes import Quote, body_label, freeze_quotes, public_quotes, scope_base
 from .identity import COOKIE, current, require_origin
 from .identity import digest as session_digest
@@ -28,6 +29,7 @@ from .research_generation import (
     followup_payload,
     generated_followup,
     ordered_references,
+    term_question,
 )
 from .review_drafts import owned_base, owned_record
 from .revisions import source_snapshot
@@ -194,6 +196,8 @@ def view_turn(row):
             "vision_knowledge": True,
             "can_continue": row["status"] == "succeeded" and not answer["zero_hits"],
             "knowledge_source": (generation.get("receipt") or {}).get("retrieval_source"),
+            **({"can_recover_receipt": True} if vision_knowledge.recoverable_threshold(row, binding) else {}),
+            **({"receipt_recovery": generation["receipt_recovery"]} if generation.get("receipt_recovery") else {}),
         } if binding else {}),
         "answer": answer,
         **({"generation_contract": FIVE_LABEL_CONTRACT} if five_label else {}),
@@ -239,7 +243,7 @@ def generate(
             }
         elif sample_answer is not None:
             value = sample_answer
-        elif comparison := (snapshot.get("generation") or {}).get("comparison_references"):
+        elif not size_intent(question) and (comparison := (snapshot.get("generation") or {}).get("comparison_references")):
             value = answer_comparison(
                 comparison, snapshot["evidence"], sample,
                 annotation_only=not comparison_references(question),
@@ -256,7 +260,7 @@ def generate(
         knowledge_refs = value.get("knowledge_refs", [])
         if not isinstance(knowledge_refs, list) or any(
             not isinstance(x, dict)
-            or x.get("reference") not in {f"K{i}" for i in range(1, 6)}
+            or x.get("reference") not in FOLLOWUP_KNOWLEDGE_IDS
             or not isinstance(x.get("entry"), dict)
             or x["entry"].get("knowledge_id") != x["reference"]
             or not isinstance(x.get("catalog_sha256"), str)
@@ -337,7 +341,7 @@ def read_knowledge_snapshot(
     base: str = "machine",
 ):
     user = current(request)
-    if reference not in {f"K{i}" for i in range(1, 6)}:
+    if reference not in FOLLOWUP_KNOWLEDGE_IDS:
         raise HTTPException(404, "引用不存在")
     try:
         with request.app.state.engine.connect() as conn:
@@ -568,6 +572,12 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
         if prior["fingerprint"] != fingerprint:
             raise HTTPException(409, "操作标识与请求不一致")
         return scope, prior["id"], False, None, question
+    mass_size = mass_size_requested(question)
+    if mode != "local" and size_intent(question) and (
+        not mass_size or not services or not services.five_label_for(user["id"], run_id)
+        or mode == "knowledge" and not services.vision_knowledge
+    ):
+        raise HTTPException(422, "这类尺寸问题由本机资料与规则核对")
     if scope.get("read_only") and retry_id is None:
         raise HTTPException(409, "旧草稿会话只读，请选择当前正文")
     if retry_id is not None and (
@@ -604,10 +614,23 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
               AND requested_mode='local' AND NOT deleted AND superseded_by IS NULL
             ORDER BY created_at DESC,id DESC LIMIT 1
         """), {"owner": user["id"], "run": run_id, "key": scope["key"]}).mappings().first()
-    previous = reference or next((
+    explicit_focus = reference or next((
         quote["reference"] for quote in frozen_quotes
         if quote["run_id"] == str(run_id) and quote["body_key"] == scope["key"] and quote["kind"] == "body"
-    ), None) or (latest["focus"] if latest else None)
+    ), None)
+    previous = explicit_focus or (latest["focus"] if latest else None)
+    if mode == "local" and size_intent(question) == "image_measurement":
+        recent_focus = conn.execute(text("""
+            SELECT COALESCE(focus, CASE
+                WHEN generation->'receipt'->>'retrieval_status'='hit'
+                  AND jsonb_array_length(generation->'vision_knowledge'->'payload'->'labels')=1
+                THEN generation->'vision_knowledge'->'payload'->'labels'->>0 END)
+            FROM vision_followup_turns
+            WHERE owner_id=:owner AND run_id=:run AND body_key=:key AND status='succeeded'
+              AND NOT deleted AND superseded_by IS NULL
+            ORDER BY created_at DESC,id DESC LIMIT 1
+        """), {"owner": user["id"], "run": run_id, "key": scope["key"]}).scalar_one_or_none()
+        previous = explicit_focus or recent_focus
     generation = None
     if mode == "local":
         if retry_id is not None:
@@ -616,7 +639,7 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
             prior_refs = (latest["refs"] or []) if latest else []
             inherited = prior_refs if reference is None or reference in prior_refs else []
             comparison = comparison_references(question, inherited)
-        if comparison:
+        if comparison and not size_intent(question):
             generation = {"comparison_references": comparison}
     else:
         if retry_id is not None:
@@ -624,6 +647,20 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
                           if key in original["generation"]}
         elif rag:
             labels = list(dict.fromkeys(([reference] if reference else []) + ordered_references(question)))
+            if mass_size:
+                first = conn.execute(text("""
+                    SELECT operation_id, question FROM vision_followup_turns
+                    WHERE owner_id=:owner AND run_id=:run AND body_key=:key
+                      AND status='succeeded' AND NOT deleted AND superseded_by IS NULL
+                      AND (CAST(:parent AS uuid) IS NULL OR operation_id=:parent)
+                      AND generation->'vision_knowledge'->'payload'->'labels' = '["E5"]'::jsonb
+                      AND generation->'vision_knowledge'->'payload'->>'parent_operation_id' IS NULL
+                      AND answer->>'zero_hits'='false'
+                    ORDER BY created_at DESC,id DESC LIMIT 1
+                """), {"owner": user["id"], "run": run_id, "key": scope["key"], "parent": parent}).mappings().first()
+                if not first or not term_question(first["question"]) or size_intent(first["question"]):
+                    raise HTTPException(409, "请先在当前正文用知识增强询问肿块的定义")
+                parent = first["operation_id"]
             binding = vision_knowledge.prepare(
                 conn, services, user["id"], owned_record(conn, run_id, user["id"]), run_id, scope["key"],
                 operation_id, question, labels, parent,
@@ -760,8 +797,13 @@ def check_knowledge_revisit(conn, services, owner, run, binding, still_bound):
 
 
 @router.get("/research-runs/{run_id}/followup-receipts/{operation_id}")
-def read_followup_receipt(run_id: uuid.UUID, operation_id: uuid.UUID, request: Request, base: str, body_key: str):
+def read_followup_receipt(
+    run_id: uuid.UUID, operation_id: uuid.UUID, request: Request, base: str, body_key: str,
+    recover_failed: bool = False,
+):
     owner = current(request)["id"]
+    if recover_failed and request.headers.get("X-Vision-Receipt-Action") != "recover-failed":
+        raise HTTPException(403, "请从对话明确查看原操作回执")
     services = request.app.state.generation_services
     engine = request.app.state.engine
     try:
@@ -779,14 +821,29 @@ def read_followup_receipt(run_id: uuid.UUID, operation_id: uuid.UUID, request: R
                 raise HTTPException(404, "操作不存在或无权访问")
             still_bound = knowledge_binding(request, owner, run_id, base, body_key)
             client = check_knowledge_revisit(conn, services, owner, run_id, binding, still_bound)
-            if row["status"] != "pending" or not binding["dispatched"]:
+            recovering = False
+            if recover_failed:
+                if row["status"] == "succeeded" and row["generation"].get("receipt_recovery"):
+                    return {"operation_id": str(operation_id), "status": row["status"], "turn": view_turn(row)}
+                if not row["finished_at"] or not vision_knowledge.recoverable_threshold(row, binding):
+                    raise HTTPException(409, "该失败记录不能查回展示")
+                vision_knowledge.require_recovery_parent(conn, owner, run_id, body_key, binding)
+                recovering = True
+            elif row["status"] != "pending" or not binding["dispatched"]:
                 return {"operation_id": str(operation_id), "status": row["status"], "turn": view_turn(row)}
         answer, error = vision_knowledge.remote_result(client, binding, operation_id)
         with engine.begin() as conn:
             check_knowledge_revisit(conn, services, owner, run_id, binding, still_bound)
-            vision_knowledge.settle(conn, row["id"], row["generation"], answer, error)
-            updated = conn.execute(text("SELECT * FROM vision_followup_turns WHERE id=:id"),
-                                   {"id": row["id"]}).mappings().one()
+            if recovering:
+                vision_knowledge.require_recovery_parent(conn, owner, run_id, body_key, binding)
+                vision_knowledge.recover_threshold(conn, row, answer)
+            else:
+                vision_knowledge.settle(conn, row["id"], row["generation"], answer, error)
+            updated = conn.execute(text("""
+                SELECT * FROM vision_followup_turns WHERE id=:id AND NOT deleted AND superseded_by IS NULL
+            """), {"id": row["id"]}).mappings().first()
+            if updated is None:
+                raise HTTPException(404, "操作不存在或无权访问")
         turn = view_turn(updated)
         return {"operation_id": str(operation_id), "status": turn["status"], "turn": turn}
     except SQLAlchemyError as exc:

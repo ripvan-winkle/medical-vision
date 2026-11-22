@@ -8,6 +8,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
+from enum import StrEnum
 from threading import Lock
 from time import monotonic
 from typing import Literal
@@ -18,6 +19,8 @@ from fastapi import HTTPException
 from sqlalchemy import text
 
 from .explainer import ExplainerConfig, ExplainerError, validate_url
+from .followup_intent import mass_size_requested
+from .mass_size import mass_size_answer
 from .run_contract import LABELS, evidence_items, prose_sentences
 from .v27_answer_guidance import NUMBER, score_display
 from .vision_knowledge import KnowledgeClient
@@ -72,6 +75,18 @@ CONCEPT_PROMPT = (
     "如果资料范围与你理解的术语不对应，或不能确定定义，返回 "
     '{"kind":"no_basis","concepts":[],"literature":[]}。'
 )
+MASS_CONCEPT_PROMPT = CONCEPT_PROMPT + (
+    "本轮只问肺部影像中的肿块定义。用一句简洁的通用术语定义，并且不包含尺寸。"
+    "尺寸界限留给专门追问。不要写数值、比较符、计量单位或任何一张图上的发现。"
+    '示例 JSON：{"kind":"concepts","concepts":[{"reference":"E5","text":"肺部肿块指肺部的局限性异常阴影。"}],"literature":[]}。'
+)
+TERM_SIZE_PROMPT = (
+    "回答肺部影像术语中的肿块尺寸界限。Evidence 只用于定位术语。"
+    "仅返回 JSON，字段固定为 kind、reference、comparator、value、unit、scope。"
+    "kind 固定为 term_size，reference 固定为 E5，scope 固定为 pulmonary-imaging-terminology。"
+    "comparator 用 ASCII 严格比较符，value 为数字，unit 是 cm 或 mm。"
+    "不确定时返回 {\"kind\":\"no_basis\"}。不提供分数、影像测量、疾病判断或书目。"
+)
 TERM_WORDS = re.compile(r"什么是|是什么|是什么意思|何谓|指什么|指的是什么|怎么定义|定义|术语|概念|含义|区别|差别")
 SCORE_WORDS = re.compile(r"分数|数值|读数|原值|概率|模型响应")
 SCORE_MEANING = re.compile(
@@ -87,6 +102,7 @@ TERM_SCOPE = re.compile(
     r"(?:左|右|双)侧|\d|[%‰‱]",
     re.IGNORECASE,
 )
+MASS_DEFINITION_MEASUREMENT = re.compile(r"毫米|厘米|公分|\b(?:cm|mm)\b", re.IGNORECASE)
 QWEN_UNSUPPORTED = re.compile(
     r"排序|排名|位列|最高|最低|最强|最弱|居首|名次|位居|高于|低于|"
     r"第[一二三四五六七八九十\d]+(?:位|名|高|低|强|弱)|"
@@ -107,8 +123,25 @@ CLINICAL_ASSERTION = re.compile(
 )
 
 
+class RejectionDetail(StrEnum):
+    PROVIDER_BODY_SIZE = "provider_body_size"
+    PROVIDER_ENVELOPE_JSON = "provider_envelope_json"
+    PROVIDER_ENVELOPE_SHAPE = "provider_envelope_shape"
+    PROVIDER_FINISH = "provider_finish"
+    PROVIDER_CONTENT_JSON = "provider_content_json"
+    CONCEPT_SHAPE = "concept_shape"
+    CONCEPT_TEXT = "concept_text"
+    CONCEPT_NUMBER = "concept_number"
+    CONCEPT_SCOPE = "concept_scope"
+    CONCEPT_CLINICAL = "concept_clinical"
+
+
 class GenerationError(Exception):
     """Only application-owned codes may reach the client."""
+
+    def __init__(self, code: str, *, detail: RejectionDetail | None = None):
+        super().__init__(code)
+        self.detail = detail
 
 
 def payload_digest(payload):
@@ -183,8 +216,16 @@ class QwenAdapter:
         self.config = config
         self.transport = transport
 
-    def __call__(self, purpose, payload, *, concepts=False):
-        prompt = OVERVIEW_PROMPT if purpose == "overview" else CONCEPT_PROMPT if concepts else FOLLOWUP_PROMPT
+    def __call__(self, purpose, payload, *, concepts=False, term_size=False):
+        if purpose == "overview":
+            prompt = OVERVIEW_PROMPT
+        elif term_size:
+            prompt = TERM_SIZE_PROMPT
+        elif concepts:
+            evidence = payload["evidence"]
+            prompt = MASS_CONCEPT_PROMPT if len(evidence) == 1 and evidence[0]["reference"] == "E5" else CONCEPT_PROMPT
+        else:
+            prompt = FOLLOWUP_PROMPT
         deadline = monotonic() + 12
         with httpx.Client(
             transport=self.transport, timeout=httpx.Timeout(8.0, connect=3.0),
@@ -208,14 +249,30 @@ class QwenAdapter:
                     raise TimeoutError
                 body.extend(part)
                 if len(body) > 32768:
-                    raise GenerationError("invalid_output")
-            try:
-                choice = json.loads(body)["choices"][0]
-                if choice["finish_reason"] != "stop":
-                    raise ValueError
-                return json.loads(choice["message"]["content"])
-            except (KeyError, IndexError, TypeError, ValueError):
-                raise GenerationError("invalid_output") from None
+                    raise GenerationError("invalid_output", detail=RejectionDetail.PROVIDER_BODY_SIZE)
+            return self.decode_reply(body)
+
+    @staticmethod
+    def decode_reply(body):
+        try:
+            envelope = json.loads(body)
+        except (TypeError, ValueError):
+            raise GenerationError("invalid_output", detail=RejectionDetail.PROVIDER_ENVELOPE_JSON) from None
+        try:
+            choice = envelope["choices"][0]
+            finish = choice["finish_reason"]
+        except (KeyError, IndexError, TypeError):
+            raise GenerationError("invalid_output", detail=RejectionDetail.PROVIDER_ENVELOPE_SHAPE) from None
+        if finish != "stop":
+            raise GenerationError("invalid_output", detail=RejectionDetail.PROVIDER_FINISH)
+        try:
+            content = choice["message"]["content"]
+        except (KeyError, TypeError):
+            raise GenerationError("invalid_output", detail=RejectionDetail.PROVIDER_ENVELOPE_SHAPE) from None
+        try:
+            return json.loads(content)
+        except (TypeError, ValueError):
+            raise GenerationError("invalid_output", detail=RejectionDetail.PROVIDER_CONTENT_JSON) from None
 
 
 @dataclass(frozen=True)
@@ -293,9 +350,9 @@ class GenerationServices:
         if self.isolated is not None:
             return self.isolated[mode](purpose, payload)
         if mode == "qwen":
-            return self.qwen(purpose, payload, concepts=(
-                self.five_label_for(owner, run) and purpose == "followup" and term_question(payload["question"])
-            ))
+            learning = self.five_label_for(owner, run) and purpose == "followup"
+            return self.qwen(purpose, payload, concepts=learning and term_question(payload["question"]),
+                             term_size=learning and mass_size_requested(payload["question"]))
         return self.knowledge.connect(self.knowledge.identity, payload)
 
 
@@ -426,6 +483,8 @@ def followup_payload(services, mode, question, items, history):
 def five_label_payload(services, mode, question, items, reference, prior_references, *, include_scores):
     canonical = wire_evidence(items)
     normalized = unicodedata.normalize("NFKC", question)
+    if mode == "qwen" and mass_size_requested(normalized):
+        return {"question": question, "evidence": [{**canonical[4], "score": None}]}
     if mode == "qwen" and term_question(normalized):
         by_ref = {item["reference"]: item for item in canonical}
         return {"question": question, "evidence": [
@@ -499,15 +558,19 @@ def validate_five_label_payload(services, mode, payload):
         raise GenerationError("not_authorized")
     try:
         refs = [item["reference"] for item in evidence]
+        size = mass_size_requested(payload["question"])
         concepts = term_question(payload["question"])
-        if refs != (concept_references(unicodedata.normalize("NFKC", payload["question"])) if concepts else sorted(set(refs))):
+        expected = ["E5"] if size else (
+            concept_references(unicodedata.normalize("NFKC", payload["question"])) if concepts else sorted(set(refs))
+        )
+        if refs != expected:
             raise ValueError
         scores = [None] * len(LABELS)
         for item in evidence:
             if not re.fullmatch(r"E[1-5]", item["reference"]):
                 raise ValueError
             scores[int(item["reference"][-1]) - 1] = item["score"]
-        if concepts and any(score is not None for score in scores):
+        if (size or concepts) and any(score is not None for score in scores):
             raise ValueError
         canonical = {item["reference"]: item for item in evidence_items(scores)}
         if evidence != [canonical[ref] for ref in refs]:
@@ -519,25 +582,36 @@ def validate_five_label_payload(services, mode, payload):
 
 def concept_answer(output, payload, local_evidence):
     if not isinstance(output, dict) or set(output) != {"kind", "concepts", "literature"} or output["literature"] != []:
-        raise GenerationError("invalid_output")
+        raise GenerationError("invalid_output", detail=RejectionDetail.CONCEPT_SHAPE)
     if output["kind"] == "no_basis" and output["concepts"] == []:
         return concept_unavailable()
     concepts = output["concepts"]
     requested = payload["evidence"]
     if output["kind"] != "concepts" or not isinstance(concepts, list):
-        raise GenerationError("invalid_output")
+        raise GenerationError("invalid_output", detail=RejectionDetail.CONCEPT_SHAPE)
     if not requested or len(concepts) != len(requested):
         return concept_unavailable()
     parsed = []
     for item, expected in zip(concepts, requested, strict=True):
         if not isinstance(item, dict) or set(item) != {"reference", "text"}:
-            raise GenerationError("invalid_output")
+            raise GenerationError("invalid_output", detail=RejectionDetail.CONCEPT_SHAPE)
         if item["reference"] != expected["reference"]:
             return concept_unavailable()
-        prose = clean_prose(item["text"])
+        try:
+            prose = clean_prose(item["text"])
+            if len(prose) > 150:
+                raise GenerationError("invalid_output")
+        except GenerationError:
+            raise GenerationError("invalid_output", detail=RejectionDetail.CONCEPT_TEXT) from None
         normalized = unicodedata.normalize("NFKC", prose)
-        if len(prose) > 150 or TERM_SCOPE.search(normalized) or CLINICAL_ASSERTION.search(normalized):
-            raise GenerationError("invalid_output")
+        if CLINICAL_ASSERTION.search(normalized):
+            raise GenerationError("invalid_output", detail=RejectionDetail.CONCEPT_CLINICAL)
+        if re.search(r"\d|[%‰‱]", normalized) or (
+            expected["reference"] == "E5" and MASS_DEFINITION_MEASUREMENT.search(normalized)
+        ):
+            raise GenerationError("invalid_output", detail=RejectionDetail.CONCEPT_NUMBER)
+        if TERM_SCOPE.search(normalized):
+            raise GenerationError("invalid_output", detail=RejectionDetail.CONCEPT_SCOPE)
         parsed.append({"label": expected["label"], "text": prose})
     score_refs = mixed_score_references(unicodedata.normalize("NFKC", payload["question"]))
     facts = [item for item in local_evidence if item["reference"] in score_refs]
@@ -546,6 +620,19 @@ def concept_answer(output, payload, local_evidence):
         "concepts": parsed, "references": [item["reference"] for item in facts], "focus": None,
         "evidence": facts, "literature": [],
     }
+
+
+def term_size_answer(output):
+    if output == {"kind": "no_basis"}:
+        return {"text": "Qwen 本轮未返回可核对的肺部肿块尺寸界限。",
+                "references": [], "focus": None, "literature": [], "evidence": []}
+    if (not isinstance(output, dict) or set(output) != {"kind", "reference", "comparator", "value", "unit", "scope"}
+            or (output["kind"], output["reference"], output["comparator"], output["scope"])
+            != ("term_size", "E5", ">", "pulmonary-imaging-terminology")
+            or type(output["value"]) not in (int, float)
+            or (output["unit"], output["value"]) not in (("cm", 3), ("mm", 30))):
+        raise GenerationError("invalid_output")
+    return {**mass_size_answer(), "literature": [], "evidence": []}
 
 
 def concept_unavailable():
@@ -670,13 +757,18 @@ def generated_followup(engine, run, owner, turn, base, body_key, session_hash, m
         if mode == "knowledge" and services.configured(mode) and payload.get("knowledge_scope") != services.scope():
             raise GenerationError("not_authorized")
         data = services.invoke(owner, run, mode, "followup", payload, on_dispatch=dispatched)
-        answer = (concept_answer(data, payload, bound["evidence"])
-                  if five_label and mode == "qwen" and term_question(payload["question"])
-                  else followup_answer(services, mode, data, evidence))
+        if five_label and mode == "qwen" and mass_size_requested(payload["question"]):
+            answer = term_size_answer(data)
+        elif five_label and mode == "qwen" and term_question(payload["question"]):
+            answer = concept_answer(data, payload, bound["evidence"])
+        else:
+            answer = followup_answer(services, mode, data, evidence)
         if five_label and mode == "knowledge":
             answer["evidence"] = []
     except Exception as exc:  # noqa: BLE001 - retain the question and sanitized status
         error = "source_changed" if isinstance(exc, GenerationError) and str(exc) == "source_changed" else generation_reason(exc)
+        if error == "invalid_output" and isinstance(exc, GenerationError) and isinstance(exc.detail, RejectionDetail):
+            generation["rejection_detail"] = exc.detail.value
     with engine.begin() as conn:
         if answer and not bound_scope(conn):
             answer, error = None, "source_changed"

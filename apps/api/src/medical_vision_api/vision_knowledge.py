@@ -5,8 +5,10 @@ import hmac
 import json
 import re
 import time
+import unicodedata
 import uuid
 from dataclasses import dataclass, field
+from decimal import Decimal
 from typing import Literal
 from urllib.parse import urlsplit
 
@@ -16,6 +18,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from sqlalchemy import text
 
 from .e3_pilot_transport import QueryKeys, request_bytes
+from .followup_intent import mass_size_requested
+from .mass_size import MASS_SIZE
 
 PREFIX = "/api/v1/vision-knowledge"
 MARKER = "vision_knowledge"
@@ -244,14 +248,108 @@ def remote_result(client, binding, operation, *, submit=False):
     except (ValidationError, ValueError):
         # A malformed POST reply may still follow a completed upstream operation.
         return (None, None) if submit else (None, "invalid_output")
+    shown = receipt.response
+    sources = list(enumerate(receipt.citations, 1))
+    threshold = mass_size_requested(binding["payload"].get("question", ""))
+    if threshold and receipt.retrieval_status == "no_hit":
+        shown = "本轮获准资料缺少可引用的尺寸界限。"
+    elif threshold:
+        shown = validated_size_text(receipt.response or "")
+        if shown is None:
+            return None, "invalid_output"
+        sources = [
+            (index, source) for index, source in sources
+            if source.label == "E5" and source.source_url == MASS_SIZE["source"]["url"]
+        ]
+        try:
+            sources = [(index, source) for index, source in sources if (
+                re.search(r"\bmeasuring\s*>\s*3\s*cm\b", unicodedata.normalize(
+                    "NFKC", resolve_citation(client, binding, operation, source.public(index), source.proof())["excerpt"],
+                ), re.IGNORECASE)
+            )]
+        except HTTPException as exc:
+            if exc.status_code == 403 and not submit:
+                raise
+            return None, {403: "not_authorized", 404: "invalid_output", 409: "source_changed"}.get(exc.status_code)
+        if not sources:
+            return None, "invalid_output"
     return Outcome(
         answer={
-            "text": receipt.response, "references": [],
-            "literature": [item.public(index) for index, item in enumerate(receipt.citations, 1)],
+            "text": shown, "references": [],
+            "literature": [item.public(index) for index, item in sources],
             "evidence": [], "zero_hits": receipt.retrieval_status == "no_hit",
         },
         proof=receipt.model_dump(mode="json", exclude={"response"}),
     ), None
+
+
+def validated_size_text(response):
+    text = unicodedata.normalize("NFKC", response)
+    number = r"\d+(?:\.\d+)?"
+    units = r"厘米|毫米|cm\b|mm\b"
+    measurement = rf"(?P<value>{number})\s*(?P<unit>{units})"
+    amount = rf"(?:{number}\s*(?:{units})|三厘米|三十毫米)"
+    with_conversion = rf"{amount}(?:\s*\(\s*(?:即\s*)?{amount}\s*\))?"
+    if (re.search(r"≥|≤|>=|<=|至少|不少于|等于|不大于|不超过|小于|少于", text)
+            or re.search(rf"{with_conversion}\s*(?:(?:及其?|或)\s*)?以上", text, re.IGNORECASE)
+            or re.search(rf"(?:未|没有|并非|不是)(?:大于|超过|>)\s*{measurement}", text, re.IGNORECASE)):
+        return None
+    comparisons = list(re.finditer(rf"(?:大于|超过|>)\s*{measurement}", text, re.IGNORECASE))
+    if not comparisons or any(
+        Decimal(match["value"]) != (3 if match["unit"].lower() in ("厘米", "cm") else 30)
+        for match in comparisons
+    ):
+        return None
+    return (
+        "据本轮引用整理，肺部影像术语中的肿块尺寸界限是直径严格大于 30 mm（3 厘米）。"
+        "恰好 30 mm 未达到该界限。"
+    )
+
+
+def recoverable_threshold(row, binding):
+    payload = binding.get("payload", {})
+    return (
+        row["status"] == "failed" and row["error_code"] == "invalid_output" and row["answer"] is None
+        and row.get("requested_mode") == "knowledge"
+        and (row.get("generation") or {}).get("executed_mode") == "knowledge" and binding.get("dispatched") is True
+        and payload.get("operation_id") == str(row["operation_id"])
+        and payload.get("question") == row["question"] and mass_size_requested(row["question"])
+        and payload.get("labels") == ["E5"] and bool(payload.get("parent_operation_id"))
+        and bool(binding.get("parent_digest"))
+    )
+
+
+def require_recovery_parent(conn, owner, run, body, binding):
+    try:
+        parent = uuid.UUID(binding["payload"]["parent_operation_id"])
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise HTTPException(409, "原父轮配对无效") from exc
+    if approved_parent(conn, owner, run, body, parent, binding["scope"]) != binding["parent_digest"]:
+        raise HTTPException(409, "原父轮已变化或不再可用")
+
+
+def recover_threshold(conn, row, outcome):
+    if (outcome is None or outcome.proof.get("state") != "complete"
+            or outcome.proof.get("retrieval_status") != "hit" or not outcome.answer.get("literature")):
+        return
+    conn.execute(text("""
+        UPDATE vision_followup_turns
+        SET status='succeeded', answer=CAST(:answer AS jsonb), error_code=NULL, finished_at=now(),
+            generation=generation || jsonb_build_object(
+                'receipt', CAST(:proof AS jsonb),
+                'receipt_recovery', jsonb_build_object(
+                    'original_error_code', error_code, 'original_finished_at', finished_at,
+                    'recovered_at', now()
+                )
+            )
+        WHERE id=:id AND operation_id=:operation AND status='failed' AND error_code='invalid_output'
+          AND answer IS NULL AND finished_at=:finished AND NOT deleted AND superseded_by IS NULL
+          AND generation=CAST(:generation AS jsonb)
+    """), {
+        "id": row["id"], "operation": row["operation_id"], "finished": row["finished_at"],
+        "answer": json.dumps(outcome.answer), "proof": json.dumps(outcome.proof),
+        "generation": json.dumps(row["generation"]),
+    })
 
 
 def resolve_citation(client, binding, operation, frozen, proof):

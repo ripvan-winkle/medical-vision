@@ -36,6 +36,8 @@ type Turn = {
   generation_contract?: "five-label-v1";
   vision_knowledge?: boolean;
   can_continue?: boolean;
+  can_recover_receipt?: boolean;
+  receipt_recovery?: { original_error_code: string; original_finished_at: string; recovered_at: string };
   knowledge_source?: "milvus" | "parent_recheck" | "empty_scope" | null;
   executed_mode?: GenerationMode | null;
   generation_origin?: GenerationOrigin | null;
@@ -57,7 +59,7 @@ function canSummarizeAnswer(turn: Turn) {
     Boolean(answer?.text.trim() && !answer.text.includes("超出") &&
       answer.references.length && answer.references.every(reference =>
         /^E[1-5]$/.test(reference) || (
-          /^K[1-5]$/.test(reference) && answer.knowledge_refs?.some(source => source.reference === reference)
+          /^K[1-6]$/.test(reference) && answer.knowledge_refs?.some(source => source.reference === reference)
         ),
       ));
 }
@@ -188,7 +190,19 @@ export function Followups({
   const composerCapability = JSON.stringify([owner, runId, recordId]);
   const [fiveLabelScope, setFiveLabelScope] = useState<string>();
   const fiveLabel = fiveLabelScope === composerCapability;
-  const selectedMode = mode ?? (fiveLabel ? "qwen" : "local");
+  const plannedMode = mode ?? (fiveLabel ? "qwen" : "local");
+  const normalizedQuestion = question.normalize("NFKC").toUpperCase();
+  const sizeQuestion = /多大|大小|直径|尺寸|长径|多少(?:毫米|厘米)|多(?:长|宽)/.test(normalizedQuestion)
+    && !/分数|读数|模型响应|原值|概率/.test(normalizedQuestion);
+  const imageMeasurement = /本图|图上|片上|(?:这|该|此|本)[张幅]|当前(?:胸片|影像|图片)|本次(?:胸片|影像|运行)/.test(normalizedQuestion);
+  const statedLabels = new Set(normalizedQuestion.match(/(?<![A-Z0-9])E\d+/g) ?? []);
+  for (const [reference, label] of Object.entries(canonicalLabels)) {
+    if (normalizedQuestion.includes(label)) statedLabels.add(reference);
+  }
+  const remoteSize = fiveLabel && statedLabels.size === 1 && statedLabels.has("E5") &&
+    (plannedMode === "qwen" || plannedMode === "knowledge" && modeProfile?.visionKnowledge);
+  const localSizeQuestion = sizeQuestion && (imageMeasurement || !remoteSize);
+  const selectedMode = localSizeQuestion ? "local" : plannedMode;
   const [quotes, setQuotes] = useState<QuoteRequest[]>([]);
   const [quoteDetail, setQuoteDetail] = useState<{ status: "loading" | "failed" | "ready"; value?: QuoteDetail } | null>(null);
   const quoteRequest = useRef<AbortController | null>(null);
@@ -597,12 +611,14 @@ export function Followups({
     }
   }
   const profile = modeProfile?.scope === recordScope ? modeProfile : undefined;
-  const modeStatus = profile?.value?.[selectedMode];
+  const modeStatus = profile?.value?.[plannedMode];
   const knowledgeScope = JSON.stringify([owner, runId, current?.value?.body_key]);
   const awaitingKnowledge = selectedMode === "knowledge" &&
     items.some(turn => turn.status === "awaiting_receipt");
   const parent = selectedMode === "knowledge" && parentTurn?.scope === knowledgeScope ? parentTurn : undefined;
-  async function checkReceipt(operation: string, targetRun: string, targetBase: string, bodyKey: string, originalQuestion: string) {
+  async function checkReceipt(
+    operation: string, targetRun: string, targetBase: string, bodyKey: string, originalQuestion: string, recoverFailed = false,
+  ) {
     if (!active || action.current) return;
     const controller = new AbortController();
     action.current = controller;
@@ -610,8 +626,8 @@ export function Followups({
     try {
       const result = await request<{ operation_id: string; status: string; turn: Turn }>(
         `/api/research-runs/${targetRun}/followup-receipts/${operation}?${new URLSearchParams({
-          base: targetBase, body_key: bodyKey,
-        })}`, { signal: controller.signal },
+          base: targetBase, body_key: bodyKey, ...(recoverFailed ? { recover_failed: "true" } : {}),
+        })}`, { signal: controller.signal, ...(recoverFailed ? { headers: { "X-Vision-Receipt-Action": "recover-failed" } } : {}) },
       );
       if (controller.signal.aborted) return;
       if (result.operation_id !== operation || result.turn.operation_id !== operation) throw Error("binding");
@@ -626,7 +642,8 @@ export function Followups({
         setQuestion(previous => previous.trim() === originalQuestion ? "" : previous);
       }
       setNotice(result.status === "awaiting_receipt" || result.status === "pending"
-        ? "原操作尚未返回终态，可以稍后再次查回执。" : "");
+        ? "原操作尚未返回终态，可以稍后再次查回执。"
+        : recoverFailed && result.status === "failed" ? "原操作回执尚未通过核对，原失败记录已保留。" : "");
       refreshConversation();
     } catch (error) {
       if (controller.signal.aborted) return;
@@ -642,7 +659,8 @@ export function Followups({
   }
   const modeReady = (selectedMode === "local" && (!recordId || !sessionManaged || !!profile)) ||
     modeStatus === "isolated" || modeStatus === "ready";
-  const modeNotice = fiveLabel ? (
+  const modeNotice = fiveLabel && plannedMode === "local" ? "当前使用本机资料与规则。"
+    : fiveLabel ? (
     modeStatus === "not_configured" ? `${generationModeLabels[selectedMode]}服务尚未配置，当前输入已保留。`
       : modeStatus === "approval_required" ? "当前模式尚无有效发送许可，输入和历史已保留。"
       : modeStatus === "isolated" ? "当前为隔离测试服务。"
@@ -653,6 +671,12 @@ export function Followups({
     : modeStatus === "isolated" ? "当前为隔离测试服务。"
     : modeStatus === "ready" ? "发送前仍会核对本轮问题和资料范围的单独许可。"
     : "暂未核实服务状态。可重新读取会话。";
+  const localAvailability = recordId && !fiveLabel && plannedMode === "local" && profile?.value
+    ? (["qwen", "knowledge"] as const).flatMap(value => {
+      const status = profile.value?.[value];
+      return status === "not_configured" ? [`${generationModeLabels[value]}未配置`]
+        : status === "approval_required" ? [`${generationModeLabels[value]}尚无发送许可`] : [];
+    }) : [];
   const unresolved = readMarker(markerKey);
   function restoreUnresolved(marker: Marker) {
     clearOverviewQuestion?.();
@@ -818,15 +842,15 @@ export function Followups({
   const showGeneration = profile?.value?.qwen !== "not_configured";
   const knowledgeStatus = profile?.value?.knowledge;
   const knowledgeAvailable = knowledgeStatus === "ready" || knowledgeStatus === "isolated";
-  const returnToLocal = !showGeneration && selectedMode !== "local";
+  const returnToLocal = !showGeneration && plannedMode !== "local";
   const modeControls = recordId && (fiveLabel ? <label className="followup-knowledge-switch">
-    <Switch aria-label="知识增强" checked={selectedMode === "knowledge"}
+    <Switch aria-label="知识增强" checked={plannedMode === "knowledge"}
       onChange={enabled => setMode(enabled ? "knowledge" : "qwen")} />
     <span>知识增强</span>
   </label> : <>
     {showGeneration && <Button type="text" size="small" className="followup-mode-button" icon={<ThunderboltOutlined aria-hidden="true" />}
-      aria-label="使用生成服务" aria-pressed={selectedMode !== "local"} disabled={pending || busy === scope}
-      onClick={() => setMode(selectedMode === "local" ? "qwen" : "local")}>使用生成服务</Button>}
+      aria-label="使用生成服务" aria-pressed={plannedMode !== "local"} disabled={pending || busy === scope}
+      onClick={() => setMode(plannedMode === "local" ? "qwen" : "local")}>使用生成服务</Button>}
     <Button type="text" size="small" className="followup-mode-button" icon={<BookOutlined aria-hidden="true" />}
       aria-expanded={knowledgeOpen} aria-controls="followup-knowledge"
       onClick={() => setKnowledgeOpen(value => !value)}>知识增强</Button>
@@ -861,6 +885,19 @@ export function Followups({
       disabled={busy === scope} onClick={() => void checkReceipt(unresolved.key, runId, base, current.value!.body_key, unresolved.question)}>
       查看原操作回执
     </Button>}
+    {!!localAvailability.length && <p className="followup-mode-notice" role="status">
+      当前使用本机资料与规则。{localAvailability.join(" · ")}。
+    </p>}
+    {modeNotice && !(localSizeQuestion && plannedMode !== "local") &&
+      <p className="followup-mode-notice" role="status">{modeNotice}</p>}
+    {fiveLabel && plannedMode !== "local" && !localSizeQuestion && !modeReady &&
+      <Button type="link" size="small" onClick={() => setMode("local")}>先用本机资料与规则</Button>}
+    {fiveLabel && plannedMode === "local" && <Button type="link" size="small" onClick={() => setMode("qwen")}>
+      查看 Qwen 可用状态
+    </Button>}
+    {localSizeQuestion && plannedMode !== "local" && <p className="followup-mode-notice" role="status">
+      本轮尺寸问题由本机资料与规则核对。
+    </p>}
     <Input.TextArea
       id="followup-question"
       aria-label="输入问题"
@@ -884,8 +921,8 @@ export function Followups({
       </Tooltip>
     </div>
     {!fiveLabel && <div id="followup-knowledge" className="followup-knowledge" aria-label="知识增强设置" hidden={!knowledgeOpen}>
-      {knowledgeAvailable ? <Button size="small" aria-pressed={selectedMode === "knowledge"}
-        disabled={pending || busy === scope} onClick={() => setMode(selectedMode === "knowledge" ? "local" : "knowledge")}>
+      {knowledgeAvailable ? <Button size="small" aria-pressed={plannedMode === "knowledge"}
+        disabled={pending || busy === scope} onClick={() => setMode(plannedMode === "knowledge" ? "local" : "knowledge")}>
         使用通用知识增强
       </Button> : <p>{knowledgeStatus === "approval_required" ? "当前账号或运行没有通用知识增强许可。"
         : knowledgeStatus === "not_configured" ? "通用检索服务尚未配置。"
@@ -898,9 +935,9 @@ export function Followups({
         onRefresh={refreshConversation} onIdentityFailure={onIdentityFailure} />}
       {isE3PilotSample && profile?.value && !profile.e3 && <p>此样例的 E3 固定问题需要专用许可。</p>}
     </div>}
-    {fiveLabel && <p className="followup-mode-notice">本次发送使用 {selectedMode === "qwen"
-      ? "Qwen（不检索知识库）" : generationModeLabels[selectedMode]}。</p>}
-    {modeNotice && <p className="followup-mode-notice" role="status">{modeNotice}</p>}
+    {fiveLabel && plannedMode !== "local" && !localSizeQuestion && modeReady &&
+      <p className="followup-mode-notice">本次发送使用 {selectedMode === "qwen"
+        ? "Qwen（不检索知识库）" : generationModeLabels[selectedMode]}。</p>}
   </form>;
   const questionEntry = <>
     {activeReference && <div className="followups-suggestions" aria-label="建议问题（选择后可修改）">
@@ -1049,7 +1086,9 @@ export function Followups({
                     {turnRun !== runId && <> · <Link to={`/runs/${turnRun}`}>打开来源运行</Link></>} · </>}
                   {turn.e3 ? "来源 · E3 固定知识增强" : turn.source === "legacy" ? "来源 · 历史试验"
                     : generatedTurn ? (turn.executed_mode ? `来源 · ${generationModeLabels[turn.executed_mode]}`
-                      : turn.status === "pending" ? "正在核对服务许可" : "本轮未调用生成服务") : "来源 · 本地规则"}
+                      : turn.status === "pending" ? "正在核对服务许可" : "本轮未调用生成服务") : (answer?.knowledge_refs?.length ? "来源 · 本机资料与规则" : "来源 · 本地规则")}
+                  {turn.generation_origin === "isolated" && " · 隔离测试"}
+                  {turn.executed_mode === "qwen" && !!answer?.knowledge_refs?.length && " · Vision 附加出处"}
                   {turn.knowledge_source && " · " + {
                     milvus: "知识库检索", parent_recheck: "核对父轮出处", empty_scope: "无可用资料",
                   }[turn.knowledge_source]}
@@ -1064,12 +1103,18 @@ export function Followups({
                 {turn.status === "pending" && (
                   <p role="status">正在处理，问题已保存…</p>
                 )}
-                {turn.status === "awaiting_receipt" && turn.body_key && (
-                  <p role="status">正在等待原操作回执。<Button type="link" size="small" disabled={busy === scope}
-                    onClick={() => void checkReceipt(turn.operation_id, turnRun, turnBase, turn.body_key!, turn.question)}>
+                {(turn.status === "awaiting_receipt" || turn.status === "failed" && turn.can_recover_receipt) && turn.body_key && (
+                  <p role="status">{turn.status === "awaiting_receipt" && "正在等待原操作回执。"}<Button
+                    type="link" size="small" disabled={busy === scope}
+                    onClick={() => void checkReceipt(turn.operation_id, turnRun, turnBase, turn.body_key!, turn.question,
+                      turn.can_recover_receipt)}>
                     查看原操作回执
                   </Button></p>
                 )}
+                {turn.receipt_recovery && <p className="followup-turn-source">
+                  由原操作回执恢复 · 原失败 <code>{turn.receipt_recovery.original_error_code}</code>
+                  {" · "}<MessageTime value={turn.receipt_recovery.original_finished_at} />
+                </p>}
                 {turn.status === "failed" && turn.source !== "legacy" && turn.source !== "e3" && (
                   <>
                     <p role="alert">{generatedTurn && turn.error_code
@@ -1126,15 +1171,16 @@ export function Followups({
                           查看 {x} 依据
                         </Button>
                       ))}
-                    {!generatedTurn && turn.source !== "legacy" && (answer.references ?? [])
-                      .filter((x) => /^K[1-5]$/.test(x))
+                    {turn.source !== "legacy" && (answer.references ?? [])
+                      .filter((x) => /^K[1-6]$/.test(x) &&
+                        (!generatedTurn || answer.knowledge_refs?.some(source => source.reference === x)))
                       .map((x) => (
                         <Button
                           key={x}
                           color="primary" variant="text"
                           onClick={() => void openSource(turn, x)}
                         >
-                          查看 {x} 原文
+                          {x === "K6" ? "查看尺寸界限原文" : `查看 ${x} 原文`}
                         </Button>
                       ))}
                     {answer.sample_source && <Button color="primary" variant="text" onClick={() => {
