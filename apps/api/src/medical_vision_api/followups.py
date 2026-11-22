@@ -16,11 +16,24 @@ from . import draft_followup_bases, vision_knowledge
 from .comparison_followups import answer_comparison, comparison_references
 from .cursors import decode_cursor, encode_cursor
 from .followup_intent import mass_size_requested, size_intent
-from .followup_knowledge import FOLLOWUP_KNOWLEDGE_IDS, answer_question
+from .followup_knowledge import (
+    FOLLOWUP_KNOWLEDGE_IDS,
+    answer_question,
+    local_clinical_question,
+    requests_concept,
+)
 from .followup_quotes import Quote, body_label, freeze_quotes, public_quotes, scope_base
 from .identity import COOKIE, current, require_origin
 from .identity import digest as session_digest
 from .knowledge_retrieval import retrieve_by_label
+from .public_learning import (
+    PUBLIC_TOPIC_ALIASES,
+    SOURCE_FOLLOWUP,
+    canonical_learning,
+    private_or_case_question,
+    public_question,
+    uses_previous_topic,
+)
 from .research_generation import (
     FIVE_LABEL_CONTRACT,
     Mode,
@@ -243,6 +256,12 @@ def generate(
             }
         elif sample_answer is not None:
             value = sample_answer
+        elif sources := (snapshot.get("generation") or {}).get("previous_local_sources"):
+            value = {
+                "text": "上一轮使用了以下教学资料。可打开对应条目查看出处。",
+                "references": [source["reference"] for source in sources],
+                "focus": None, "knowledge_refs": sources,
+            }
         elif not size_intent(question) and (comparison := (snapshot.get("generation") or {}).get("comparison_references")):
             value = answer_comparison(
                 comparison, snapshot["evidence"], sample,
@@ -250,6 +269,17 @@ def generate(
             )
         else:
             value = executor(question, snapshot["evidence"], previous, snapshot["model"])
+        if (local_reason := (snapshot.get("generation") or {}).get("local_only")) and isinstance(value, dict):
+            if ("模型分数为" in value["text"] or "该项分数缺失" in value["text"]) and not re.search(
+                r"分数|读数|模型响应|原值|原标注", question,
+            ):
+                value = {"text": "本机没有能回答这道问题的资料。", "references": [], "focus": None}
+            reason = {
+                "private": "本轮涉及个人情况、当前影像或私有资料。",
+                "source": "本轮使用本机正文、引用或非内置样例。",
+                "unclear": "本轮未能确认可外发的公开教学问法。",
+            }.get(local_reason, "")
+            value["text"] = reason + "以下使用 Vision 本机资料与规则。\n" + value["text"]
         if not isinstance(value, dict) or set(value) not in (
             {"text", "references", "focus"},
             {"text", "references", "focus", "knowledge_refs"},
@@ -572,8 +602,45 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
         if prior["fingerprint"] != fingerprint:
             raise HTTPException(409, "操作标识与请求不一致")
         return scope, prior["id"], False, None, question
-    mass_size = mass_size_requested(question)
-    if mode != "local" and size_intent(question) and (
+    outbound_question = question
+    public_intent = None
+    local_only = None
+    if mode != "local" and services and services.private_learning_only:
+        if user["role"] != "user" or not services.five_label_for(user["id"], run_id):
+            raise HTTPException(403, "当前账号尚无外部学习服务许可")
+        if retry_id is not None and (original["generation"] or {}).get("learning_policy") != "public-sample-v1":
+            raise HTTPException(409, "请在当前输入框重新选择学习方式")
+        eligible_source = base == "machine" and sample_for_body(scope) and not quotes
+        if eligible_source:
+            labels = ordered_references(question, aliases=PUBLIC_TOPIC_ALIASES)
+            parent_labels = []
+            if parent is None and mode == "knowledge" and not labels and uses_previous_topic(question):
+                parent = recent_knowledge_parent(conn, user["id"], run_id, scope["key"])
+            if parent is not None and mode == "knowledge":
+                parent_labels = conn.execute(text("""
+                    SELECT generation->'vision_knowledge'->'payload'->'labels'
+                    FROM vision_followup_turns WHERE owner_id=:owner AND run_id=:run AND body_key=:body
+                      AND operation_id=:parent AND status='succeeded' AND NOT deleted AND superseded_by IS NULL
+                """), {"owner": user["id"], "run": run_id, "body": scope["key"], "parent": parent}).scalar_one_or_none()
+                if not parent_labels:
+                    raise HTTPException(409, "续问只能绑定当前正文的知识轮次")
+            if not labels and re.fullmatch(r"(?:那[么麼]?)?多大才算[？?。！!]*", question.strip()):
+                labels = recent_public_labels(conn, user["id"], run_id, scope["key"])
+            if not labels and mode == "qwen" and re.match(r"\s*(?:那|这些|它们|两者)", question):
+                labels = recent_public_labels(conn, user["id"], run_id, scope["key"])
+            public_intent = public_question(question, labels, mode=mode, inherited=parent_labels)
+        if public_intent is None:
+            mode, parent = "local", None
+            if not eligible_source:
+                local_only = "source"
+            else:
+                local_only = "private" if private_or_case_question(question) else "unclear"
+        else:
+            outbound_question = public_intent[0]
+    mass_size = mass_size_requested(outbound_question) or bool(
+        public_intent and size_intent(outbound_question) == "term_size" and public_intent[1] == ["E5"]
+    )
+    if mode != "local" and not public_intent and size_intent(question) and (
         not mass_size or not services or not services.five_label_for(user["id"], run_id)
         or mode == "knowledge" and not services.vision_knowledge
     ):
@@ -630,7 +697,8 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
               AND NOT deleted AND superseded_by IS NULL
             ORDER BY created_at DESC,id DESC LIMIT 1
         """), {"owner": user["id"], "run": run_id, "key": scope["key"]}).scalar_one_or_none()
-        previous = explicit_focus or recent_focus
+        labels = recent_public_labels(conn, user["id"], run_id, scope["key"]) if not recent_focus else []
+        previous = explicit_focus or recent_focus or (labels[0] if len(labels) == 1 else None)
     generation = None
     if mode == "local":
         if retry_id is not None:
@@ -639,15 +707,26 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
             prior_refs = (latest["refs"] or []) if latest else []
             inherited = prior_refs if reference is None or reference in prior_refs else []
             comparison = comparison_references(question, inherited)
-        if comparison and not size_intent(question):
+        wants_concepts = local_clinical_question(question) or canonical_learning(
+            question, ordered_references(question), mode="qwen",
+        ) or requests_concept(question) and not any(
+            word in question for word in ("原标注", "分数", "读数", "模型响应", "原值")
+        )
+        if comparison and not size_intent(question) and not wants_concepts:
             generation = {"comparison_references": comparison}
+        if SOURCE_FOLLOWUP.fullmatch(question.strip()) and (sources := recent_local_sources(
+            conn, user["id"], run_id, scope["key"],
+        )):
+            generation = {"previous_local_sources": sources}
     else:
-        if retry_id is not None:
-            generation = {key: original["generation"][key] for key in ("payload", "contract")
+        if retry_id is not None and not public_intent:
+            generation = {key: original["generation"][key] for key in ("payload", "contract", "learning_policy", "public_natural")
                           if key in original["generation"]}
         elif rag:
-            labels = list(dict.fromkeys(([reference] if reference else []) + ordered_references(question)))
-            if mass_size:
+            labels = public_intent[1] if public_intent else list(dict.fromkeys(
+                ([reference] if reference else []) + ordered_references(question)
+            ))
+            if mass_size and not public_intent:
                 first = conn.execute(text("""
                     SELECT operation_id, question FROM vision_followup_turns
                     WHERE owner_id=:owner AND run_id=:run AND body_key=:key
@@ -663,14 +742,27 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
                 parent = first["operation_id"]
             binding = vision_knowledge.prepare(
                 conn, services, user["id"], owned_record(conn, run_id, user["id"]), run_id, scope["key"],
-                operation_id, question, labels, parent,
+                operation_id, outbound_question, labels, parent,
             )
+            if public_intent:
+                intent = canonical_learning(question, labels, mode=mode)
+                binding["public_intent"] = intent[0] if intent else None
             generation = {"contract": FIVE_LABEL_CONTRACT, vision_knowledge.MARKER: binding}
+        elif public_intent and not mass_size:
+            public_labels = set(public_intent[1])
+            generation = {"contract": FIVE_LABEL_CONTRACT, "public_natural": True, "payload": {
+                "question": outbound_question,
+                "evidence": [item for item in evidence_items([None] * 5) if item["reference"] in public_labels],
+            }}
         elif generation_contract or (services and services.five_label_for(user["id"], run_id)):
             if not services or not services.five_label_for(user["id"], run_id):
                 generation = {"contract": FIVE_LABEL_CONTRACT, "payload": {}}
             else:
-                generation = five_label_generation(conn, user, run_id, scope, question, mode, reference, services)
+                generation = five_label_generation(
+                    conn, user, run_id, scope,
+                    "多大才算肿块" if mass_size and not mass_size_requested(outbound_question) else outbound_question,
+                    mode, None if public_intent else reference, services,
+                )
         else:
             history = conn.execute(text("""
                 SELECT question,answer->>'text' AS answer FROM vision_followup_turns
@@ -681,6 +773,10 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
             generation = {"payload": followup_payload(
                 services, mode, question, scope["evidence"], [dict(item) for item in reversed(history)],
             )}
+    if mode != "local" and public_intent:
+        generation["learning_policy"] = "public-sample-v1"
+    if local_only:
+        generation = {**(generation or {}), "local_only": local_only}
     scope.update(requested_mode=mode, generation=generation)
     if base.startswith("draft:"):
         draft_followup_bases.freeze(conn, run_id, user["id"], base, scope)
@@ -711,6 +807,44 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
     return scope, turn_id, True, previous, question
 
 
+def recent_local_sources(conn, owner, run, body):
+    sources = conn.execute(text("""
+        SELECT answer->'knowledge_refs'
+        FROM vision_followup_turns
+        WHERE owner_id=:owner AND run_id=:run AND body_key=:body AND status='succeeded'
+          AND NOT deleted AND superseded_by IS NULL
+        ORDER BY created_at DESC,id DESC LIMIT 1
+    """), {"owner": owner, "run": run, "body": body}).scalar_one_or_none()
+    return sources if isinstance(sources, list) else []
+
+
+def recent_knowledge_parent(conn, owner, run, body):
+    latest = conn.execute(text("""
+        SELECT operation_id, generation, answer->>'zero_hits' AS zero_hits
+        FROM vision_followup_turns
+        WHERE owner_id=:owner AND run_id=:run AND body_key=:body AND status='succeeded'
+          AND NOT deleted AND superseded_by IS NULL
+        ORDER BY created_at DESC,id DESC LIMIT 1
+    """), {"owner": owner, "run": run, "body": body}).mappings().first()
+    if latest and latest["zero_hits"] == "false" and (latest["generation"] or {}).get("learning_policy") == "public-sample-v1":
+        return latest["operation_id"]
+    return None
+
+
+def recent_public_labels(conn, owner, run, body):
+    last = conn.execute(text("""
+        SELECT generation FROM vision_followup_turns
+        WHERE owner_id=:owner AND run_id=:run AND body_key=:body
+          AND status='succeeded' AND NOT deleted AND superseded_by IS NULL
+        ORDER BY created_at DESC,id DESC LIMIT 1
+    """), {"owner": owner, "run": run, "body": body}).scalar_one_or_none() or {}
+    if last.get("learning_policy") != "public-sample-v1":
+        return []
+    return (last.get(vision_knowledge.MARKER) or {}).get("payload", {}).get("labels", [
+        item["reference"] for item in (last.get("payload") or {}).get("evidence", [])
+    ])
+
+
 def five_label_generation(conn, user, run_id, scope, question, mode, reference, services):
     preceding = conn.execute(text("""
         SELECT generation->'payload'
@@ -723,7 +857,9 @@ def five_label_generation(conn, user, run_id, scope, question, mode, reference, 
     return {"contract": FIVE_LABEL_CONTRACT, "payload": five_label_payload(
         services, mode, question, scope["evidence"], reference,
         prior_refs,
-        include_scores=scope["source_snapshot"].get("is_synthetic") is True or sample_for_body(scope) is not None,
+        include_scores=not services.private_learning_only and (
+            scope["source_snapshot"].get("is_synthetic") is True or sample_for_body(scope) is not None
+        ),
     )}
 
 
@@ -748,7 +884,7 @@ def execute(
             background.add_task(
                 generated_followup, request.app.state.engine, run_id, user["id"], turn_id, base,
                 scope["key"], session_digest(request.cookies[COOKIE]), scope["requested_mode"],
-                scope["generation"], services, context,
+                scope["generation"], services, context, lambda scope: base == "machine" and sample_for_body(scope) is not None,
             )
         elif created:
             background.add_task(
@@ -776,12 +912,17 @@ def knowledge_binding(request, owner, run, base, body_key):
 
     def still_bound(conn, binding, client):
         if (request.app.state.generation_services is not services
-                or not active_generation_session(conn, owner, session_hash)):
+                or not active_generation_session(conn, owner, session_hash,
+                                                 invited_only=bool(services and services.private_learning_only))):
             return False
         try:
             scope = context(conn, run, owner, base)
             record = owned_record(conn, run, owner)
         except HTTPException:
+            return False
+        if services and services.private_learning_only and binding.get("opaque_operation") and (
+            base != "machine" or not sample_for_body(scope) or not services.five_label_for(owner, run)
+        ):
             return False
         return scope["key"] == body_key and binding["scope"] == client.scope(owner, record, run, body_key)
 
@@ -1019,20 +1160,25 @@ def read_quote(run_id: uuid.UUID, turn_id: uuid.UUID, index: int, request: Reque
 
 @router.get("/research-runs/{run_id}/followup-modes")
 def followup_modes(run_id: uuid.UUID, request: Request):
-    owner = current(request)["id"]
+    user = current(request)
+    owner = user["id"]
     services = request.app.state.generation_services
     try:
         with request.app.state.engine.begin() as conn:
             owned_record(conn, run_id, owner)
+            enrolled = bool(services and services.five_label_for(owner, run_id))
+            targeted = enrolled and (
+                not services.private_learning_only
+                or user["role"] == "user" and sample_for_body(context(conn, run_id, owner, "machine")) is not None
+            )
     except SQLAlchemyError as exc:
         raise HTTPException(503, "追问模式暂不可用") from exc
     modes = {}
-    targeted = bool(services and services.five_label_for(owner, run_id))
     new_knowledge = vision_knowledge.scoped_client(services, owner, run_id)
     for mode in ("qwen", "knowledge"):
         if mode == "knowledge" and services and services.vision_knowledge:
             if not targeted:
-                modes[mode] = "not_configured"
+                modes[mode] = "approval_required" if services.private_learning_only else "not_configured"
             elif not new_knowledge or not (
                 services.grants.permits(str(owner), str(run_id), mode, "followup")
                 and services.grants.permits(str(owner), str(run_id), mode, "revisit")
@@ -1042,8 +1188,11 @@ def followup_modes(run_id: uuid.UUID, request: Request):
                 modes[mode] = "isolated" if new_knowledge.transport is not None else "ready"
         elif not services or not services.configured(mode):
             modes[mode] = "not_configured"
+        elif services.private_learning_only and not targeted:
+            modes[mode] = "approval_required"
         elif not services.grants.permits(str(owner), str(run_id), mode, "followup"):
-            modes[mode] = "not_configured" if services.five_label_targets is not None and not targeted else "approval_required"
+            modes[mode] = ("not_configured" if services.five_label_targets is not None
+                           and not targeted and not services.private_learning_only else "approval_required")
         else:
             modes[mode] = "isolated" if services.origin(mode) == "isolated" else "ready"
     keys = request.app.state.e3_query_keys
@@ -1051,5 +1200,6 @@ def followup_modes(run_id: uuid.UUID, request: Request):
     e3_enabled = owner in keys.owners if keys else pilot and str(owner) in pilot.actors
     return {"run_id": str(run_id), "modes": modes,
             **({"composer": FIVE_LABEL_CONTRACT} if targeted else {}),
+            **({"invited_learning": True} if services and services.private_learning_only else {}),
             **({"vision_knowledge": True} if targeted and services.vision_knowledge else {}),
             **({"e3_pilot": True} if e3_enabled else {})}

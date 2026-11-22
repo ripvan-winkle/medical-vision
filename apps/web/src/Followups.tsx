@@ -59,7 +59,7 @@ function canSummarizeAnswer(turn: Turn) {
     Boolean(answer?.text.trim() && !answer.text.includes("超出") &&
       answer.references.length && answer.references.every(reference =>
         /^E[1-5]$/.test(reference) || (
-          /^K[1-6]$/.test(reference) && answer.knowledge_refs?.some(source => source.reference === reference)
+          /^K[1-9]$/.test(reference) && answer.knowledge_refs?.some(source => source.reference === reference)
         ),
       ));
 }
@@ -186,11 +186,15 @@ export function Followups({
   const [mode, setMode] = useState<GenerationMode | null>(null);
   const [parentTurn, setParentTurn] = useState<{ scope: string; operation: string; question: string }>();
   const [knowledgeOpen, setKnowledgeOpen] = useState(false);
-  const [modeProfile, setModeProfile] = useState<{ scope: string; value?: Partial<Record<GenerationMode, ModeStatus>>; e3?: boolean; visionKnowledge?: boolean }>();
+  const [modeProfile, setModeProfile] = useState<{ scope: string; value?: Partial<Record<GenerationMode, ModeStatus>>; e3?: boolean; visionKnowledge?: boolean; invited?: boolean }>();
+  const recordScope = JSON.stringify([owner, epoch, recordId, runId]);
+  const profile = modeProfile?.scope === recordScope ? modeProfile : undefined;
   const composerCapability = JSON.stringify([owner, runId, recordId]);
   const [fiveLabelScope, setFiveLabelScope] = useState<string>();
   const fiveLabel = fiveLabelScope === composerCapability;
-  const plannedMode = mode ?? (fiveLabel ? "qwen" : "local");
+  const invitedLearning = profile?.invited === true && fiveLabel;
+  const qwenAvailable = profile?.value?.qwen === "ready" || profile?.value?.qwen === "isolated";
+  const plannedMode = mode ?? (fiveLabel && (!invitedLearning || qwenAvailable) ? "qwen" : "local");
   const normalizedQuestion = question.normalize("NFKC").toUpperCase();
   const sizeQuestion = /多大|大小|直径|尺寸|长径|多少(?:毫米|厘米)|多(?:长|宽)/.test(normalizedQuestion)
     && !/分数|读数|模型响应|原值|概率/.test(normalizedQuestion);
@@ -200,9 +204,10 @@ export function Followups({
     if (normalizedQuestion.includes(label)) statedLabels.add(reference);
   }
   const remoteSize = fiveLabel && statedLabels.size === 1 && statedLabels.has("E5") &&
-    (plannedMode === "qwen" || plannedMode === "knowledge" && modeProfile?.visionKnowledge);
+    (plannedMode === "qwen" || plannedMode === "knowledge" && profile?.visionKnowledge);
   const localSizeQuestion = sizeQuestion && (imageMeasurement || !remoteSize);
-  const selectedMode = localSizeQuestion ? "local" : plannedMode;
+  const localClinical = invitedLearning && /确诊|诊断|治疗|用药|手术|患病概率|患病率|(?:我|患者|病人).{0,10}(?:是不是|是否|得了|有气胸)|(?:这|该|本)(?:张|图|片).*气胸/.test(normalizedQuestion);
+  const selectedMode = localClinical || localSizeQuestion && !invitedLearning ? "local" : plannedMode;
   const [quotes, setQuotes] = useState<QuoteRequest[]>([]);
   const [quoteDetail, setQuoteDetail] = useState<{ status: "loading" | "failed" | "ready"; value?: QuoteDetail } | null>(null);
   const quoteRequest = useRef<AbortController | null>(null);
@@ -213,7 +218,6 @@ export function Followups({
   const [recordRefresh, setRecordRefresh] = useState(0);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const recordAction = useRef<AbortController | null>(null);
-  const recordScope = JSON.stringify([owner, epoch, recordId, runId]);
   const recordRoot = `/api/research-runs/${runId}/record-followups`;
   const refreshRecord = useCallback(() => {
     recordAction.current?.abort();
@@ -293,14 +297,14 @@ export function Followups({
   useEffect(() => {
     if (!active || !ready || !recordId || !conversationOpen) return;
     const controller = new AbortController();
-    void request<{ run_id: string; modes: Record<"qwen" | "knowledge", ModeStatus>; e3_pilot?: boolean; composer?: string; vision_knowledge?: boolean }>(
+    void request<{ run_id: string; modes: Record<"qwen" | "knowledge", ModeStatus>; e3_pilot?: boolean; composer?: string; vision_knowledge?: boolean; invited_learning?: boolean }>(
       `/api/research-runs/${runId}/followup-modes`, { signal: controller.signal },
     ).then(response => {
       if (controller.signal.aborted) return;
       if (response.run_id !== runId || !response.modes) throw Error("scope");
       if (response.composer === "five-label-v1") setFiveLabelScope(composerCapability);
       setModeProfile({ scope: recordScope, value: response.modes, e3: response.e3_pilot === true,
-        visionKnowledge: response.vision_knowledge === true });
+        visionKnowledge: response.vision_knowledge === true, invited: response.invited_learning === true });
     }).catch(error => {
       if (controller.signal.aborted) return;
       if (error instanceof Error && error.message === "401") onIdentityFailure("401");
@@ -495,11 +499,11 @@ export function Followups({
         const marker = readMarker(markerKey);
         const accepted = marker && value.items.find(x => x.operation_id === marker.key);
         if (marker && accepted) {
-          writeMarker(markerKey, null);
+          if (!marker.visionKnowledge || accepted.status !== "pending") writeMarker(markerKey, null);
+          setParentTurn(previous => previous?.operation === marker.parent ? undefined : previous);
           if (!marker.visionKnowledge || accepted.status === "succeeded") {
             setQuestion(previous => previous.trim() === marker.question ? "" : previous);
             setQuotes(previous => JSON.stringify(previous) === JSON.stringify(marker.quotes ?? []) ? [] : previous);
-            setParentTurn(previous => previous?.operation === marker.parent ? undefined : previous);
           }
           setNotice("");
         } else if (marker) {
@@ -597,7 +601,7 @@ export function Followups({
       if (e instanceof Error && e.message === "401") onIdentityFailure("401");
       else {
         const marker = readMarker(markerKey);
-        if (marker?.visionKnowledge && marker.key === key && e instanceof Error && ["403", "404", "409", "422"].includes(e.message)) {
+        if (marker?.mode !== "local" && marker?.key === key && e instanceof Error && ["403", "404", "409", "422"].includes(e.message)) {
           writeMarker(markerKey, null);
           setNotice("当前问题未获准发送，输入已保留。");
         } else setNotice("操作回执未确认，请重新读取会话。");
@@ -610,7 +614,6 @@ export function Followups({
       }
     }
   }
-  const profile = modeProfile?.scope === recordScope ? modeProfile : undefined;
   const modeStatus = profile?.value?.[plannedMode];
   const knowledgeScope = JSON.stringify([owner, runId, current?.value?.body_key]);
   const awaitingKnowledge = selectedMode === "knowledge" &&
@@ -657,21 +660,21 @@ export function Followups({
       }
     }
   }
-  const modeReady = (selectedMode === "local" && (!recordId || !sessionManaged || !!profile)) ||
-    modeStatus === "isolated" || modeStatus === "ready";
+  const modeReady = selectedMode === "local" || modeStatus === "isolated" || modeStatus === "ready";
   const modeNotice = fiveLabel && plannedMode === "local" ? "当前使用本机资料与规则。"
     : fiveLabel ? (
     modeStatus === "not_configured" ? `${generationModeLabels[selectedMode]}服务尚未配置，当前输入已保留。`
       : modeStatus === "approval_required" ? "当前模式尚无有效发送许可，输入和历史已保留。"
       : modeStatus === "isolated" ? "当前为隔离测试服务。"
       : !modeReady ? "正在核对当前模式的服务与许可。" : null
-  ) : selectedMode === "local" ? null : modeStatus === "not_configured"
+  ) : selectedMode === "local" ? (recordId && !profile?.value
+    ? "当前使用本机资料与规则。暂未核实生成服务状态。" : null) : modeStatus === "not_configured"
     ? selectedMode === "knowledge" ? "知识服务尚未配置获准的专用身份。可用本机规则继续。" : "Qwen 尚未配置。可用本机规则继续。"
     : modeStatus === "approval_required" ? "本次运行尚无有效单轮许可。可用本机规则继续。"
     : modeStatus === "isolated" ? "当前为隔离测试服务。"
     : modeStatus === "ready" ? "发送前仍会核对本轮问题和资料范围的单独许可。"
     : "暂未核实服务状态。可重新读取会话。";
-  const localAvailability = recordId && !fiveLabel && plannedMode === "local" && profile?.value
+  const localAvailability = recordId && plannedMode === "local" && profile?.value
     ? (["qwen", "knowledge"] as const).flatMap(value => {
       const status = profile.value?.[value];
       return status === "not_configured" ? [`${generationModeLabels[value]}未配置`]
@@ -839,7 +842,7 @@ export function Followups({
         <p>原稿或证据尚未就绪，暂不能追问。</p>
       </SurfaceCard>
     );
-  const showGeneration = profile?.value?.qwen !== "not_configured";
+  const showGeneration = qwenAvailable;
   const knowledgeStatus = profile?.value?.knowledge;
   const knowledgeAvailable = knowledgeStatus === "ready" || knowledgeStatus === "isolated";
   const returnToLocal = !showGeneration && plannedMode !== "local";
@@ -888,14 +891,15 @@ export function Followups({
     {!!localAvailability.length && <p className="followup-mode-notice" role="status">
       当前使用本机资料与规则。{localAvailability.join(" · ")}。
     </p>}
-    {modeNotice && !(localSizeQuestion && plannedMode !== "local") &&
+    {modeNotice && !localClinical && !(localSizeQuestion && plannedMode !== "local") && !localAvailability.length &&
       <p className="followup-mode-notice" role="status">{modeNotice}</p>}
-    {fiveLabel && plannedMode !== "local" && !localSizeQuestion && !modeReady &&
+    {fiveLabel && plannedMode !== "local" && selectedMode !== "local" && (!modeReady || invitedLearning) &&
       <Button type="link" size="small" onClick={() => setMode("local")}>先用本机资料与规则</Button>}
-    {fiveLabel && plannedMode === "local" && <Button type="link" size="small" onClick={() => setMode("qwen")}>
+    {fiveLabel && plannedMode === "local" && (!invitedLearning || qwenAvailable) && <Button type="link" size="small" onClick={() => setMode("qwen")}>
       查看 Qwen 可用状态
     </Button>}
-    {localSizeQuestion && plannedMode !== "local" && <p className="followup-mode-notice" role="status">
+    {localClinical && plannedMode !== "local" && <p className="followup-mode-notice" role="status">本轮使用本机资料。</p>}
+    {localSizeQuestion && !invitedLearning && !localClinical && plannedMode !== "local" && <p className="followup-mode-notice" role="status">
       本轮尺寸问题由本机资料与规则核对。
     </p>}
     <Input.TextArea
@@ -935,9 +939,9 @@ export function Followups({
         onRefresh={refreshConversation} onIdentityFailure={onIdentityFailure} />}
       {isE3PilotSample && profile?.value && !profile.e3 && <p>此样例的 E3 固定问题需要专用许可。</p>}
     </div>}
-    {fiveLabel && plannedMode !== "local" && !localSizeQuestion && modeReady &&
+    {fiveLabel && selectedMode !== "local" && modeReady &&
       <p className="followup-mode-notice">本次发送使用 {selectedMode === "qwen"
-        ? "Qwen（不检索知识库）" : generationModeLabels[selectedMode]}。</p>}
+        ? "Qwen（不检索知识库）" : generationModeLabels[selectedMode]}。{invitedLearning && "仅发送五项公开学习问题的规范化表述，其余使用本机资料与规则。"}</p>}
   </form>;
   const questionEntry = <>
     {activeReference && <div className="followups-suggestions" aria-label="建议问题（选择后可修改）">
@@ -1089,6 +1093,8 @@ export function Followups({
                       : turn.status === "pending" ? "正在核对服务许可" : "本轮未调用生成服务") : (answer?.knowledge_refs?.length ? "来源 · 本机资料与规则" : "来源 · 本地规则")}
                   {turn.generation_origin === "isolated" && " · 隔离测试"}
                   {turn.executed_mode === "qwen" && !!answer?.knowledge_refs?.length && " · Vision 附加出处"}
+                  {turn.vision_knowledge && answer?.zero_hits && " · 未命中"}
+                  {turn.vision_knowledge && answer?.zero_hits && !!answer.knowledge_refs?.length && " · 回答来自 Vision 本机资料"}
                   {turn.knowledge_source && " · " + {
                     milvus: "知识库检索", parent_recheck: "核对父轮出处", empty_scope: "无可用资料",
                   }[turn.knowledge_source]}
@@ -1142,6 +1148,15 @@ export function Followups({
                     </>}
                   </>
                 )}
+                {generatedTurn && sameBody && !readOnly &&
+                  (turn.status === "failed" || turn.status === "awaiting_receipt" || answer?.zero_hits) &&
+                  !answer?.knowledge_refs?.length && <Button type="link" size="small"
+                    onClick={() => {
+                      setMode("local");
+                      clearOverviewQuestion?.();
+                      setParentTurn(undefined);
+                      setQuestion(turn.question);
+                    }}>用本机资料继续</Button>}
                 {answer && (
                   <>
                     {!!answer.concepts?.length && <p className="followup-turn-source">通用术语</p>}
@@ -1172,7 +1187,7 @@ export function Followups({
                         </Button>
                       ))}
                     {turn.source !== "legacy" && (answer.references ?? [])
-                      .filter((x) => /^K[1-6]$/.test(x) &&
+                      .filter((x) => /^K[1-9]$/.test(x) &&
                         (!generatedTurn || answer.knowledge_refs?.some(source => source.reference === x)))
                       .map((x) => (
                         <Button
@@ -1180,7 +1195,7 @@ export function Followups({
                           color="primary" variant="text"
                           onClick={() => void openSource(turn, x)}
                         >
-                          {x === "K6" ? "查看尺寸界限原文" : `查看 ${x} 原文`}
+                          {x === "K6" ? "查看尺寸界限原文" : x === "K7" ? "查看症状原文" : `查看 ${x} 原文`}
                         </Button>
                       ))}
                     {answer.sample_source && <Button color="primary" variant="text" onClick={() => {

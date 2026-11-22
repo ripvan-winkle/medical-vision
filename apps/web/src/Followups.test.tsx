@@ -761,3 +761,76 @@ it("shows unavailable modes before input and submits current-image measurement l
   fireEvent.click(screen.getByRole("button", { name: "发送问题" }));
   await waitFor(() => expect(posts).toEqual([{ question, base: "machine", body_key: "machine:key" }]));
 });
+
+it("labels a signed no-hit with a frozen K7 local answer separately from a failed Qwen turn", async () => {
+  const { MemoryRouter } = await import("react-router");
+  const binding = { run_id: "run-1", base: "machine", body_key: "machine:key", label: "机器原稿" };
+  const question = "我需要知道气胸的症状";
+  const noHit = {
+    ...binding, status: "succeeded", id: "empty", operation_id: "knowledge-op", question,
+    requested_mode: "knowledge", executed_mode: "knowledge", vision_knowledge: true,
+    knowledge_source: "milvus",
+    answer: { text: "知识库未找到本轮的症状资料。以下来自 Vision 本机的 NHLBI 资料。",
+      references: ["K7"], knowledge_refs: [{ reference: "K7" }], zero_hits: true },
+  };
+  const failed = { ...binding, status: "failed", id: "failed", operation_id: "qwen-op", question,
+    requested_mode: "qwen", executed_mode: "qwen", error_code: "provider_error" };
+  vi.stubGlobal("fetch", vi.fn((url: string) => {
+    if (url.endsWith("/followup-modes")) return json({
+      run_id: binding.run_id, composer: "five-label-v1", invited_learning: true, vision_knowledge: true,
+      modes: { qwen: "isolated", knowledge: "isolated" },
+    });
+    if (url.endsWith("/record-followups"))
+      return json({ record_id: "record", items: [noHit, failed], next_cursor: null });
+    if (url.endsWith("/revisions")) return json({ items: [], next_cursor: null });
+    return json({ ...binding, items: [] });
+  }));
+  render(<MemoryRouter><Followups {...props} recordId="record" /></MemoryRouter>);
+  await screen.findByRole("switch", { name: "知识增强" });
+  expect(await screen.findByText(/未命中 · 回答来自 Vision 本机资料/)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "查看症状原文" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "用本机资料继续" }));
+  expect((screen.getByRole("textbox", { name: "输入问题" }) as HTMLTextAreaElement).value).toBe(question);
+  expect(screen.getByText("当前使用本机资料与规则。")).toBeTruthy();
+});
+
+it("consumes a parent when its child is accepted pending and does not reuse it for the next question", async () => {
+  const { MemoryRouter } = await import("react-router");
+  const binding = { run_id: "run-1", base: "machine", body_key: "machine:key", label: "机器原稿" };
+  const original = { ...binding, status: "succeeded", id: "original", operation_id: "original-op",
+    question: "气胸有哪些症状？", requested_mode: "knowledge", executed_mode: "knowledge",
+    can_continue: true, vision_knowledge: true, answer: { text: "先前详细回答" } };
+  const sent: { key: string; body: Record<string, unknown> }[] = [];
+  let complete = false;
+  vi.stubGlobal("fetch", vi.fn((url: string, options?: RequestInit) => {
+    if (url.endsWith("/followup-modes")) return json({ run_id: binding.run_id, invited_learning: true,
+      composer: "five-label-v1", vision_knowledge: true, modes: { qwen: "isolated", knowledge: "isolated" } });
+    if (url.endsWith("/revisions")) return json({ items: [], next_cursor: null });
+    if (options?.method === "POST") {
+      sent.push({ key: new Headers(options.headers).get("Idempotency-Key")!, body: JSON.parse(String(options.body)) });
+      return json({ created: true });
+    }
+    const next = sent.map(({ key, body }, index) => ({ ...binding, id: String(index), operation_id: key,
+      question: body.question, status: complete ? "succeeded" : "pending", vision_knowledge: true,
+      requested_mode: "knowledge", executed_mode: "knowledge", answer: complete ? { text: "完成了这轮续问" } : null }));
+    if (url.endsWith("/record-followups")) return json({ record_id: "record", items: [original, ...next], next_cursor: null });
+    return json({ ...binding, items: [original, ...next] });
+  }));
+  render(<MemoryRouter><Followups {...props} recordId="record" /></MemoryRouter>);
+  await screen.findByText("先前详细回答");
+  const continuation = await screen.findByRole("button", { name: "沿此轮续问" });
+  fireEvent.click(continuation);
+  const question = screen.getByRole("textbox", { name: "输入问题" });
+  fireEvent.change(question, { target: { value: "这些症状的出处在哪？" } });
+  fireEvent.click(screen.getByRole("button", { name: "发送问题" }));
+  await screen.findByText("正在处理，问题已保存…");
+  expect(sent[0].body.parent_operation_id).toBe("original-op");
+  expect(screen.queryByRole("button", { name: "移除续问轮次" })).toBeNull();
+  complete = true;
+  await screen.findByText("完成了这轮续问", {}, { timeout: 5000 });
+  fireEvent.change(question, { target: { value: "胸腔积液和气胸在胸片上有何区别？" } });
+  fireEvent.click(screen.getByRole("button", { name: "发送问题" }));
+  await waitFor(() => expect(sent).toHaveLength(2));
+  expect(sent[1].body.mode).toBe("knowledge");
+  expect(sent[1].body).not.toHaveProperty("parent_operation_id");
+});

@@ -27,14 +27,18 @@ MASS_SIZE = {
 
 
 def mass_size_answer():
-    entry = deepcopy(MASS_SIZE)
+    return frozen_answer(MASS_SIZE, "vision-v0.47-mass-size-v1", "E5")
+
+
+def frozen_answer(source, corpus_version, focus):
+    entry = deepcopy(source)
     raw = json.dumps(entry, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
     return {
         "text": entry["concept"]["text"] + entry["limitation"],
-        "references": ["K6"],
-        "focus": "E5",
+        "references": [entry["knowledge_id"]],
+        "focus": focus,
         "knowledge_refs": [{
-            "reference": "K6", "corpus_version": "vision-v0.47-mass-size-v1",
+            "reference": entry["knowledge_id"], "corpus_version": corpus_version,
             "catalog_sha256": hashlib.sha256(raw).hexdigest(), "entry": entry,
         }],
     }

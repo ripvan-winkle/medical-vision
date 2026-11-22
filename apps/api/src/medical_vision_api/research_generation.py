@@ -22,6 +22,12 @@ from .explainer import ExplainerConfig, ExplainerError, validate_url
 from .followup_intent import mass_size_requested
 from .mass_size import mass_size_answer
 from .run_contract import LABELS, evidence_items, prose_sentences
+from .teaching_answer import (
+    public_sources,
+    teaching_failure,
+    teaching_prompt,
+    validated_teaching,
+)
 from .v27_answer_guidance import NUMBER, score_display
 from .vision_knowledge import KnowledgeClient
 
@@ -87,7 +93,7 @@ TERM_SIZE_PROMPT = (
     "comparator 用 ASCII 严格比较符，value 为数字，unit 是 cm 或 mm。"
     "不确定时返回 {\"kind\":\"no_basis\"}。不提供分数、影像测量、疾病判断或书目。"
 )
-TERM_WORDS = re.compile(r"什么是|是什么|是什么意思|何谓|指什么|指的是什么|怎么定义|定义|术语|概念|含义|区别|差别")
+TERM_WORDS = re.compile(r"什么是|是什么|是什么意思|什么意思|是啥|叫啥|怎么回事|怎么区分|如何区分|何谓|指什么|指的是什么|怎么定义|定义|术语|概念|含义|区别|差别")
 SCORE_WORDS = re.compile(r"分数|数值|读数|原值|概率|模型响应")
 SCORE_MEANING = re.compile(
     r"(?:分数|数值|读数|原值|概率|模型响应)(?:的)?"
@@ -134,6 +140,13 @@ class RejectionDetail(StrEnum):
     CONCEPT_NUMBER = "concept_number"
     CONCEPT_SCOPE = "concept_scope"
     CONCEPT_CLINICAL = "concept_clinical"
+    TEACHING_SHAPE = "teaching_shape"
+    TEACHING_REFERENCES = "teaching_references"
+    TEACHING_INDIVIDUAL = "teaching_individual"
+    TEACHING_ADVICE = "teaching_advice"
+    TEACHING_NUMERIC = "teaching_numeric"
+    TEACHING_ASCII_FORMAT = "teaching_ascii_format"
+    TEACHING_FACTS = "teaching_facts"
 
 
 class GenerationError(Exception):
@@ -216,9 +229,11 @@ class QwenAdapter:
         self.config = config
         self.transport = transport
 
-    def __call__(self, purpose, payload, *, concepts=False, term_size=False):
+    def __call__(self, purpose, payload, *, concepts=False, term_size=False, sources=None):
         if purpose == "overview":
             prompt = OVERVIEW_PROMPT
+        elif sources is not None:
+            prompt = teaching_prompt(sources)
         elif term_size:
             prompt = TERM_SIZE_PROMPT
         elif concepts:
@@ -303,6 +318,7 @@ class GenerationServices:
     five_label_followups: bool = False
     five_label_targets: frozenset[tuple[str, str]] | None = None
     vision_knowledge: KnowledgeClient | None = None
+    private_learning_only: bool = False
 
     def __post_init__(self):
         if self.isolated is not None and (self.qwen is not None or self.knowledge is not None):
@@ -312,14 +328,18 @@ class GenerationServices:
         if self.five_label_followups and self.knowledge is not None:
             raise ValueError("the five-label RAG adapter requires a separate verified contract")
         if self.vision_knowledge is not None and (
-            not self.five_label_followups or not self.five_label_targets
+            not self.five_label_followups or not (self.five_label_targets or self.private_learning_only)
             or self.isolated and "knowledge" in self.isolated
         ):
             raise ValueError("Vision knowledge requires explicitly targeted five-label runs")
+        if self.private_learning_only and (self.five_label_targets is not None or self.knowledge is not None):
+            raise ValueError("invited learning cannot use legacy Run grants")
         if self.five_label_targets is not None and not self.five_label_followups:
             raise ValueError("target scope requires the five-label composer")
 
     def five_label_for(self, owner, run):
+        if self.private_learning_only:
+            return self.grants.allows(owner)
         return self.five_label_followups and (
             self.five_label_targets is None or (str(owner), str(run)) in self.five_label_targets
         )
@@ -340,7 +360,7 @@ class GenerationServices:
     def scope(self):
         return self.isolated_scope if self.isolated is not None else self.knowledge.scope
 
-    def invoke(self, owner, run, mode, purpose, payload, on_dispatch=None):
+    def invoke(self, owner, run, mode, purpose, payload, on_dispatch=None, *, sources=None):
         if not self.configured(mode):
             raise GenerationError("not_configured")
         if not self.grants.permits(str(owner), str(run), mode, purpose, payload_digest(payload), consume=True):
@@ -351,6 +371,8 @@ class GenerationServices:
             return self.isolated[mode](purpose, payload)
         if mode == "qwen":
             learning = self.five_label_for(owner, run) and purpose == "followup"
+            if self.private_learning_only and learning and sources is not None:
+                return self.qwen(purpose, payload, sources=sources)
             return self.qwen(purpose, payload, concepts=learning and term_question(payload["question"]),
                              term_size=learning and mass_size_requested(payload["question"]))
         return self.knowledge.connect(self.knowledge.identity, payload)
@@ -510,11 +532,13 @@ def term_question(question):
     return bool(TERM_WORDS.search(SCORE_MEANING.sub("", unicodedata.normalize("NFKC", question))))
 
 
-def ordered_references(text):
+def ordered_references(text, *, aliases=None):
     matches = []
     for index, label in enumerate(LABELS, 1):
         reference = f"E{index}"
-        found = re.search(rf"(?<![A-Z0-9]){reference}(?![0-9])|{re.escape(label)}", text, re.IGNORECASE)
+        names = (label, *((aliases or {}).get(reference, ())))
+        named = "|".join(re.escape(name) for name in names)
+        found = re.search(rf"(?<![A-Z0-9]){reference}(?![0-9])|{named}", text, re.IGNORECASE)
         if found:
             matches.append((found.start(), reference))
     return [ref for _, ref in sorted(matches)]
@@ -542,7 +566,7 @@ def mixed_score_references(question):
     return set(refs)
 
 
-def validate_five_label_payload(services, mode, payload):
+def validate_five_label_payload(services, mode, payload, *, natural=False):
     required = {"question", "references", "knowledge_scope"} if mode == "knowledge" else {"question", "evidence"}
     if set(payload) != required or not isinstance(payload["question"], str) or not 1 <= len(payload["question"]) <= 500:
         raise GenerationError("not_authorized")
@@ -560,7 +584,7 @@ def validate_five_label_payload(services, mode, payload):
         refs = [item["reference"] for item in evidence]
         size = mass_size_requested(payload["question"])
         concepts = term_question(payload["question"])
-        expected = ["E5"] if size else (
+        expected = sorted(set(refs)) if natural else ["E5"] if size else (
             concept_references(unicodedata.normalize("NFKC", payload["question"])) if concepts else sorted(set(refs))
         )
         if refs != expected:
@@ -570,7 +594,7 @@ def validate_five_label_payload(services, mode, payload):
             if not re.fullmatch(r"E[1-5]", item["reference"]):
                 raise ValueError
             scores[int(item["reference"][-1]) - 1] = item["score"]
-        if (size or concepts) and any(score is not None for score in scores):
+        if (size or concepts or services.private_learning_only) and any(score is not None for score in scores):
             raise ValueError
         canonical = {item["reference"]: item for item in evidence_items(scores)}
         if evidence != [canonical[ref] for ref in refs]:
@@ -698,25 +722,31 @@ def saved_generation(conn, run_id):
     ).scalar_one_or_none()
 
 
-def active_generation_session(conn, owner, session_hash):
+def active_generation_session(conn, owner, session_hash, *, invited_only=False):
     if not session_hash:
         return False
     return conn.execute(text("""
         SELECT EXISTS(
             SELECT 1 FROM vision_sessions s JOIN vision_users u ON u.id=s.user_id
             WHERE s.token_hash=:token AND s.user_id=:owner AND s.expires_at>now()
-              AND to_jsonb(u)->>'disabled_at' IS NULL
+              AND to_jsonb(u)->>'disabled_at' IS NULL AND (NOT :invited_only OR u.role='user')
         )
-    """), {"token": session_hash, "owner": owner}).scalar_one()
+    """), {"token": session_hash, "owner": owner, "invited_only": invited_only}).scalar_one()
 
 
-def generated_followup(engine, run, owner, turn, base, body_key, session_hash, mode, generation, services, context):
+def generated_followup(engine, run, owner, turn, base, body_key, session_hash, mode, generation, services, context, sample_eligible=None):
+    invited = bool(services and services.private_learning_only)
+
     def bound_scope(conn):
-        if not active_generation_session(conn, owner, session_hash):
+        if not active_generation_session(conn, owner, session_hash, invited_only=invited):
             return None
         try:
             scope = context(conn, run, owner, base)
-            return scope if scope["key"] == body_key else None
+            if scope["key"] != body_key or invited and (
+                sample_eligible is None or not sample_eligible(scope) or not services.five_label_for(owner, run)
+            ):
+                return None
+            return scope
         except HTTPException:
             return None
 
@@ -747,17 +777,31 @@ def generated_followup(engine, run, owner, turn, base, body_key, session_hash, m
         five_label = generation.get("contract") == FIVE_LABEL_CONTRACT
         eligible = services.five_label_for(owner, run)
         if five_label:
+            if services.private_learning_only and generation.get("learning_policy") != "public-sample-v1":
+                raise GenerationError("not_authorized")
             if not eligible or not services.configured(mode):
                 raise GenerationError("not_configured")
-            evidence = validate_five_label_payload(services, mode, payload)
+            evidence = validate_five_label_payload(services, mode, payload, natural=generation.get("public_natural", False))
         elif eligible:
             raise GenerationError("not_authorized")
         else:
             evidence = payload["evidence"]
         if mode == "knowledge" and services.configured(mode) and payload.get("knowledge_scope") != services.scope():
             raise GenerationError("not_authorized")
-        data = services.invoke(owner, run, mode, "followup", payload, on_dispatch=dispatched)
-        if five_label and mode == "qwen" and mass_size_requested(payload["question"]):
+        natural = bool(services.private_learning_only and generation.get("public_natural"))
+        sources = None
+        if natural and mode == "qwen":
+            sources = public_sources(payload["question"], [item["reference"] for item in evidence])
+            if not sources:
+                raise GenerationError("no_evidence")
+        data = services.invoke(owner, run, mode, "followup", payload, on_dispatch=dispatched, sources=sources)
+        if sources is not None:
+            if rejection := teaching_failure(data, sources):
+                if rejection == "no_evidence":
+                    raise GenerationError("no_evidence")
+                raise GenerationError("invalid_output", detail=RejectionDetail(f"teaching_{rejection}"))
+            answer = validated_teaching(data, sources)
+        elif five_label and mode == "qwen" and mass_size_requested(payload["question"]):
             answer = term_size_answer(data)
         elif five_label and mode == "qwen" and term_question(payload["question"]):
             answer = concept_answer(data, payload, bound["evidence"])

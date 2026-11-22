@@ -46,11 +46,17 @@ storage/envs/api/bin/python -m medical_vision_api.manage migrate
 
 ### 终端 A 启动 API
 
-本机 `storage/v17-samples/api-env.sh` 设置配套数据库、图片目录、本地 CV 和样例清单。私有运行数据和凭据存放在 `storage/`，与源码分别维护。
+本机 `storage/v17-samples/api-env.sh` 设置配套数据库、图片目录、本地 CV 和样例清单。`storage/local/invited-learning/config.json` 保存本机受邀问答配置。按以下命令启动时，每次都会读取已有配置，终端会提示配置缺失时采用本机追问。私有运行数据和凭据存放在 `storage/`，与源码分别维护。
 
 ```bash
 cd /Users/winkle/project/medical_ai/medical-vision
 source storage/v17-samples/api-env.sh
+if [ -f storage/local/invited-learning/config.json ]; then
+  export VISION_INVITED_LEARNING_FILE="$PWD/storage/local/invited-learning/config.json"
+else
+  unset VISION_INVITED_LEARNING_FILE
+  printf '%s\n' '未配置受邀在线问答，本次使用本机追问。' >&2
+fi
 storage/envs/api/bin/python -m uvicorn medical_vision_api.ordinary:create_ordinary_app --factory --host 127.0.0.1 --port 18181 --no-access-log
 ```
 
@@ -67,6 +73,8 @@ cd /Users/winkle/project/medical_ai/medical-vision/apps/web
 curl -fsS http://127.0.0.1:18181/api/ready
 curl -fsS http://127.0.0.1:15173/api/ready
 ```
+
+以上检查确认 API 已启动。需要使用受邀在线问答时，登录普通账号，打开本人新建的内置样例，在「追问」核对 Qwen 和知识增强的可用状态。此检查无需发送问题。知识增强还依赖本机 Medical LLM 服务和获准资料，请按运行手册核对恢复后的签名访问及原文。 [受邀问答运行手册](docs/operations/invited-followup-trial.md)
 
 前后端已运行时可直接打开网页。需要停止时，在两个终端分别按 `Ctrl+C`，再执行 `docker stop medicalvision-v17-samples-pg`。容器与 `storage/v17-samples/images/` 配对保留。
 

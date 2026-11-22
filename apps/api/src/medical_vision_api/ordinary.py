@@ -1,9 +1,11 @@
 """Ordinary local assembly for confirmed uploads and approved samples."""
 
 import os
+from pathlib import Path
 
 from . import research
 from .cv_adapter import CVUnavailable
+from .invited_learning import CONFIG_KEY, load_invitation
 from .main import create_app
 from .research_generation import GenerationServices
 from .sample_provenance import REGISTERED_SAMPLE_HASHES
@@ -23,6 +25,10 @@ def create_ordinary_app(*, generation_services: GenerationServices | None = None
         raise ValueError("Ordinary mode rejects acceptance and test configuration")
     approved = {pair[1] for pair in REGISTERED_SAMPLE_HASHES.values()}
     allow_local_uploads = os.environ.get("VISION_LOCAL_HTTP") == "1"
+    if invitation := os.environ.get(CONFIG_KEY):
+        if not allow_local_uploads or generation_services is not None:
+            raise ValueError("Invited learning requires a dedicated local ordinary application")
+        generation_services = load_invitation(Path(invitation))
     original = research.run_cv
 
     def approved_cv(row):

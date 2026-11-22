@@ -1683,3 +1683,454 @@ def test_failed_threshold_recovers_original_signed_receipt_only(ctx, frozen):
     assert client.get(path, params=recover, headers=action).json()["turn"] == result
     assert calls == [receipt_path, citation_path, citation_path]
     assert len(client.get(root + "/record-followups").json()["items"]) == 2
+
+
+def test_ordinary_natural_followups_use_local_sources_in_two_records(ctx):
+    client, stranger = ctx["a"], ctx["b"]
+    first, second = [f"/api/research-runs/{run}" for run in ctx["runs"][:2]]
+    assert client.get(first + "/followup-modes").json()["modes"] == {
+        "qwen": "not_configured", "knowledge": "not_configured",
+    }
+
+    def local(path, question, refs, fragment):
+        key = str(uuid.uuid4())
+        assert send(client, path, question, key=key).status_code == 202
+        turns = client.get(path + "/record-followups").json()["items"]
+        turn = next(row for row in turns if row["operation_id"] == key)
+        answer = turn["answer"]
+        assert turn.get("executed_mode") is None
+        assert answer["references"] == refs and fragment in answer["text"]
+        assert "模型分数为" not in answer["text"]
+        return turn
+
+    assert send(client, first, "E1 分数的含义是什么？").status_code == 202
+    local(first, "能说说胸腔积液是怎么回事吗？", ["K3"], "液体积聚")
+    local(second, "气胸是怎么回事？", ["K4"], "异常积聚空气")
+    local(second, "肿块跟肺小结节怎么区分？", ["K6"], "无法核对完整区别")
+    local(first, "气胸和胸腔积液是什么？", ["K4", "K3"], "异常积聚空气")
+    local(first, "什么是肺炎？", [], "没有找到能回答该术语的资料")
+    turn = local(second, "我需要知道气胸的症状", ["K7"], "胸痛、气短和咳嗽")
+    source = f"{second}/followups/{turn['id']}/knowledge/K7"
+    assert client.get(source).json()["snapshot"]["entry"]["source"]["url"] == "https://www.nhlbi.nih.gov/health/pleural-disorders"
+    assert stranger.get(source).status_code == 404
+    local(second, "我最近胸痛气短，会是气胸吗？", [], "无法判断个人症状")
+    local(second, "这张胸片能诊断气胸吗？", [], "无法判断个人症状")
+    local(second, "气胸怎么治疗？", ["E4"], "超出")
+    local(second, "我需要知道肿块的症状", [], "没有可核对的对应症状资料")
+
+
+def test_public_teaching_retains_qualifiers_and_rejects_private_or_unsupported_prose():
+    from medical_vision_api.public_learning import public_question
+    from medical_vision_api.teaching_answer import (
+        public_sources,
+        teaching_failure,
+        validated_teaching,
+    )
+
+    question = "胸腔积液和气胸在侧卧位的影像征象有什么不同？"
+    rebuilt, labels = public_question(question, ["E3", "E4"], mode="qwen")
+    assert "侧卧位" in rebuilt and "和" in rebuilt and labels == ["E3", "E4"]
+    compound = "气胸的症状有哪些，为什么可能气短？"
+    assert public_question(compound, ["E4"], mode="qwen") is not None
+    assert public_question(compound, ["E4"], mode="knowledge") == public_question(compound, ["E4"], mode="qwen")
+    assert public_question("这张胸片上的气胸多大？", ["E4"], mode="knowledge") is None
+    for extra in ("张敏，病历号940982", "本人气短", "这张图说是气胸", "电话08888", "李某来问"):
+        assert public_question(f"气胸是什么？{extra}", ["E4"], mode="qwen") is None
+    sources = public_sources("气胸有什么常见症状？", ["E4"])
+    for wording in ("气胸时，咳嗽、胸部疼痛以及呼吸困难都可能出现。",
+                    "胸口疼痛和气促也可出现，咳嗽也是常见表现。",
+                    "根据 NHLBI 资料，气胸的常见表现包括胸痛、呼吸困难和咳嗽。[K7]",
+                    "气胸可能伴有胸痛、气短和咳嗽。这些症状也可见于其他情况。",
+                    "换个角度说，气胸有时会让人胸口发疼、喘不上气，还可能咳嗽。",
+                    "气胸不一定会胸痛，也可能只感觉气短。",
+                    "气胸可能伴有胸痛和咳嗽，但并非人人都会出现这些症状。"):
+        answer = {"kind": "education", "text": wording, "references": ["K7"]}
+        assert teaching_failure(answer, sources) is None
+        assert validated_teaching(answer, sources)["text"] == wording
+    approved = {"kind": "education", "text": "气胸可能伴有胸痛、气短和咳嗽。", "references": ["K7"]}
+    assert teaching_failure(approved | {"references": ["K9"]}, sources) == "references"
+    for wording, category in (
+        ("你这张胸片有气胸。", "individual"),
+        ("当前影像提示气胸。", "individual"),
+        ("姓名张某有胸痛和咳嗽。", "individual"),
+        ("气短应当使用药物治疗。", "advice"),
+        ("诊断为气胸可能伴有咳嗽。", "advice"),
+        ("胸痛的概率为50%。", "numeric"),
+        ("1.5厘米的变化。", "numeric"),
+        ("1. 五成的人胸痛。", "numeric"),
+        ("5. 毫升。", "numeric"),
+        ("①毫升。", "numeric"),
+        ("五厘米。", "numeric"),
+        ("Pneumothorax 可能伴有咳嗽。", "ascii_format"),
+        ("咳嗽或气短（K9）。", "references"),
+        ("气胸一定会胸痛。", "facts"),
+        ("气胸必有胸痛。", "facts"),
+        ("气胸患者人人都会咳嗽。", "facts"),
+        ("气胸不一定会胸痛，但肯定必有咳嗽。", "facts"),
+    ):
+        assert teaching_failure(approved | {"text": wording}, sources) == category
+
+    for marker in ("1. ", "１．", "1、", "（１）", "① "):
+        text = f"{marker}常见症状（K7）\n气胸不一定会胸痛，也可能气短和咳嗽。"
+        answer = approved | {"text": text}
+        assert teaching_failure(answer, sources) is None
+        assert validated_teaching(answer, sources)["text"] == text
+    styled = "**1. 常见症状（K7）**\n气胸不一定会胸痛，也可能气短和咳嗽。"
+    assert teaching_failure(approved | {"text": styled}, sources) is None
+    assert teaching_failure(approved | {"text": "气胸不会有胸痛，也不会有咳嗽。"}, sources) == "facts"
+    assert teaching_failure(approved | {"text": "气胸是液体积聚。"}, sources) == "facts"
+    assert teaching_failure({"kind": "no_evidence", "text": None, "references": []}, sources) == "no_evidence"
+
+
+def test_teaching_public_terms_require_a_cited_source():
+    from medical_vision_api.teaching_answer import (
+        public_sources,
+        teaching_failure,
+        validated_teaching,
+    )
+
+    sources = public_sources("心影增大与气胸的症状有什么不同？", ["E2", "E4"])
+    for phrase in ("X 光", "X 射线", "X线", "Ｘ 光", "X-ray"):
+        text = f"{phrase}胸片上心影看起来偏大，并不等同于心脏本身变大。投照方式和呼吸相位会影响心胸比（CTR）。[K2]"
+        output = {"kind": "education", "text": text, "references": ["K2"]}
+        assert teaching_failure(output, sources) is None
+        assert validated_teaching(output, sources)["text"] == text
+    assert teaching_failure(output | {"text": "该资料比较了胸片的心胸比（CTR）和 CT。"}, sources) is None
+    assert teaching_failure(output | {"text": "CTR 可能受投照影响。气胸可伴咳嗽。", "references": ["K7"]},
+                            sources) == "ascii_format"
+    for text, reason in (
+        ("额外标注 ABC，心胸比可能受投照影响。", "ascii_format"),
+        ("见 https://CTR.CT 的说明。", "ascii_format"),
+        ("心胸比资料见 [CTR](CT)。", "ascii_format"),
+        ("索引 CTR.K2。", "ascii_format"),
+        ("请看 CTR@CT。", "individual"),
+        ("账号 CTR。", "individual"),
+        ("CTR 为 0.55。", "numeric"),
+        ("心胸比达到零点五。", "numeric"),
+        ("CTR 为一。", "numeric"),
+        ("投照方式会影响心胸比。[K7]", "references"),
+    ):
+        assert teaching_failure(output | {"text": text}, sources) == reason
+
+
+def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_path, monkeypatch):
+    import hmac
+    import unicodedata
+
+    from medical_vision_api import followups
+    from medical_vision_api.invited_learning import load_invitation
+    from medical_vision_api.vision_knowledge import PROTOCOL, SCOPE_FIELDS
+
+    client, stranger = ctx["a"], ctx["b"]
+    owner = client.get("/api/auth/me").json()["id"]
+    first, second, _ = ctx["runs"]
+    first_root, second_root, stranger_root = [f"/api/research-runs/{r}" for r in ctx["runs"]]
+    # The existing fixture generates private synthetic uploads. Substitute only the
+    # sample identity lookup, so no actual image/model is needed for signed wire QA.
+    eligible = True
+    monkeypatch.setattr(followups, "sample_for_body", lambda scope: {"sample_id": "fixture", "source_labels": []}
+                        if eligible else None)
+    closed = "能说说胸腔积液是怎么回事吗？"
+    closed_second = "气胸这种术语指什么？"
+    opened = "我需要知道气胸的症状"
+    normalize = lambda value: unicodedata.normalize("NFKC", value)
+    qwen_wire = {"question": normalize(closed), "evidence": [evidence_items([None] * 5)[2]]}
+    qwen_second = {"question": normalize(closed_second), "evidence": [evidence_items([None] * 5)[3]]}
+    qwen_symptom = {**qwen_second, "question": "想了解气胸的症状"}
+    rag_wire = {"question": "想了解气胸的症状", "labels": ["E4"]}
+    comparison = "胸腔积液和气胸在胸片上有何区别？"
+    mechanism = "为什么气胸会让人气短？"
+    symptoms_source = "这些症状的出处在哪？"
+    compound = "可以按症状和气短原因分开讲讲气胸吗？"
+    qwen_lesson_wires = (
+        qwen_symptom, {**qwen_second, "question": normalize("气胸有哪些症状？")},
+        {**qwen_second, "question": normalize(compound)},
+        {"question": normalize(comparison), "evidence": evidence_items([None] * 5)[2:4]},
+        {**qwen_second, "question": normalize(mechanism)},
+    )
+    e2_variants = {
+        "胸片上的心影增大，和心脏本身变大是一回事吗？": "胸片上的心影增大,和心脏本身变大是一回事吗?",
+        "想请教一下，胸片上心影偏大就等于心脏真的变大吗？": "胸片上心影偏大就等于心脏真的变大吗?",
+        "麻烦问一下，影像上心影扩大与心脏本身增大是同一概念吗？": "影像上心影扩大与心脏本身增大是同一概念吗?",
+    }
+    e2_wires = [{"question": outbound, "evidence": [evidence_items([None] * 5)[1]]}
+                for outbound in e2_variants.values()]
+    e2_answer = {
+        "kind": "education", "references": ["K2"],
+        "text": "X 光胸片上显得大和心脏本身变大不能直接画等号。投照方式和呼吸相位会影响心胸比（CTR）的测量。[K2]",
+    }
+    lesson_output = {
+        normalize(comparison): {"kind": "education", "references": ["K9"],
+            "text": "在直立胸片上，胸腔积液可能表现为肋膈角变钝。气胸可显示脏层胸膜线，线外常缺乏肺纹理。"},
+        normalize(mechanism): {"kind": "education", "references": ["K8"],
+            "text": "气胸时，空气进入胸膜腔，可使肺扩张受限，因此可能出现气短。"},
+        normalize(compound): {"kind": "education", "references": ["K7", "K8"],
+            "text": "1. 常见症状 [K7]\n气胸可能伴有胸痛、咳嗽和气短，但不一定会胸痛。\n\n"
+                    "2、气短的原因（K8）\n空气进入胸膜腔可使肺扩张受限，因此可能感到气短。"},
+    }
+    calls = []
+    knowledge_scopes = []
+    citations = {}
+    qwen_fails = False
+    symptom_variant = "气胸的常见症状包括胸痛、气短及咳嗽。"
+    hit_operation = None
+
+    def qwen(request):
+        messages = json.loads(request.content)["messages"]
+        payload = json.loads(messages[1]["content"])
+        assert payload in (qwen_wire, qwen_second, *qwen_lesson_wires, *e2_wires)
+        calls.append(("qwen", payload))
+        if qwen_fails:
+            return httpx.Response(503)
+        output = {"kind": "education", "text": "胸腔积液是胸膜腔内液体积聚。", "references": ["K3"]}
+        if payload == qwen_second:
+            output = {"kind": "education", "text": "气胸是空气在胸膜腔内积聚。", "references": ["K4"]}
+        if payload in e2_wires:
+            assert "K2: 心胸比测量受呼吸相位和投照方式影响" in messages[0]["content"]
+            assert "本轮资料允许的公开术语为：CT、CTR" in messages[0]["content"]
+            output = e2_answer
+        elif payload in (qwen_symptom, qwen_lesson_wires[1]):
+            assert "事实" in messages[0]["content"]
+            output = {"kind": "education", "references": ["K7"], "text": symptom_variant}
+        elif payload["question"] in lesson_output:
+            output = lesson_output[payload["question"]]
+        return httpx.Response(200, json={
+            "choices": [{"finish_reason": "stop", "message": {"content": json.dumps(output)}}],
+        })
+
+    def knowledge(request):
+        nonlocal hit_operation
+        scope = [request.headers[f"x-vision-{key}"] for key in SCOPE_FIELDS]
+        assert owner not in scope and first not in scope and second not in scope
+        fields = "\n".join((PROTOCOL, request.method, request.url.path, *scope,
+                            request.headers["x-vision-time"], hashlib.sha256(request.content).hexdigest()))
+        assert request.headers["x-vision-signature"] == hmac.digest(b"s" * 32, fields.encode(), "sha256").hex()
+        if request.method == "GET":
+            operation_id, _, citation_id = request.url.path.rsplit("/", 3)[1:]
+            citation, passage = citations[operation_id]
+            assert citation_id == citation["citation_id"]
+            return httpx.Response(200, json=dict(citation, operation_id=operation_id, excerpt=passage))
+        assert request.method == "POST"
+        knowledge_scopes.append(scope)
+        operation = json.loads(request.content)
+        operation_id = operation.pop("operation_id")
+        assert operation_id not in (owner, first, second)
+        parent = operation.get("parent_operation_id")
+        if parent:
+            assert parent == hit_operation
+            assert operation["question"] in (normalize("一般在胸片上有哪些典型征象？"), normalize(symptoms_source))
+            assert operation["labels"] == ["E4"]
+        else:
+            assert operation in (rag_wire, {"question": "气胸常见有哪些表现", "labels": ["E4"]},
+                                 {"question": normalize(mechanism), "labels": ["E4"]},
+                                 {"question": normalize(compound), "labels": ["E4"]},
+                                 {"question": "影像征象：" + normalize(comparison), "labels": ["E3", "E4"]})
+        calls.append(("knowledge", operation))
+        result = {
+            "operation_id": operation_id, "parent_operation_id": parent, "state": "complete",
+            "retrieval_status": "no_hit", "retrieval_run_id": str(uuid.uuid4()), "retrieval_source": "milvus",
+            "retrieval_executed": not parent, "provider_admissions": 0, "response": "合成资料未命中。", "citations": [],
+        }
+        if operation["question"] == normalize(compound):
+            result["response"] = "获准资料没有同时支持常见症状和气短机制，缺少可核对的气短机制依据。"
+        if parent:
+            result["retrieval_source"] = "parent_recheck"
+        if len(knowledge_scopes) == 2:
+            hit_operation = operation_id
+            formal = json.loads((Path(__file__).parent / "fixtures/vision-knowledge-v66-contract.json").read_bytes())
+            source = dict(formal["response_examples"]["citation_get"])
+            passage = source.pop("excerpt")
+            source.pop("operation_id")
+            source.pop("citation_id")
+            source.update(label="E4", authors="合成作者", section="合成研究人群", edition="合成版次")
+            source["excerpt_sha256"] = hashlib.sha256(passage.encode()).hexdigest()
+            wire = json.dumps([operation_id, source], ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+            source["citation_id"] = hashlib.sha256(wire).hexdigest()
+            citations[operation_id] = (source, passage)
+            answer = "合成研究人群的公开资料描述。 [来源1]"
+            result.update(retrieval_status="hit", provider_admissions=1, response=answer,
+                          answer_sha256=hashlib.sha256(answer.encode()).hexdigest(), citations=[source])
+        return httpx.Response(200, json=result)
+
+    test_dir = tmp_path / "private"
+    test_dir.mkdir(mode=0o700)
+
+    def private_file(name, value):
+        path = test_dir / name
+        path.write_text(json.dumps(value))
+        path.chmod(0o600)
+        return path
+
+    keys = private_file("knowledge.json", {"query": "fixture-token-isolated-only",
+        "actor_signing": (b"s"*32).hex(), "api_loopback": "http://127.0.0.1:53761"})
+    scope_secret = test_dir / "scope-secret"
+    scope_secret.write_text((b"t"*32).hex())
+    scope_secret.chmod(0o600)
+    qwen_env = test_dir / "qwen.env"
+    qwen_env.write_text('export VISION_EXPLAINER_BASE_URL="https://dashscope.aliyuncs.com/compatible-mode/v1"\n'
+                        'VISION_EXPLAINER_MODEL=qwen3.8-flash\nVISION_EXPLAINER_API_KEY=fixture-only\n')
+    qwen_env.chmod(0o600)
+    private_file("legacy-owners.json", {"owners": []})
+    revoked = private_file("revoked.json", {"owners": []})
+    config = private_file("invitation.json", {
+        "qwen_env_file": str(qwen_env), "knowledge_client_file": str(keys), "scope_secret_file": str(scope_secret),
+        "revoked_owners_file": str(revoked),
+    })
+    services = load_invitation(
+        config, qwen_transport=httpx.MockTransport(qwen), knowledge_transport=httpx.MockTransport(knowledge),
+    )
+    ctx["app"].state.generation_services = stranger.app.state.generation_services = services
+
+    def submit(path, question, mode, *, who=client, key=None, parent=None):
+        key = key or str(uuid.uuid4())
+        result = who.post(path + "/followups", headers={"Idempotency-Key": key},
+                          json={"base": "machine", "question": question, "mode": mode,
+                                **({"parent_operation_id": parent} if parent else {})})
+        if result.status_code != 202:
+            return result.status_code
+        return next(row for row in who.get(path + "/record-followups").json()["items"] if row["operation_id"] == key)
+
+    for root in (first_root, second_root):
+        profile = client.get(root + "/followup-modes").json()
+        assert profile["invited_learning"] and profile["modes"] == {"qwen": "isolated", "knowledge": "isolated"}
+    assert stranger.get(first_root + "/followup-modes").status_code == 404
+    assert stranger.get(stranger_root + "/followup-modes").json()["modes"] == {
+        "qwen": "isolated", "knowledge": "isolated",
+    }
+    assert calls == []
+    eligible = False
+    assert client.get(first_root + "/followup-modes").json()["modes"]["qwen"] == "approval_required"
+    assert submit(first_root, closed, "qwen").get("executed_mode") is None
+    eligible = True
+    assert submit(first_root, closed, "qwen", who=stranger) == 404
+    assert submit(stranger_root, closed, "qwen", who=stranger)["executed_mode"] == "qwen"
+    for question in ("我的报告上说气胸", "我最近胸痛是不是气胸？", "这张气胸多大？", "E4 的分数是多少？"):
+        private = submit(first_root, question, "knowledge")
+        assert private["status"] == "succeeded" and not private.get("executed_mode")
+    assert calls == [("qwen", qwen_wire)]
+    symptoms_closed = submit(first_root, opened, "qwen")
+    assert symptoms_closed["answer"]["references"] == ["K7"] and symptoms_closed["executed_mode"] == "qwen"
+    assert symptoms_closed["answer"]["text"] == symptom_variant
+    symptom_variant = "换个角度说，气胸有时会让人胸口发疼、喘不上气，还可能咳嗽，但不一定会胸痛。"
+    assert submit(first_root, opened, "qwen")["answer"]["text"] == symptom_variant
+    combined = submit(first_root, compound, "qwen")
+    assert combined["answer"]["references"] == ["K7", "K8"]
+    assert combined["answer"]["text"] == lesson_output[normalize(compound)]["text"]
+    before_private = calls[:]
+    mixed = submit(first_root, compound + " 病历号PX-2033，陈明", "qwen")
+    assert not mixed.get("executed_mode") and calls == before_private
+    recalled = submit(first_root, symptoms_source, "qwen")
+    assert not recalled.get("executed_mode") and recalled["answer"]["references"] == ["K7"]
+    key = str(uuid.uuid4())
+    turn = submit(first_root, closed, "qwen", key=key)
+    assert turn["question"] == closed and turn["executed_mode"] == "qwen" and turn["generation_origin"] == "isolated"
+    assert submit(first_root, closed, "qwen", key=key)["id"] == turn["id"]
+    assert submit(second_root, closed_second, "qwen")["executed_mode"] == "qwen"
+    first_rag = submit(first_root, opened, "knowledge", key=owner)
+    assert first_rag["operation_id"] == owner
+    second_rag = submit(second_root, "气胸常见有哪些表现", "knowledge")
+    assert first_rag["executed_mode"] == "knowledge" and first_rag["answer"]["zero_hits"]
+    assert first_rag["answer"]["references"] == ["K7"]
+    assert "知识库未找到本轮的症状资料" in first_rag["answer"]["text"]
+    assert "胸痛、气短和咳嗽" in first_rag["answer"]["text"]
+    no_hit_source = f"{first_root}/followups/{first_rag['id']}/knowledge/K7"
+    assert client.get(no_hit_source).json()["snapshot"]["reference"] == "K7"
+    assert second_rag["executed_mode"] == "knowledge" and not second_rag["answer"]["zero_hits"]
+    citation = second_rag["answer"]["literature"][0]
+    assert citation["authors"] == "合成作者" and citation["version"] == "合成版次"
+    assert "合成研究人群" in citation["location"]
+    assert "K7" not in second_rag["answer"]["references"]
+    citation_path = f"{second_root}/followups/{second_rag['id']}/literature/{citation['id']}"
+    citation_params = {"base": "machine", "body_key": second_rag["body_key"]}
+    assert client.get(citation_path, params=citation_params).json()["citation"]["excerpt"]
+    assert stranger.get(citation_path, params=citation_params).status_code == 404
+    signs = "一般在胸片上有哪些典型征象？"
+    auto_source = submit(second_root, symptoms_source, "knowledge")
+    assert auto_source["knowledge_source"] == "parent_recheck"
+    unrelated_source = submit(first_root, symptoms_source, "knowledge")
+    assert not unrelated_source.get("executed_mode") and unrelated_source["answer"]["references"] == ["K7"]
+    assert submit(first_root, signs, "knowledge", parent=second_rag["operation_id"]) == 409
+    private_image = submit(second_root, "这张胸片上有没有气胸的典型征象？", "knowledge",
+                           parent=second_rag["operation_id"])
+    assert not private_image.get("executed_mode")
+    continued = submit(second_root, signs, "knowledge", parent=second_rag["operation_id"])
+    assert continued["knowledge_source"] == "parent_recheck"
+    assert knowledge_scopes[1] == knowledge_scopes[2] == knowledge_scopes[3]
+    assert knowledge_scopes[0][0] == knowledge_scopes[1][0]
+    assert knowledge_scopes[0][1:] != knowledge_scopes[1][1:]
+    for question, ref in ((comparison, "K9"), (mechanism, "K8")):
+        canonical = normalize(question)
+        turn = submit(stranger_root, question, "qwen", who=stranger)
+        assert turn["question"] == question and turn["answer"]["text"] == lesson_output[canonical]["text"]
+        assert turn["answer"]["references"] == [ref] and turn["executed_mode"] == "qwen"
+    compared = submit(stranger_root, comparison, "knowledge", who=stranger)
+    assert compared["answer"]["zero_hits"]
+    causal = submit(stranger_root, mechanism, "knowledge", who=stranger)
+    assert causal["answer"]["zero_hits"] and "为什么" in causal["answer"]["text"]
+    assert "咳嗽" not in causal["answer"]["text"]
+    combined_rag = submit(stranger_root, compound, "knowledge", who=stranger)
+    assert combined_rag["answer"]["zero_hits"] and combined_rag["executed_mode"] == "knowledge"
+    assert combined_rag["answer"]["text"] == "获准资料没有同时支持常见症状和气短机制，缺少可核对的气短机制依据。"
+    assert combined_rag["answer"]["references"] == [] and not combined_rag["answer"]["literature"]
+    with ctx["engine"].connect() as conn:
+        receipt = conn.execute(text("""
+            SELECT generation->'receipt' FROM vision_followup_turns WHERE id=:id
+        """), {"id": combined_rag["id"]}).scalar_one()
+    assert receipt["provider_admissions"] == 0 and receipt["retrieval_status"] == "no_hit"
+    assert ("knowledge", {"question": normalize(compound), "labels": ["E4"]}) in calls
+    for symptom_variant, reason in (
+        ("你这张胸片有气胸。", "teaching_individual"),
+        ("气短应当立即用药。", "teaching_advice"),
+        ("1. 常见症状：气胸出现气短的概率为50%。", "teaching_numeric"),
+        ("PTX 可能会引起气短。", "teaching_ascii_format"),
+    ):
+        invalid = submit(first_root, "气胸有哪些症状？", "qwen")
+        assert invalid["error_code"] == "invalid_output" and invalid["answer"] is None
+        with ctx["engine"].connect() as conn:
+            rejected = conn.execute(text("""
+                SELECT generation->>'rejection_detail', answer FROM vision_followup_turns WHERE id=:id
+            """), {"id": invalid["id"]}).one()
+            assert tuple(rejected) == (reason, None)
+    for question, outbound in e2_variants.items():
+        turn = submit(second_root, question, "qwen")
+        assert turn["question"] == question and turn["answer"]["text"] == e2_answer["text"]
+        assert turn["executed_mode"] == "qwen" and turn["answer"]["references"] == ["K2"]
+        assert calls[-1] == ("qwen", {"question": outbound, "evidence": [evidence_items([None] * 5)[1]]})
+        source_path = f"{second_root}/followups/{turn['id']}/knowledge/K2"
+        source = client.get(source_path).raise_for_status().json()["snapshot"]["entry"]
+        assert "respiratory phase and radiographic projection" in source["excerpt"]["text"]
+    before_local = calls[:]
+    question = "想请教一下，胸片上心影偏大就等于心脏真的变大吗？这是我自己的胸片。"
+    private_e2 = submit(second_root, question, "qwen")
+    assert private_e2["question"] == question and not private_e2.get("executed_mode")
+    assert "涉及个人情况、当前影像或私有资料" in private_e2["answer"]["text"]
+    unknown_e2 = submit(second_root, "想请教一下，心影增大与陌生编号的征象是一回事吗？", "qwen")
+    assert not unknown_e2.get("executed_mode") and "未能确认可外发的公开教学问法" in unknown_e2["answer"]["text"]
+    assert calls == before_local
+    qwen_fails = True
+    failed = submit(second_root, closed_second, "qwen")
+    assert failed["error_code"] == "provider_error" and failed["answer"] is None and failed["executed_mode"] == "qwen"
+    stranger_id = stranger.get("/api/auth/me").json()["id"]
+    original_generation = followups.generated_followup
+
+    def demoted_before_dispatch(*args):
+        with ctx["engine"].begin() as conn:
+            conn.execute(text("UPDATE vision_users SET role='admin' WHERE id=:id"), {"id": stranger_id})
+        return original_generation(*args)
+
+    monkeypatch.setattr(followups, "generated_followup", demoted_before_dispatch)
+    before_demotion = calls[:]
+    blocked = submit(stranger_root, mechanism, "qwen", who=stranger)
+    assert blocked["error_code"] == "source_changed" and not blocked.get("executed_mode")
+    assert calls == before_demotion
+    with ctx["engine"].begin() as conn:
+        conn.execute(text("UPDATE vision_users SET role='admin' WHERE id=:id"), {"id": stranger_id})
+    assert stranger.get(stranger_root + "/followup-modes").json()["modes"]["qwen"] == "approval_required"
+    assert submit(stranger_root, mechanism, "qwen", who=stranger) == 403
+    private_file("revoked.json", {"owners": [owner]})
+    assert client.get(first_root + "/followup-modes").json()["modes"]["knowledge"] == "approval_required"
+    assert submit(first_root, closed, "qwen") == 403
+    assert client.get(citation_path, params=citation_params).status_code == 403
+    assert submit(first_root, opened, "local")["answer"]["references"] == ["K7"]
+    assert ("knowledge", {"question": "影像征象：" + normalize(comparison), "labels": ["E3", "E4"]}) in calls
+    assert ("knowledge", {"question": normalize(mechanism), "labels": ["E4"]}) in calls

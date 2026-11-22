@@ -20,6 +20,12 @@ from sqlalchemy import text
 from .e3_pilot_transport import QueryKeys, request_bytes
 from .followup_intent import mass_size_requested
 from .mass_size import MASS_SIZE
+from .public_learning import (
+    PNEUMOTHORAX_MECHANISM,
+    PNEUMOTHORAX_SYMPTOMS,
+    SYMPTOM_WORDS,
+)
+from .symptom_knowledge import pneumothorax_symptoms
 
 PREFIX = "/api/v1/vision-knowledge"
 MARKER = "vision_knowledge"
@@ -45,6 +51,11 @@ class KnowledgeClient:
             "conversation": opaque("conversation", f"{owner}/{record}"),
             "body-revision": hmac.digest(self.keys.scope_secret, f"{PROTOCOL}/revision/{run}/{body}".encode(), "sha256").hex(),
         }
+
+    def opaque_operation(self, scope, operation):
+        prepared = "/".join((PROTOCOL, "operation", scope["run"], scope["body-revision"], str(operation)))
+        digest = hmac.digest(self.keys.scope_secret, prepared.encode(), "sha256")
+        return uuid.UUID(bytes=digest[:16], version=4)
 
     def request(self, scope, operation, *, payload=None, citation=None):
         operation = str(uuid.UUID(str(operation)))
@@ -173,38 +184,57 @@ def approval_digest(payload, *, parent_digest=None):
 
 def scoped_client(services, owner, run):
     client = services.vision_knowledge if services and services.five_label_for(owner, run) else None
-    return client if client and owner in client.keys.owners else None
+    return client if client and (services.private_learning_only or owner in client.keys.owners) else None
 
 
 def prepare(conn, services, owner, record, run, body, operation, question, labels, parent):
     client = scoped_client(services, owner, run)
     if not client:
         raise HTTPException(403, "本轮没有知识增强许可")
-    payload = {"operation_id": str(operation), "question": question}
+    scope = client.scope(owner, record, run, body)
+    private_learning = services.private_learning_only
+    remote_id = client.opaque_operation(scope, operation) if private_learning else operation
+    payload = {"operation_id": str(remote_id), "question": question}
     if labels:
         payload["labels"] = labels
-    scope = client.scope(owner, record, run, body)
     parent_digest = None
     if parent is not None:
-        parent_digest = approved_parent(conn, owner, run, body, parent, scope)
-        if not parent_digest or not services.grants.permits(str(owner), str(run), "knowledge", "revisit"):
+        previous = previous_binding(conn, owner, run, body, parent, scope)
+        if not previous or not services.grants.permits(str(owner), str(run), "knowledge", "revisit"):
             raise HTTPException(409, "续问需绑定当前正文和许可下的知识轮次")
-        payload["parent_operation_id"] = str(parent)
-    return {"scope": scope, "payload": payload, "parent_digest": parent_digest, "dispatched": False}
+        if private_learning and not previous.get("opaque_operation"):
+            raise HTTPException(409, "请从当前方式重新开始知识追问")
+        parent_digest = approval_digest(previous["payload"], parent_digest=previous["parent_digest"])
+        payload["parent_operation_id"] = previous["payload"]["operation_id"] if private_learning else str(parent)
+    return {
+        "scope": scope, "payload": payload, "parent_digest": parent_digest, "dispatched": False,
+        **({"opaque_operation": True, "local_parent_operation_id": str(parent) if parent else None}
+           if private_learning else {}),
+    }
 
 
-def approved_parent(conn, owner, run, body, operation, scope):
+def previous_binding(conn, owner, run, body, operation, scope):
     previous = conn.execute(text("""
         SELECT generation->'vision_knowledge' FROM vision_followup_turns
         WHERE owner_id=:owner AND run_id=:run AND body_key=:body AND operation_id=:operation
           AND status='succeeded' AND answer->>'zero_hits'='false' AND NOT deleted AND superseded_by IS NULL
     """), {"owner": owner, "run": run, "body": body, "operation": operation}).scalar_one_or_none()
-    if not previous or previous["scope"] != scope or not previous["dispatched"]:
-        return None
-    return approval_digest(previous["payload"], parent_digest=previous["parent_digest"])
+    if previous and previous["scope"] == scope and previous["dispatched"]:
+        return previous
+    return None
+
+
+def approved_parent(conn, owner, run, body, operation, scope):
+    previous = previous_binding(conn, owner, run, body, operation, scope)
+    return approval_digest(previous["payload"], parent_digest=previous["parent_digest"]) if previous else None
+
+
+def outbound_operation(binding, local_operation):
+    return uuid.UUID(binding["payload"]["operation_id"]) if binding.get("opaque_operation") else local_operation
 
 
 def remote_result(client, binding, operation, *, submit=False):
+    operation = outbound_operation(binding, operation)
     try:
         response = client.request(binding["scope"], operation, payload=binding["payload"] if submit else None)
     except httpx.TransportError:
@@ -250,7 +280,7 @@ def remote_result(client, binding, operation, *, submit=False):
         return (None, None) if submit else (None, "invalid_output")
     shown = receipt.response
     sources = list(enumerate(receipt.citations, 1))
-    threshold = mass_size_requested(binding["payload"].get("question", ""))
+    threshold = mass_size_requested(binding.get("public_intent") or binding["payload"].get("question", ""))
     if threshold and receipt.retrieval_status == "no_hit":
         shown = "本轮获准资料缺少可引用的尺寸界限。"
     elif threshold:
@@ -273,9 +303,36 @@ def remote_result(client, binding, operation, *, submit=False):
             return None, {403: "not_authorized", 404: "invalid_output", 409: "source_changed"}.get(exc.status_code)
         if not sources:
             return None, "invalid_output"
+    local_answer = {}
+    question = binding["payload"].get("question", "")
+    asked = binding.get("public_intent") or question
+    if asked == PNEUMOTHORAX_MECHANISM and SYMPTOM_WORDS.search(question):
+        # The signed receipt covers both symptoms and mechanism. A legacy
+        # one-topic fallback would discard part of that answer or gap.
+        asked = None
+    if asked == PNEUMOTHORAX_MECHANISM and receipt.retrieval_status == "no_hit":
+        shown = "本轮获准知识资料没有解释气胸为什么可能导致气短。"
+    if asked == PNEUMOTHORAX_MECHANISM and receipt.retrieval_status == "hit":
+        verified = []
+        try:
+            for index, item in sources:
+                if item.label != "E4":
+                    continue
+                passage = resolve_citation(client, binding, operation, item.public(index), item.proof())["excerpt"]
+                if re.search(r"collapse|compress|压迫|萎陷|肺扩张", passage, re.IGNORECASE):
+                    verified.append(item)
+        except HTTPException as exc:
+            if exc.status_code == 403 and not submit:
+                raise
+            return None, {403: "not_authorized", 404: "invalid_output", 409: "source_changed"}.get(exc.status_code)
+        if not verified or not re.search(r"肺.{0,10}(?:扩张|受压|萎陷|塌陷)", shown or ""):
+            return None, "invalid_output"
+    if asked == PNEUMOTHORAX_SYMPTOMS and receipt.retrieval_status == "no_hit":
+        local_answer = pneumothorax_symptoms()
+        shown = "知识库未找到本轮的症状资料。以下来自 Vision 本机的 NHLBI 资料。\n" + local_answer["text"]
     return Outcome(
         answer={
-            "text": shown, "references": [],
+            **local_answer, "text": shown, "references": local_answer.get("references", []),
             "literature": [item.public(index) for index, item in sources],
             "evidence": [], "zero_hits": receipt.retrieval_status == "no_hit",
         },
@@ -353,6 +410,7 @@ def recover_threshold(conn, row, outcome):
 
 
 def resolve_citation(client, binding, operation, frozen, proof):
+    operation = outbound_operation(binding, operation)
     try:
         response = client.request(binding["scope"], operation, citation=frozen["id"])
         if response.status_code in (403, 404, 409):
@@ -397,10 +455,14 @@ def dispatch(engine, owner, run, turn, body, operation, generation, services, st
         """), {"turn": turn}).scalar_one_or_none()
         if row != generation:
             return
+        if services.private_learning_only and generation.get("learning_policy") != "public-sample-v1":
+            settle(conn, turn, generation, None, "not_authorized")
+            return
         if not client or not still_bound(conn, binding, client):
             settle(conn, turn, generation, None, "source_changed")
             return
-        parent = binding["payload"].get("parent_operation_id")
+        parent = (binding.get("local_parent_operation_id") if binding.get("opaque_operation")
+                  else binding["payload"].get("parent_operation_id"))
         if parent and (
             approved_parent(conn, owner, run, body, uuid.UUID(parent), binding["scope"]) != binding["parent_digest"]
         ):

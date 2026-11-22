@@ -1,0 +1,227 @@
+"""Source-bound prose for ordinary public teaching questions."""
+
+import re
+import unicodedata
+from dataclasses import dataclass
+
+from .mass_size import frozen_answer
+from .public_learning import (
+    BREATHLESSNESS,
+    COMPARE,
+    IMAGE_COMPARISON,
+    MECHANISM,
+    PLEURAL_IMAGE_COMPARISON,
+    PNEUMOTHORAX_MECHANISM,
+    PNEUMOTHORAX_SYMPTOMS,
+    PUBLIC_LABELS,
+    SYMPTOM_WORDS,
+)
+from .symptom_knowledge import PLEURAL_SYMPTOMS
+
+MECHANISM_SOURCE = {
+    **PLEURAL_SYMPTOMS,
+    "knowledge_id": "K8",
+    "label": "气胸与呼吸困难",
+    "concept": {
+        "text": "气体积在胸膜腔内可压迫肺，使肺不能充分扩张，因而可能感到气短。",
+        "kind": "authored_explanation",
+    },
+    "excerpt": {
+        "text": "The buildup of air or gas can put pressure on the lung and cause all or part of it to collapse.",
+        "kind": "source_quote",
+    },
+    "limitation": "这是通用机制，无法解释某个人的气短。",
+    "source": {
+        **PLEURAL_SYMPTOMS["source"],
+        "title": "Pleural Disorders · Pleurisy, Pleural Effusion, and Pneumothorax",
+        "location": "What is pneumothorax?",
+        "url": "https://www.nhlbi.nih.gov/health/pleural-disorders/types",
+    },
+}
+
+COMPARISON_SOURCE = {
+    "knowledge_id": "K9",
+    "label": "胸腔积液与气胸的胸片征象",
+    "concept": {
+        "text": "直立胸片上，胸腔积液可使肋膈角变钝；气胸可显示脏层胸膜线，线外常看不到肺纹理。",
+        "kind": "authored_explanation",
+    },
+    "excerpt": {
+        "text": "章节内容导读：直立位游离胸腔积液可使肋膈角变钝。胸膜腔内的气体可勾勒肺缘，肺缘外缺乏肺血管纹理。",
+        "kind": "authored_explanation",
+    },
+    "limitation": "征象受投照体位等因素影响，不能据此判断当前影像。",
+    "source": {
+        "title": "Diseases of the Chest Wall, Pleura, and Diaphragm",
+        "organization": "A. M. Kelly、Thomas Frauenfelder · Springer",
+        "version": "2019",
+        "location": "第 9 章 Pleural Effusion 与 Pneumothorax 段",
+        "url": "https://link.springer.com/chapter/10.1007/978-3-030-11149-6_9",
+    },
+    "license": {"name": "CC BY 4.0", "url": "https://creativecommons.org/licenses/by/4.0/"},
+}
+
+
+@dataclass(frozen=True)
+class Lesson:
+    kind: str
+    source: dict
+    focus: str | None
+    def local(self):
+        return frozen_answer(self.source, "vision-public-pleural-v1", self.focus)
+
+
+LESSONS = {
+    PNEUMOTHORAX_SYMPTOMS: Lesson("symptoms", PLEURAL_SYMPTOMS, "E4"),
+    PNEUMOTHORAX_MECHANISM: Lesson("mechanism", MECHANISM_SOURCE, "E4"),
+    PLEURAL_IMAGE_COMPARISON: Lesson("image_comparison", COMPARISON_SOURCE, None),
+}
+
+
+def public_sources(question, labels):
+    # Import at request time because the local catalog also uses generation utilities.
+    from .followup_knowledge import answer_question
+
+    snapshots = {}
+    for label in labels:
+        local = answer_question(f"什么是{PUBLIC_LABELS[label]}？", [], None, "")
+        for source in local.get("knowledge_refs", []):
+            snapshots[source["reference"]] = source
+    if "E4" in labels:
+        if SYMPTOM_WORDS.search(question):
+            snapshots["K7"] = LESSONS[PNEUMOTHORAX_SYMPTOMS].local()["knowledge_refs"][0]
+        if MECHANISM.search(question) and BREATHLESSNESS.search(question):
+            snapshots["K8"] = LESSONS[PNEUMOTHORAX_MECHANISM].local()["knowledge_refs"][0]
+    if set(labels) == {"E3", "E4"} and IMAGE_COMPARISON.search(question) and COMPARE.search(question):
+        snapshots["K9"] = LESSONS[PLEURAL_IMAGE_COMPARISON].local()["knowledge_refs"][0]
+    return snapshots
+
+
+_CHEST_XRAY_TERMS = ("X光", "X 光", "X线", "X 线", "X射线", "X 射线", "X-ray", "X-rays")
+_SOURCE_TERMS = {
+    "K2": ("CTR", "CT", *_CHEST_XRAY_TERMS),
+    "K6": ("CT",),
+    "K7": ("NHLBI",),
+    "K8": ("NHLBI",),
+    "K9": _CHEST_XRAY_TERMS,
+}
+
+
+def approved_source_terms(references):
+    return {term for ref in references for term in _SOURCE_TERMS.get(ref, ())}
+
+
+def teaching_prompt(sources):
+    facts = "\n".join(f"{ref}: {source['entry']['concept']['text']} {source['entry']['limitation']}"
+                      for ref, source in sources.items())
+    terms = "、".join(sorted(approved_source_terms(sources)))
+    public_terms = f"本轮资料允许的公开术语为：{terms}。\n" if terms else ""
+    return (
+        "回答去身份后的公开教学问题，保留问题中的条件和比较对象。可自由组织中文正文，只用以下资料支持的事实。"
+        "比较影像表观与器官本身时，请按资料区分影像征象和能确认的解剖改变。"
+        "复合问题请用中文小标题和换行分段，可用 1. 或 1、编号。"
+        "用普通用户能读懂的中文短语。仅在有帮助时使用所引资料列出的公开缩写，正文不要附网址、邮箱或其他标识。"
+        "保留可能性，只讲一般教学事实。不要推断个人或当前影像，不给治疗、就医建议、诊断、测量值或概率。"
+        '返回 JSON 对象，只包含 kind、text、references。作答时 kind 为 education，text 是正文，'
+        "references 是支撑正文的资料编号数组。正文若标注出处，只用 references 中的编号。资料不足时，说明缺哪一项，不猜测。"
+        '若无事实可答，返回 {"kind":"no_evidence","text":null,"references":[]}。\n'
+        + public_terms + facts
+    )
+
+
+# Topic markers tie visibly stated medical facts to their corresponding sources.
+FACT_MARKERS = {
+    "K7": re.compile(r"胸痛|胸口疼痛|气短|气促|呼吸困难|咳嗽"),
+    "K8": re.compile(r"压迫|受压|扩张受限|不能充分扩张|无法充分扩张|塌陷|萎陷"),
+    "K9": re.compile(r"肋膈角|胸膜线|肺纹理|肺血管纹理"),
+}
+# Strip only line-leading layout markers from the checking copy. A decimal,
+# a value with a unit, or an identifier in the prose is still checked.
+_MEASUREMENT_UNIT = r"毫米|厘米|米|毫升|升|毫克|克|秒|分钟|小时|天|成|倍|(?:mm|cm|ml|mg)(?![A-Za-z])"
+_LAYOUT_BODY = rf"(?=[^\d\s%％.])(?!(?:{_MEASUREMENT_UNIT}))"
+_LAYOUT_START = r"(?m)^[ \t]*(?:#{1,6}[ \t]+|\*{1,2})?[ \t]*"
+_CIRCLED_LABEL = re.compile(rf"{_LAYOUT_START}[①-⑳][ \t]*{_LAYOUT_BODY}")
+_LIST_LABEL = re.compile(rf"{_LAYOUT_START}(?:[0-9]{{1,2}}[.、)]|\([0-9]{{1,2}}\))[ \t]*{_LAYOUT_BODY}")
+_TERM_START = r"(?<![A-Za-z0-9_@/.-])"
+_TERM_END = r"(?![A-Za-z0-9_@/-]|\.[A-Za-z0-9])"
+_INLINE_REFERENCE = re.compile(rf"{_TERM_START}K[0-9]+{_TERM_END}")
+_LINK_OR_IDENTIFIER = re.compile(
+    r"https?://|ftp://|mailto:|\bwww\.|\]\([A-Za-z0-9./#?_~%-]|"
+    r"[A-Za-z][A-Za-z0-9_-]*\.[A-Za-z][A-Za-z0-9_-]*",
+    re.IGNORECASE,
+)
+_INDIVIDUAL_RISK = re.compile(
+    r"你(?:的|这|有|应|需|患|是|可)|您|病历|身份证|姓名|住址|电话|联系方式|账号|帐号|账户|用户名|@|"
+    r"(?:本|这|该)(?:张|幅|图|片|份)|(?:当前|此次|本次)(?:影像|胸片|患者)"
+)
+_ADVICE_RISK = re.compile(r"确诊为|诊断为|排除气胸|排除积液|建议|就医|治疗|用药|手术")
+_NUMERIC_RISK = re.compile(
+    r"[\d%％]|(?:百分之|千分之|万分之)|"
+    r"[零〇一二两三四五六七八九十百千万亿]+(?:点|分之)[零〇一二两三四五六七八九十百千万亿]+|"
+    r"(?:心胸比(?:值)?|CTR)\s*(?:为|是|达到|超过|大于|小于|约为|[:：=])\s*[零〇一二两三四五六七八九十百千万亿半]|"
+    r"[零〇一二两三四五六七八九十百千万亿半]+"
+    rf"(?:{_MEASUREMENT_UNIT})",
+    re.IGNORECASE,
+)
+_ASCII_RISK = re.compile(r"[A-Za-z\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+_CERTAINTY_RISK = re.compile(r"一定|必然|必定|必有|必会|都会|人人都|所有人都|绝不|从不|绝对")
+_QUALIFIED_CERTAINTY = re.compile(r"不一定|(?:并非|并不是|不是)(?:人人|每个人|所有人)都会")
+_FACT_REVERSAL = re.compile(
+    r"(?:没有|不会|不会有|不能出现|并不出现|无)(?:胸痛|咳嗽|气促|气短|呼吸困难)|"
+    r"肺(?:扩张更充分|扩张增强|更加扩张)|肋膈角(?:变尖|更尖)|胸膜(?:腔|线)(?:内|外)?(?:有|增加)肺纹理|"
+    r"(?:唯一|必有|特有)的?症状|只会|(?:气胸|积气)(?:是|指|就是|为)液体|"
+    r"(?:胸腔积液|积液)(?:是|指|就是|为)(?:空气|气体)"
+)
+
+
+def without_approved_terms(text, references):
+    terms = approved_source_terms(references)
+    if not terms:
+        return text
+    alternatives = "|".join(re.escape(term) for term in sorted(terms, key=lambda word: (-len(word), word)))
+    # Do not strip a fragment from an account name, URL or dotted identifier.
+    return re.sub(rf"{_TERM_START}(?:{alternatives}){_TERM_END}", " ", text, flags=re.IGNORECASE)
+
+
+def teaching_failure(output, sources):
+    if not isinstance(output, dict) or set(output) != {"kind", "text", "references"}:
+        return "shape"
+    kind, text, references = (output[key] for key in ("kind", "text", "references"))
+    if kind == "no_evidence" and text is None and references == []:
+        return "no_evidence"
+    if kind != "education" or not isinstance(text, str) or not 1 <= len(text.strip()) <= 480:
+        return "shape"
+    if (not isinstance(references, list) or not references
+            or any(not isinstance(ref, str) or ref not in sources for ref in references)
+            or len(set(references)) != len(references)):
+        return "references"
+    normalized = unicodedata.normalize("NFKC", _CIRCLED_LABEL.sub("", text.strip()))
+    if set(_INLINE_REFERENCE.findall(normalized)) - set(references):
+        return "references"
+    checking = _INLINE_REFERENCE.sub("", _LIST_LABEL.sub("", normalized))
+    if _INDIVIDUAL_RISK.search(checking):
+        return "individual"
+    if _ADVICE_RISK.search(checking):
+        return "advice"
+    if _LINK_OR_IDENTIFIER.search(normalized):
+        return "ascii_format"
+    if _NUMERIC_RISK.search(checking):
+        return "numeric"
+    if _ASCII_RISK.search(without_approved_terms(checking, references)):
+        return "ascii_format"
+    if _CERTAINTY_RISK.search(_QUALIFIED_CERTAINTY.sub(" ", checking)) or _FACT_REVERSAL.search(checking):
+        return "facts"
+    semantic = {ref for ref, marker in FACT_MARKERS.items() if marker.search(normalized)}
+    if "K8" in semantic and not re.search(r"胸痛|咳嗽", normalized):
+        semantic.discard("K7")
+    if not semantic.issubset(references):
+        return "facts"
+    if set(references).intersection(FACT_MARKERS) - semantic:
+        return "facts"
+    return None
+
+
+def validated_teaching(output, sources):
+    refs = output["references"]
+    return {"text": output["text"].strip(), "references": refs, "focus": None, "evidence": [],
+            "literature": [], "knowledge_refs": [sources[ref] for ref in refs]}
