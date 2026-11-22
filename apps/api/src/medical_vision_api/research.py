@@ -842,8 +842,8 @@ def retry(
             if exists:
                 return {"id": str(run_id)}
             if row["status"] in ("failed", "interrupted"):
-                require_eligible_run_image(conn, existing["record_id"], user["id"])
                 admit(conn)
+                require_eligible_run_image(conn, existing["record_id"], user["id"])
             conn.execute(
                 text(
                     "INSERT INTO vision_research_retry_keys(run_id,request_id) VALUES(:id,:key)"
