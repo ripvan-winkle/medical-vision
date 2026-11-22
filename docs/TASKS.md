@@ -4,6 +4,8 @@
 
 已记录 1 位首次使用者的自然追问、连续看片意愿及人工复核困惑。Vision Lead 带 Dev 先做 v0.47 双路三问，签收后推进 v0.48 人工复核。v0.49 暂缓到下一轮首次体验，部署准备可并行。正式三人主持任务沿用原计数。[反馈原话、分版及验收](versions/v0.47-v0.50-first-use.md)
 
+v0.47 已通过 Owner 双路三问验收，v0.48 人工复核进入执行。真实开启侧两轮按各自操作回点到 E5 r3 原文，第二轮原失败经只读查回恢复，本图问答留在 Vision。[样例 1 六格签收](acceptance/v0.47/OWNER-ACCEPTANCE.md)
+
 ### 五项共用知识增强开关（2026-11-21 收口）
 
 Owner 已批准 v0.44 五项资料入 Milvus、v0.45 关闭走 Qwen／开启走自由 RAG、v0.46 跨项续问和样例 2 双路验收。medical-llm Lead 与 Vision Lead 分别带 Dev 交付。E3 校准继续单独跟踪。[分版计划与 Owner 复走标准](versions/v0.44-v0.46-five-label-rag.md)
