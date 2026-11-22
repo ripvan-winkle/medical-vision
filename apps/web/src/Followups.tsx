@@ -1091,6 +1091,7 @@ export function Followups({
                     {turnRun !== runId && <> · <Link to={`/runs/${turnRun}`}>打开来源运行</Link></>} · </>}
                   {turn.e3 ? "来源 · E3 固定知识增强" : turn.source === "legacy" ? "来源 · 历史试验"
                     : turn.local_fallback ? "来源 · Vision 本机资料 · Qwen 回答未通过核对"
+                    : turn.error_code === "receipt_not_found" ? "请求 · 知识增强"
                     : generatedTurn ? (turn.executed_mode ? `来源 · ${generationModeLabels[turn.executed_mode]}`
                       : turn.status === "pending" ? "正在核对服务许可" : "本轮未调用生成服务") : (answer?.knowledge_refs?.length ? "来源 · 本机资料与规则" : "来源 · 本地规则")}
                   {turn.generation_origin === "isolated" && " · 隔离测试"}
@@ -1129,7 +1130,8 @@ export function Followups({
                       ? turn.generation_contract && turn.error_code === "not_configured" ? "所选服务尚未配置"
                         : turn.generation_contract && turn.error_code === "not_authorized" ? "本轮未获得有效发送许可"
                         : generationErrors[turn.error_code] ?? "生成失败"
-                      : "处理失败"}，问题已保留。</p>
+                      : "处理失败"}，问题已保留。{turn.error_code === "receipt_not_found" && sameBody && !readOnly
+                        && "可以继续提交新问题。"}</p>
                     {(recordId || !readOnly) && <>
                     {!turn.vision_knowledge && <Button
                       disabled={busy === scope || pending}

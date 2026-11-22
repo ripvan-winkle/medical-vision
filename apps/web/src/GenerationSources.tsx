@@ -14,6 +14,7 @@ export const generationErrors: Record<string, string> = {
   not_authorized: "本轮未获得有效许可，可使用本机规则",
   timeout: "服务响应超时",
   provider_error: "服务暂不可用",
+  receipt_not_found: "知识服务未找到原操作回执",
   invalid_output: "生成正文或引用未通过核对",
   no_evidence: "本次缺少可用分数",
   source_changed: "资料或会话已变化",

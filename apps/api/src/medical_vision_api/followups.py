@@ -973,7 +973,11 @@ def read_followup_receipt(
                 recovering = True
             elif row["status"] != "pending" or not binding["dispatched"]:
                 return {"operation_id": str(operation_id), "status": row["status"], "turn": view_turn(row)}
-        answer, error = vision_knowledge.remote_result(client, binding, operation_id)
+        answer, error = vision_knowledge.remote_result(
+            client, binding, operation_id,
+            # Age can expose the lookup UI even while the original POST is still running.
+            allow_missing_receipt=not recovering and bool(binding.get("uncertain")),
+        )
         with engine.begin() as conn:
             check_knowledge_revisit(conn, services, owner, run_id, binding, still_bound)
             if recovering:

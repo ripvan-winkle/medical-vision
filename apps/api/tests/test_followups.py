@@ -927,7 +927,8 @@ def test_scoped_qwen_term_turns_keep_their_order_and_never_dispatch_scores(ctx, 
     record_property("scoped_qwen_term_operations", json.dumps(proofs))
 
 
-def test_vision_knowledge_signed_receipt_and_explicit_parent(ctx, record_property):
+@pytest.mark.parametrize("receipt_missing", [False, True], ids=["existing-receipt", "missing-receipt"])
+def test_vision_knowledge_signed_receipt_and_explicit_parent(ctx, record_property, receipt_missing):
     import hmac
     import time
     from dataclasses import replace
@@ -971,6 +972,7 @@ def test_vision_knowledge_signed_receipt_and_explicit_parent(ctx, record_propert
     change_excerpt = False
     change_attribution = False
     forbidden_upstream = False
+    lookup = "missing" if receipt_missing else "complete"
     signing = b"s" * 32
     posting = Event()
     lose_receipt = Event()
@@ -1034,6 +1036,23 @@ def test_vision_knowledge_signed_receipt_and_explicit_parent(ctx, record_propert
                 source["authors"] = "替换作者"
             return httpx.Response(200, json=source)
         assert path == f"/api/v1/vision-knowledge/operations/{first}"
+        if lookup == "missing":
+            return httpx.Response(404, json={"detail": {"code": "OPERATION_NOT_FOUND"}})
+        if lookup == "wrong-code":
+            return httpx.Response(404, json={"detail": {"code": "CITATION_NOT_FOUND"}})
+        if lookup == "proxy":
+            return httpx.Response(404, text="<html>not found</html>", headers={"content-type": "text/html"})
+        if lookup == "empty":
+            return httpx.Response(404)
+        if lookup == "timeout":
+            raise httpx.ReadTimeout("fixture GET timeout", request=request)
+        if lookup == "unauthorized":
+            return httpx.Response(403, json={"detail": {"code": "OPERATION_NOT_FOUND"}})
+        if lookup == "unknown":
+            return httpx.Response(202, json={
+                **result(first), "state": "unknown", "retrieval_status": "pending",
+                "response": None, "citations": [], "provider_admissions": 0,
+            })
         return httpx.Response(200, json=result(first))
 
     client = KnowledgeClient(
@@ -1071,6 +1090,19 @@ def test_vision_knowledge_signed_receipt_and_explicit_parent(ctx, record_propert
             assert posting.wait(10)
             row, = owner.get(root + "/record-followups").json()["items"]
             assert row["status"] == "pending"
+            if receipt_missing:
+                in_flight = owner.get(f"{root}/followup-receipts/{first}",
+                                      params={"base": "machine", "body_key": row["body_key"]})
+                assert in_flight.status_code == 200 and in_flight.json()["status"] == "pending"
+                with ctx["engine"].begin() as conn:
+                    conn.execute(text("""
+                        UPDATE vision_followup_turns SET created_at=now()-interval '31 seconds'
+                        WHERE operation_id=:op
+                    """), {"op": first})
+                aged = owner.get(f"{root}/followup-receipts/{first}",
+                                 params={"base": "machine", "body_key": row["body_key"]})
+                assert aged.status_code == 200 and aged.json()["status"] == "awaiting_receipt"
+                assert submit(root, empty_wire["question"], empty).status_code == 409
         finally:
             lose_receipt.set()
         assert sent.result(timeout=10).json()["created"] is True
@@ -1083,6 +1115,38 @@ def test_vision_knowledge_signed_receipt_and_explicit_parent(ctx, record_propert
     assert owner.get(receipt, params={**params, "body_key": "wrong"}).status_code == 409
     assert owner.post(f"{root}/followups/{row['id']}/retry", headers={"Idempotency-Key": str(uuid.uuid4())},
                       json=params).status_code == 409
+    if receipt_missing:
+        count = len(methods)
+        other_body = owner.get(other + "/followups", params={"base": "machine"}).json()["body_key"]
+        assert owner.get(f"{other}/followup-receipts/{first}",
+                         params={"base": "machine", "body_key": other_body}).status_code == 404
+        assert len(methods) == count
+        for lookup in ("proxy", "empty", "wrong-code", "timeout", "unknown", "unauthorized"):
+            checked = owner.get(receipt, params=params)
+            if lookup == "unauthorized":
+                assert checked.status_code == 403
+            else:
+                assert checked.status_code == 200 and checked.json()["status"] == "awaiting_receipt"
+            assert submit(root, empty_wire["question"], empty).status_code == 409
+        lookup = "missing"
+        checked = owner.get(receipt, params=params)
+        assert checked.status_code == 200 and checked.json()["status"] == "failed"
+        failed = checked.json()["turn"]
+        assert failed["error_code"] == "receipt_not_found" and failed["answer"] is None
+        assert failed["question"] == row["question"] and failed["operation_id"] == first
+        assert failed["executed_mode"] == "knowledge" and failed["generation_origin"] == "isolated"
+        count = len(methods)
+        assert owner.get(receipt, params=params).json() == checked.json()
+        assert submit(root, first_wire["question"], first).json()["created"] is False
+        assert owner.post(f"{root}/followups/{row['id']}/retry", headers={"Idempotency-Key": str(uuid.uuid4())},
+                          json=params).status_code == 409
+        assert len(methods) == count
+        assert submit(root, empty_wire["question"], empty).json()["created"] is True
+        new_turn, original = owner.get(root + "/record-followups").json()["items"]
+        assert new_turn["operation_id"] == empty and new_turn["status"] == "succeeded"
+        assert original["id"] == failed["id"] and original["error_code"] == "receipt_not_found"
+        assert [request["operation_id"] for request in wire_log] == [first, empty]
+        return
     assert owner.get(receipt, params=params).json()["status"] == "succeeded"
     assert owner.get(receipt, params=params).json()["status"] == "succeeded"
     version = owner.post(root + "/revisions", json={

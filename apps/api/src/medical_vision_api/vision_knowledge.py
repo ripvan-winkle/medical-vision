@@ -233,7 +233,8 @@ def outbound_operation(binding, local_operation):
     return uuid.UUID(binding["payload"]["operation_id"]) if binding.get("opaque_operation") else local_operation
 
 
-def remote_result(client, binding, operation, *, submit=False):
+def remote_result(client, binding, operation, *, submit=False, allow_missing_receipt=False):
+    local_operation = operation
     operation = outbound_operation(binding, operation)
     try:
         response = client.request(binding["scope"], operation, payload=binding["payload"] if submit else None)
@@ -247,6 +248,18 @@ def remote_result(client, binding, operation, *, submit=False):
         return None, "source_changed"
     if response.status_code == 422 and submit:
         return None, "provider_error"
+    if not submit and allow_missing_receipt and response.status_code == 404:
+        expected_operation = (
+            client.opaque_operation(binding["scope"], local_operation)
+            if binding.get("opaque_operation") else local_operation
+        )
+        media_type = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+        if media_type == "application/json" and binding["payload"].get("operation_id") == str(expected_operation):
+            try:
+                if response.json() == {"detail": {"code": "OPERATION_NOT_FOUND"}}:
+                    return None, "receipt_not_found"
+            except ValueError:
+                pass
     if response.status_code not in (200, 202):
         return None, None
     try:
@@ -433,7 +446,7 @@ def settle(conn, turn, generation, outcome, error):
         UPDATE vision_followup_turns
         SET status=:status, answer=CAST(:answer AS jsonb), error_code=:error, finished_at=now(),
             generation=CAST(:final AS jsonb)
-        WHERE id=:turn AND status='pending'
+        WHERE id=:turn AND status='pending' AND NOT deleted AND superseded_by IS NULL
           AND (generation #- '{vision_knowledge,uncertain}') =
               (CAST(:generation AS jsonb) #- '{vision_knowledge,uncertain}')
     """), {
