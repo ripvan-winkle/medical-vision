@@ -8,10 +8,22 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 
 MAX_BYTES = 10 * 1024 * 1024
 MAX_PIXELS = 16_000_000
+PNG_IHDR = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR"
+UNSUPPORTED_BIT_DEPTH_MESSAGE = "暂不支持分析 16 位 PNG，请更换 8 位 PNG、JPEG 或选择内置示例。"
 
 
 class ImageInputError(ValueError):
     pass
+
+
+class UnsupportedImageDepth(ImageInputError):
+    pass
+
+
+def require_research_bit_depth(data: bytes) -> None:
+    # Read IHDR before Pillow can reduce a 16-bit PNG to an 8-bit mode.
+    if data.startswith(PNG_IHDR) and data[24:25] == b"\x10":
+        raise UnsupportedImageDepth(UNSUPPORTED_BIT_DEPTH_MESSAGE)
 
 
 @dataclass(frozen=True)

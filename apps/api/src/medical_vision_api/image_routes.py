@@ -19,7 +19,13 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from .cv_contract import configuration_summary
 from .identity import current, require_origin
-from .images import MAX_BYTES, ImageInputError, normalize_image
+from .images import (
+    MAX_BYTES,
+    ImageInputError,
+    UnsupportedImageDepth,
+    normalize_image,
+    require_research_bit_depth,
+)
 from .record_listing import PARAMETERS, query_records, validate_fields
 from .sample_learning import for_registered_sample, for_sample_input
 from .sample_provenance import REGISTERED_SAMPLE_HASHES, processing_for_sample
@@ -105,6 +111,13 @@ def private_file(key: str) -> Path:
     if not key or not all(c in "0123456789abcdef" for c in key) or len(key) != 32:
         raise HTTPException(404, "记录不存在")
     return image_root() / (key + ".png")
+
+
+def verified_private_image(path: Path, saved_sha256: str) -> bytes:
+    data = path.read_bytes()
+    if hashlib.sha256(data).hexdigest() != saved_sha256:
+        raise OSError("Saved image digest mismatch")
+    return data
 
 
 def cleanup_expired(engine, *, input_id: uuid.UUID | None = None) -> int:
@@ -282,7 +295,10 @@ async def stage(
         assert file is not None
         data = await file.read(MAX_BYTES + 1)
     try:
+        require_research_bit_depth(data)
         normalized = normalize_image(data)
+    except UnsupportedImageDepth as exc:
+        raise HTTPException(415, str(exc)) from exc
     except ImageInputError as exc:
         raise HTTPException(400, str(exc)) from exc
     root = image_root()
@@ -478,12 +494,9 @@ def confirm(input_id: uuid.UUID, request: Request, body: Confirmation) -> dict:
             if not valid:
                 raise HTTPException(404, "输入已过期")
             try:
-                path = private_file(row[0])
-                if (
-                    not path.is_file()
-                    or hashlib.sha256(path.read_bytes()).hexdigest() != row[1]
-                ):
-                    raise HTTPException(503, "图片不可用")
+                require_research_bit_depth(verified_private_image(private_file(row[0]), row[1]))
+            except UnsupportedImageDepth as exc:
+                raise HTTPException(415, str(exc)) from exc
             except OSError as exc:
                 raise HTTPException(503, "图片不可用") from exc
             rid = uuid.uuid4()

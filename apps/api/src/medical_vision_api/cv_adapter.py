@@ -8,7 +8,8 @@ from pathlib import Path
 from typing import Any
 
 from .cv_contract import MODEL_VERSION, PREPROCESSING_VERSION
-from .image_routes import private_file
+from .image_routes import private_file, verified_private_image
+from .images import UnsupportedImageDepth, require_research_bit_depth
 from .run_contract import evidence_items
 
 SAMPLE_1_SHA = "b33dee926ed7fddce24ff8c215cf12c33da9e771687b0186d0fe23de14daf0d3"
@@ -38,6 +39,8 @@ def run_cv(row: dict[str, Any]) -> dict[str, Any]:
     ):
         raise CVUnavailable("not_configured")
     try:
+        image = private_file(row["storage_key"])
+        require_research_bit_depth(verified_private_image(image, row["saved_sha256"]))
         result = subprocess.run(
             [
                 executable,
@@ -48,7 +51,7 @@ def run_cv(row: dict[str, Any]) -> dict[str, Any]:
                 "--weights",
                 weights,
                 "--image",
-                str(private_file(row["storage_key"])),
+                str(image),
                 "--image-sha256",
                 row["saved_sha256"],
             ],
@@ -71,6 +74,8 @@ def run_cv(row: dict[str, Any]) -> dict[str, Any]:
             "model": output["model"],
             "preprocessing": output["preprocessing"],
         }
+    except UnsupportedImageDepth as exc:
+        raise CVUnavailable("unsupported_bit_depth") from exc
     except (
         OSError,
         subprocess.SubprocessError,

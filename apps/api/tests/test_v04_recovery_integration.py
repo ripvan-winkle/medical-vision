@@ -305,7 +305,7 @@ def test_api_run_write_failure_and_concurrent_start(context):
     _, record_id = stage(ctx)
 
     def fail_insert(conn, cursor, statement, parameters, context, executemany):
-        if statement.startswith("INSERT INTO vision_research_runs"):
+        if statement.lstrip().startswith("INSERT INTO vision_research_runs"):
             raise SQLAlchemyError("injected run write failure")
 
     target = ctx["a"].app.state.engine

@@ -106,6 +106,26 @@ it("starts the confirmed record directly and can recover a lost start response",
     "/api/image-inputs/a/confirm", startPath, "/api/image-inputs/a/confirm", startPath,
   ]);
 });
+it.each(["confirm", "run"])("lets the user replace an old 16-bit image rejected at %s", async (endpoint) => {
+  const fetchMock = vi.fn((path: string, options?: RequestInit) => {
+    if (options?.method === "DELETE") return Promise.resolve(Response.json({ deleted: true }));
+    if (!options?.method) return Promise.resolve(detail("old input"));
+    if (path.endsWith(`/${endpoint}`)) return Promise.resolve(new Response(null, { status: 415 }));
+    return Promise.resolve(Response.json({ id: "record-a" }));
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  render(<MemoryRouter initialEntries={["/confirm/a"]}><Routes>
+    <Route path="/confirm/:id" element={<Confirm onIdentityFailure={() => {}} />} />
+    <Route path="/" element={<div>选择新图片</div>} />
+  </Routes></MemoryRouter>);
+  fireEvent.load(await screen.findByAltText("已选择的影像预览"));
+  fireEvent.click(screen.getByRole("checkbox"));
+  fireEvent.click(screen.getByRole("button", { name: "开始分析" }));
+  expect(await screen.findByText("暂不支持分析 16 位 PNG，请更换 8 位 PNG、JPEG 或选择内置示例。")).toBeTruthy();
+  expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(endpoint === "confirm" ? 1 : 2);
+  fireEvent.click(screen.getByRole("button", { name: "更换图片" }));
+  expect(await screen.findByText("选择新图片")).toBeTruthy();
+});
 it("restores file picker focus after an asynchronous upload error without stealing moved focus", async () => {
   const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
   let finishUpload!: (response: Response) => void;

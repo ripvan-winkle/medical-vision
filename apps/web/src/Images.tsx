@@ -22,6 +22,7 @@ import { RouteButton } from "./RouteButton";
 import { request } from "./identity";
 import { RunGroups } from "./RunGroups";
 import { RunEntry, startResearchRun } from "./Research";
+import { unsupportedImageDepthMessage } from "./imageInput";
 import { canonicalLabels } from "./Review";
 import { SampleLearningDetails, SampleLearningQuestion, type SampleLearning } from "./SampleLearning";
 import {
@@ -236,7 +237,7 @@ export function Workspace({ onIdentityFailure }: Props) {
       />
       <SurfaceCard
         title="上传图片"
-        description="PNG / JPEG · 单张 · 最大 10 MiB"
+        description="PNG（8 位及以下）/ JPEG · 单张 · 最大 10 MiB"
         bodyStyle={{ paddingBlockStart: 0, display: "grid", gap: "var(--space-4)" }}
       >
         <UploadZone
@@ -591,7 +592,9 @@ function ConfirmForId({
       if (!signal.aborted) nav(`/runs/${run.id}`, { state: { showProgress: true }, replace: true });
     } catch (e) {
       if (!signal.aborted) {
-        if (confirmed && !(e instanceof Error && e.message === "401"))
+        if (e instanceof Error && e.message === "415")
+          setError(unsupportedImageDepthMessage);
+        else if (confirmed && !(e instanceof Error && e.message === "401"))
           setError("影像记录已创建，但未能取得运行结果。可再次点击“开始分析”以继续同一条记录。");
         else if (e instanceof Error && e.message === "404")
           setError("输入不存在或已过期，请重新选择。");
@@ -638,7 +641,7 @@ function ConfirmForId({
                 {isSample ? details.source_label : "本机上传"} · {details.width} × {details.height}
               </dd></div>
               <div className="detail-fact"><dt>视位</dt><dd>{view}</dd></div>
-              <div className="detail-fact"><dt>输入要求</dt><dd>单张正位胸片 · PNG / JPEG · 最大 10 MiB</dd></div>
+              <div className="detail-fact"><dt>输入要求</dt><dd>单张正位胸片 · PNG（8 位及以下）/ JPEG · 最大 10 MiB</dd></div>
               <div className="detail-fact"><dt>分析范围</dt><dd>{Object.values(canonicalLabels).join("、")}</dd></div>
               <div className="detail-fact"><dt>数据去向</dt><dd>影像在本机暂存和分析。外发须另行授权。</dd></div>
             </dl>

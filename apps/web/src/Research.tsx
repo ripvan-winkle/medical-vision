@@ -12,6 +12,7 @@ import { LocalExplanation } from "./LocalExplanation";
 import { Followups } from "./Followups";
 import { TrialExplanations } from "./TrialExplanations";
 import { request } from "./identity";
+import { unsupportedImageDepthMessage } from "./imageInput";
 import { Viewer } from "./Images";
 import { RunImageViewer, type RegionResponse } from "./RunImageViewer";
 import { ResultOverviewCard, type OverviewQuestion, type ResultOverview } from "./ResultOverview";
@@ -168,6 +169,7 @@ const errors: Record<string, string> = {
   explanation_item_shape: "解释项目字段不符合要求，证据已保留。",
   explanation_content_unsafe: "解释内容超出研究范围，已完成的证据仍保留。",
   explanation_content_mismatch: "解释与原始证据不一致，已完成的证据仍保留。",
+  unsupported_bit_depth: unsupportedImageDepthMessage,
   image_unavailable: "输入图片不可用，请返回记录检查。",
   synthetic_test_failure: "合成测试阶段失败，可重试。",
   timeout: "处理超时，可重试。",
@@ -180,6 +182,7 @@ function handle(
   set: (s: string) => void,
 ) {
   if (error instanceof Error && error.message === "401") fn("401");
+  else if (error instanceof Error && error.message === "415") set(unsupportedImageDepthMessage);
   else set("服务暂不可用，请重试。");
 }
 
@@ -271,6 +274,7 @@ function RunEntryForRecord({
     } catch (e) {
       if (!signal.aborted) {
         if (e instanceof Error && e.message === "401") onIdentityFailure("401");
+        else if (e instanceof Error && e.message === "415") setError(unsupportedImageDepthMessage);
         else setError("启动结果未知，请先查询运行状态。");
       }
     } finally {
@@ -281,7 +285,7 @@ function RunEntryForRecord({
   return (
     <div className="research-entry">
       {error && <Alert type="error" showIcon title={error} />}
-      {error && (
+      {error === unsupportedImageDepthMessage ? <RouteButton to="/">返回工作台换图</RouteButton> : error && (
         <Button disabled={busy} onClick={() => setRevision((x) => x + 1)}>
           重新查询运行状态
         </Button>
@@ -885,20 +889,20 @@ function RunResultForId({
                             errors[failedStage.error_code]
                               ? failedStage.error_code
                               : "未提供"}
-                            。可重试未完成阶段。
+                            {failedStage.error_code === "unsupported_bit_depth" ? "。" : "。可重试未完成阶段。"}
                           </p>
                         </Disclosure>
                       </div>
                     )}
                     {failedRun && (
                         <div className="research-recovery-actions">
-                          <Button
+                          {failedStage?.error_code !== "unsupported_bit_depth" && <Button
                             onClick={() => void retry()}
                             disabled={busy}
                             loading={busy}
                           >
                             重试未完成阶段
-                          </Button>
+                          </Button>}
                           <RouteButton to="/">返回工作台换图</RouteButton>
                           {checkOnlyFailure && reviewOriginals && <Button onClick={() => viewResults(true)}>打开人工复核</Button>}
                         </div>

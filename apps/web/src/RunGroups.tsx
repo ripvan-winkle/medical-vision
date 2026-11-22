@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from "react-router";
 import { carryRecordList, withRecordList } from "./recordQuery";
 import { reanalysisPrefix, useDraftMemory, type ReanalysisDisposition } from "./DraftMemory";
 import { request } from "./identity";
+import { unsupportedImageDepthMessage } from "./imageInput";
 import { RouteButton } from "./RouteButton";
 import { Alert, Button, DialogActions, StatusTag, SurfaceCard } from "./ui-contract/components";
 import { Modal, Timeline } from "antd";
@@ -102,9 +103,9 @@ export function RunGroups({recordId,selectedRun,selectedStatus,historyOnly=false
       if (signal.aborted) return;
       const code=reason instanceof Error?reason.message:"";
       if (code==="401") onIdentityFailure("401");
-      if (!lookup && ["400","403","404","409","422"].includes(code)) {
+      if (!lookup && ["400","403","404","409","415","422"].includes(code)) {
         setPhase("rejected");
-        setError(code==="409"?"发起被拒绝：当前运行、在途状态或草稿可能已变化。请核查原运行后重试。":"服务拒绝了这次发起。");
+        setError(code==="415"?unsupportedImageDepthMessage:code==="409"?"发起被拒绝：当前运行、在途状态或草稿可能已变化。请核查原运行后重试。":"服务拒绝了这次发起。");
       } else {
         setPhase("unknown");
         setError("结果未知，请按原发起标识查询。");

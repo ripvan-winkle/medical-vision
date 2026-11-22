@@ -26,7 +26,8 @@ from .explainer import (
 from .identity import COOKIE, current, require_origin
 from .identity import digest as session_digest
 from .image_regions import regions_for_image
-from .image_routes import private_file
+from .image_routes import private_file, verified_private_image
+from .images import UnsupportedImageDepth, require_research_bit_depth
 from .production_capacity import admit, execution_slot
 from .research_generation import (
     GenerationServices,
@@ -200,9 +201,9 @@ def run_stage(
 ) -> dict[str, Any]:
     if name == "prepare":
         try:
-            path = private_file(row["storage_key"])
-            if hashlib.sha256(path.read_bytes()).hexdigest() != row["saved_sha256"]:
-                raise StageFailure("image_unavailable")
+            require_research_bit_depth(verified_private_image(private_file(row["storage_key"]), row["saved_sha256"]))
+        except UnsupportedImageDepth as exc:
+            raise StageFailure("unsupported_bit_depth") from exc
         except OSError as exc:
             raise StageFailure("image_unavailable") from exc
         return {"synthetic": is_test_input(row)}
@@ -219,7 +220,8 @@ def run_stage(
         try:
             return run_cv(row)
         except CVUnavailable as exc:
-            raise StageFailure("cv_unavailable") from exc
+            code = "unsupported_bit_depth" if str(exc) == "unsupported_bit_depth" else "cv_unavailable"
+            raise StageFailure(code) from exc
     if name == "evidence":
         return {"items": evidence_items(prior["cv"]["scores"])}
     if name == "explanation":
@@ -576,7 +578,22 @@ def current_run(conn, record_id, owner):
     """), {"record": record_id, "owner": owner}).mappings().first()
 
 
+def require_eligible_run_image(conn, record_id, owner):
+    key, saved_sha256 = conn.execute(text("""
+        SELECT i.storage_key, i.saved_sha256 FROM vision_image_records r
+        JOIN vision_image_inputs i ON i.id=r.input_id AND i.owner_id=r.owner_id
+        WHERE r.id=:id AND r.owner_id=:owner
+    """), {"id": record_id, "owner": owner}).one()
+    try:
+        require_research_bit_depth(verified_private_image(private_file(key), saved_sha256))
+    except UnsupportedImageDepth as exc:
+        raise HTTPException(415, str(exc)) from exc
+    except OSError as exc:
+        raise HTTPException(503, "图片不可用") from exc
+
+
 def create_queued_run(conn, record_id, owner, number):
+    require_eligible_run_image(conn, record_id, owner)
     run_id = uuid.uuid4()
     conn.execute(text("""
         INSERT INTO vision_research_runs(id,record_id,owner_id,status,run_number)
@@ -825,6 +842,7 @@ def retry(
             if exists:
                 return {"id": str(run_id)}
             if row["status"] in ("failed", "interrupted"):
+                require_eligible_run_image(conn, existing["record_id"], user["id"])
                 admit(conn)
             conn.execute(
                 text(
