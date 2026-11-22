@@ -742,8 +742,8 @@ function ReportView({
                   <p>
                     创建时间：{show(visible.check?.createdAt ?? null)}
                     ；结束时间：
-                    {show(visible.check?.finishedAt ?? null)}；错误：
-                    {show(visible.check?.errorCode ?? null)}。
+                    {show(visible.check?.finishedAt ?? null)}
+                    {visible.check?.errorCode && `；错误：${visible.check.errorCode}`}。
                   </p>
                   <p>{visible.check?.coverage ?? "规则覆盖范围未知。"}</p>
                   {visible.check?.issues === null ? (
