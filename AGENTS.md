@@ -9,5 +9,5 @@
 - `apps/web/` 为前端，`apps/api/` 为后端，`deployment/` 为隔离基础设施，`scripts/` 为探针和验证工具，`docs/` 保存计划、证据和 [任务状态](docs/TASKS.md)。
 - Lead/Product 维护范围及验收，Dev/QA 执行获批包、记录验证与风险，交付后等待独立验收；不自动进入下一包。验收证据见 [任务记录](docs/TASKS.md)。
 - 不复用旧项目身份、数据库和业务状态；旧项目经验与限制见 [准备说明](docs/architecture/current-preparation.md#imaging-经验转化为-vision-准入清单2026-11-13)。
-- 独立登录/会话属于 v0.1-B；受邀开通、admin/user 与用户列表属于 v0.1-C，均为 MVP。凭据、真实数据、发布和额外权限须依授权处理。
+- v0.51 起由管理员直接建号。admin 和 user 在本人研究记录上的业务权限相同，账号管理仅限 admin。每个环境独立用私有配置初始化两个部署账号。凭据、真实数据、发布和额外权限须依授权处理。
 - 前端外壳、视觉变量、基础组件和页型以 `/Users/winkle/project/medical_ai/medical-llm/ui-contract/UI-SPEC.md` 及同目录 tokens、组件和基准图为准。锁定 `medical-ui-contract@0.1.0`（2026-11-14 草案，源提交 `ff958bfe44f717dfdd39699363118f9f5a45cb85`），[来源散列](docs/acceptance/ui-contract-0.1.0/source-sha256.txt) 随接入记录保存。新增页面从 `apps/web/src/ui-contract/` 复用外壳和基础组件，使用其设计变量。升级时同步记录规范差异、更新实现和截图。原型继续用于理解 Vision 业务内容与流程。

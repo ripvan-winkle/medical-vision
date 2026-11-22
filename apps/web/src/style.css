@@ -132,64 +132,24 @@
   }
 }
 
-/* Invite setup has a standalone document layout. */
-.standalone {
-  height: 100vh;
-  overflow: auto;
-}
-.login-area {
-  display: grid;
-  place-items: center;
-  padding: var(--space-4);
-}
-.login-card {
-  display: grid;
-  gap: var(--space-4);
-  width: min(100%, 350px);
-  padding: var(--space-6);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-bg);
-  box-shadow: var(--shadow-card);
-}
-.login-card :is(h1, h2, p) {
-  margin: 0;
-}
-.login-card :is(h1, h2) {
-  font-size: 20px;
-  font-weight: 600;
-  line-height: 1.35;
-}
-.login-card p {
-  color: var(--color-text-muted);
-}
-.login-card label {
-  display: grid;
-  gap: var(--space-1);
-}
-@media (max-width: 768px) {
-  .login-card {
-    padding: var(--space-5);
-  }
-}
-
-.invite-form {
+.account-form {
   display: flex;
   flex-wrap: wrap;
   align-items: end;
   gap: var(--space-4);
 }
-.field {
+.account-field {
   display: grid;
   gap: var(--space-1);
   min-width: 0;
 }
-.invitation-result {
-  margin-top: var(--space-4);
+.account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
 }
-.invitation-result code {
-  overflow-wrap: anywhere;
-  font-family: var(--font-mono);
+.account-form-feedback {
+  margin-top: var(--space-3);
 }
 .table-feedback {
   padding: var(--space-4) var(--space-5);
@@ -200,7 +160,7 @@
   overflow-wrap: anywhere;
 }
 @media (max-width: 640px) {
-  .invite-form {
+  .account-form {
     display: grid;
   }
 }

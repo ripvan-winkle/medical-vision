@@ -727,23 +727,23 @@ def saved_generation(conn, run_id):
     ).scalar_one_or_none()
 
 
-def active_generation_session(conn, owner, session_hash, *, invited_only=False):
+def active_generation_session(conn, owner, session_hash):
     if not session_hash:
         return False
     return conn.execute(text("""
         SELECT EXISTS(
             SELECT 1 FROM vision_sessions s JOIN vision_users u ON u.id=s.user_id
             WHERE s.token_hash=:token AND s.user_id=:owner AND s.expires_at>now()
-              AND to_jsonb(u)->>'disabled_at' IS NULL AND (NOT :invited_only OR u.role='user')
+              AND to_jsonb(u)->>'disabled_at' IS NULL
         )
-    """), {"token": session_hash, "owner": owner, "invited_only": invited_only}).scalar_one()
+    """), {"token": session_hash, "owner": owner}).scalar_one()
 
 
 def generated_followup(engine, run, owner, turn, base, body_key, session_hash, mode, generation, services, context, sample_eligible=None):
     invited = bool(services and services.private_learning_only)
 
     def bound_scope(conn):
-        if not active_generation_session(conn, owner, session_hash, invited_only=invited):
+        if not active_generation_session(conn, owner, session_hash):
             return None
         try:
             scope = context(conn, run, owner, base)

@@ -26,6 +26,23 @@ function setup() {
   const password = screen.getByLabelText("密码") as HTMLInputElement;
   return { fetchMock, user, password };
 }
+it("starts empty without requesting a login recommendation and supports password managers", () => {
+  const { fetchMock, user, password } = setup();
+  expect(user.value).toBe("");
+  expect(password.value).toBe("");
+  expect([user.name, user.autocomplete]).toEqual(["username", "username"]);
+  expect([password.name, password.autocomplete]).toEqual(["password", "current-password"]);
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+it("submits browser-filled values present on the form", () => {
+  const { fetchMock, user, password } = setup();
+  user.value = "password-manager-test";
+  password.value = "browser-filled-password";
+  fireEvent.click(screen.getByRole("button", { name: "进入影像工作台" }));
+  expect(fetchMock).toHaveBeenCalledWith("/api/auth/login", expect.objectContaining({
+    body: JSON.stringify({ username: "password-manager-test", password: "browser-filled-password" }),
+  }));
+});
 it("Enter on valid password submits once and ignores repeat while pending", async () => {
   const { fetchMock, user, password } = setup();
   fireEvent.change(user, { target: { value: "testadmin" } });

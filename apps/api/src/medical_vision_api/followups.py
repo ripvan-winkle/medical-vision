@@ -608,7 +608,7 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
     public_intent = None
     local_only = None
     if mode != "local" and services and services.private_learning_only:
-        if user["role"] != "user" or not services.five_label_for(user["id"], run_id):
+        if not services.five_label_for(user["id"], run_id):
             raise HTTPException(403, "当前账号尚无外部学习服务许可")
         if retry_id is not None and (original["generation"] or {}).get("learning_policy") != "public-sample-v1":
             raise HTTPException(409, "请在当前输入框重新选择学习方式")
@@ -946,8 +946,7 @@ def knowledge_binding(request, owner, run, base, body_key):
 
     def still_bound(conn, binding, client):
         if (request.app.state.generation_services is not services
-                or not active_generation_session(conn, owner, session_hash,
-                                                 invited_only=bool(services and services.private_learning_only))):
+                or not active_generation_session(conn, owner, session_hash)):
             return False
         try:
             scope = context(conn, run, owner, base)
@@ -1198,8 +1197,7 @@ def read_quote(run_id: uuid.UUID, turn_id: uuid.UUID, index: int, request: Reque
 
 @router.get("/research-runs/{run_id}/followup-modes")
 def followup_modes(run_id: uuid.UUID, request: Request):
-    user = current(request)
-    owner = user["id"]
+    owner = current(request)["id"]
     services = request.app.state.generation_services
     try:
         with request.app.state.engine.begin() as conn:
@@ -1207,7 +1205,7 @@ def followup_modes(run_id: uuid.UUID, request: Request):
             enrolled = bool(services and services.five_label_for(owner, run_id))
             targeted = enrolled and (
                 not services.private_learning_only
-                or user["role"] == "user" and sample_for_body(context(conn, run_id, owner, "machine")) is not None
+                or sample_for_body(context(conn, run_id, owner, "machine")) is not None
             )
     except SQLAlchemyError as exc:
         raise HTTPException(503, "追问模式暂不可用") from exc

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Navigate, Route, Routes, useLocation, useMatch } from "react-router";
 import { request, type User } from "./identity";
-import { Login, Setup, Shell } from "./pages";
+import { Login, Shell } from "./pages";
 import { Alert, Button, UIProvider } from "./ui-contract/components";
 import { DraftMemoryProvider, useDraftMemory } from "./DraftMemory";
 import { HistoryNavigationGuard } from "./HistoryNavigationGuard";
@@ -184,7 +184,6 @@ function SessionGate() {
         }
       >
         <Routes>
-          <Route path="/setup" element={<Setup />} />
           <Route path="/login" element={<Login onLogin={changed} />} />
           <Route
             path="*"

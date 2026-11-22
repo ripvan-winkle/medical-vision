@@ -1,17 +1,16 @@
-"""Explicit operator-only migrations and initial admin bootstrap."""
+"""Operator-only schema, account provisioning and input maintenance."""
 
-import getpass
 import os
-import re
 import sys
-import uuid
 from pathlib import Path
 
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 
 from .config import Settings
 from .db import build_engine
-from .identity import hash_password
+
+MIGRATIONS = Path(__file__).resolve().parent.parent.parent / "migrations"
 
 
 def apply_migrations(conn, migrations):
@@ -47,52 +46,76 @@ def apply_migrations(conn, migrations):
             validate_execution_schema(conn)
 
 
-def main() -> None:
-    if sys.argv[1:] not in (["migrate"], ["bootstrap-admin"], ["cleanup-inputs"]):
-        raise SystemExit("Use migrate or bootstrap-admin")
+def prepare_accounts(passwords, *, require_current=False) -> None:
+    from .account_provisioning import AccountProvisioningError, ensure_initial_accounts
+    from .identity import lock_account_management
+
     engine = build_engine(Settings.from_env())
     try:
-        if sys.argv[1] == "migrate":
-            migrations = Path(__file__).resolve().parent.parent.parent / "migrations"
+        with engine.begin() as conn:
+            lock_account_management(conn)
+            if require_current:
+                latest = max(int(path.name[:3]) for path in MIGRATIONS.glob("[0-9][0-9][0-9]_*.sql"))
+                has_schema = conn.execute(text(
+                    "SELECT to_regclass('public.vision_schema_version') IS NOT NULL"
+                )).scalar_one()
+                if not has_schema or conn.execute(text(
+                    "SELECT max(version) FROM vision_schema_version"
+                )).scalar_one() != latest:
+                    raise AccountProvisioningError("运行中的 API 需要迁移。请先停止写入、完成备份，再停止服务并执行 up")
+            else:
+                apply_migrations(conn, MIGRATIONS)
+            ensure_initial_accounts(conn, passwords)
+    except SQLAlchemyError:
+        raise AccountProvisioningError("账号初始化未提交，请检查数据库与迁移版本后重新执行部署") from None
+    finally:
+        engine.dispose()
+
+
+def main() -> None:
+    from .account_provisioning import (
+        AccountProvisioningError,
+        read_initial_passwords,
+        verify_initial_logins,
+    )
+
+    if len(sys.argv) != 2 or sys.argv[1] not in (
+        "migrate", "prepare-accounts", "verify-accounts", "cleanup-inputs"
+    ):
+        raise SystemExit("Use migrate, prepare-accounts, verify-accounts or cleanup-inputs")
+    action = sys.argv[1]
+    if action in ("prepare-accounts", "verify-accounts"):
+        local = os.environ.get("VISION_LOCAL_HTTP")
+        origin = os.environ.get("VISION_TRUSTED_ORIGIN")
+        production = (local, origin) == ("0", "https://vision.winklelabs.com")
+        if production:
+            if not os.environ.get("VISION_DATABASE_PASSWORD_FILE") or os.environ.get("VISION_DATABASE_URL"):
+                raise SystemExit("Production secret-file configuration required")
+        elif (local, origin) != ("1", "http://127.0.0.1:15173"):
+            raise SystemExit("Explicit development or production configuration required")
+        try:
+            passwords = read_initial_passwords()
+            if action == "prepare-accounts":
+                prepare_accounts(passwords)
+                print("数据库迁移与两个初始账号核对完成")
+            else:
+                verify_initial_logins(passwords, production=production)
+        except (AccountProvisioningError, ValueError) as error:
+            raise SystemExit(str(error)) from None
+        return
+    engine = build_engine(Settings.from_env())
+    try:
+        if action == "migrate":
+            from .identity import lock_account_management
+
             with engine.begin() as conn:
-                apply_migrations(conn, migrations)
+                lock_account_management(conn)
+                apply_migrations(conn, MIGRATIONS)
             print("Migrations applied")
-        elif sys.argv[1] == "cleanup-inputs":
+        else:
             from .image_routes import cleanup_expired
 
             print(f"Expired inputs removed: {cleanup_expired(engine)}")
-        else:
-            if (
-                os.environ.get("VISION_LOCAL_HTTP") != "1"
-                or os.environ.get("VISION_TRUSTED_ORIGIN") != "http://127.0.0.1:15173"
-            ):
-                raise SystemExit("Bootstrap requires explicit local development mode")
-            name = input("Administrator username: ").strip()
-            first = getpass.getpass("Password: ")
-            second = getpass.getpass("Confirm password: ")
-            if (
-                not re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", name)
-                or not 6 <= len(first) <= 256
-                or first != second
-            ):
-                raise SystemExit("Invalid input")
-            with engine.begin() as conn:
-                conn.execute(text("SELECT pg_advisory_xact_lock(4905101)"))
-                if conn.execute(
-                    text("SELECT EXISTS(SELECT 1 FROM vision_users WHERE role='admin')")
-                ).scalar_one():
-                    raise SystemExit("Admin already exists")
-                conn.execute(
-                    text(
-                        "INSERT INTO vision_users(id,username,role,password_hash) VALUES (:id,:name,'admin',:password)"
-                    ),
-                    {
-                        "id": uuid.uuid4(),
-                        "name": name,
-                        "password": hash_password(first),
-                    },
-                )
-            print("Administrator initialized")
     finally:
         engine.dispose()
 

@@ -20,16 +20,18 @@ export VISION_API_BIND_ADDRESS=100.112.38.99
 export VISION_MODEL_DIR=/absolute/path/to/approved-model
 export VISION_SAMPLE_DIR=/absolute/path/to/approved-samples
 export VISION_DB_SECRET_FILE=/absolute/path/to/private-db-password
+export VISION_INITIAL_ACCOUNTS_SECRET_FILE=/absolute/path/to/private-production-accounts.json
 # 审阅配置；不将 secret 内容放入命令行、环境值、Git 或日志。
 docker compose -f deployment/production/compose.yaml config --quiet
 docker compose -f deployment/production/compose.yaml build api image-init
-docker compose -f deployment/production/compose.yaml up -d db image-init
-docker compose -f deployment/production/compose.yaml run --rm --no-deps api python -m medical_vision_api.manage migrate
-docker compose -f deployment/production/compose.yaml run --rm --no-deps -it api python -m medical_vision_api.production_admin
-docker compose -f deployment/production/compose.yaml up -d api gateway
+docker compose -f deployment/production/compose.yaml up -d --wait gateway
 ```
 
-密码文件挂载为 `/run/secrets/db_password`；`Settings` 构造 `postgresql+psycopg://vision_app@db:5432/vision_app`，不接收生产 `VISION_DATABASE_URL`。Compose 本地文件 secret 的主机属主/权限须允许容器 UID 10001 读取、禁止无关用户读取；请在目标 Docker 上确认映射和权限，不依赖 Compose 文件 secret 的 `uid/gid` 参数。初始化 admin 是交互式一次性操作，不写默认账号密码。`/api/health` 为进程存活，`/api/ready` 检查数据库连接；它们均不证明模型成功或权限/备份已验收。固定 origin `https://vision.winklelabs.com`、`VISION_LOCAL_HTTP=0`，登录 Cookie 为 host-only、HttpOnly、Secure；外部 TLS 与转发头由云端基础设施验收。
+数据库密码文件挂载为 `/run/secrets/db_password`，`Settings` 使用生产专属数据库连接。另准备仅含 `superadmin` 和 `adminuser` 两个键的生产私有 JSON，值为各自获准的 6–256 字符密码。初始账号文件设为 `0600`，挂载到 `/run/secrets/initial_accounts`，仅初始化和登录验证任务读取。文件权限须允许容器 UID 10001 读取。请在目标 Docker 上确认映射和权限，Compose 文件型 secret 的 `uid/gid` 参数不负责主机权限。
+
+部署顺序为 PostgreSQL 就绪、`account-init` 迁移并核对两号、API 就绪、`account-verify` 通过内部 API 验证两次登录和身份，再开放 gateway。已有环境升级先按维护流程停写并完成成套备份。缺文件、配置错误或既有账号冲突时，查看 `docker compose -f deployment/production/compose.yaml logs account-init account-verify`。修正私有配置或由运维确认账号归属后显式处理该号，再执行同一部署命令。重跑保留既有密码、ID、状态和业务数据。需要重建已退出的校验任务容器时，可在维护窗口执行 `docker compose -f deployment/production/compose.yaml rm -f account-init account-verify`，再重新部署。
+
+`/api/health` 检查存活，`/api/ready` 检查数据库连接。内部登录通过后，仍需要在实际 HTTPS 入口用两个独立会话核对登录、身份与账号管理权限，再签收生产环境。固定 origin `https://vision.winklelabs.com`、`VISION_LOCAL_HTTP=0`，登录 Cookie 为 host-only、HttpOnly、Secure。
 
 `VISION_MODEL_DIR` 只读挂载到 `/model`，需 `manifest.json` 和 `weights.pt`；`VISION_SAMPLE_DIR` 只读挂载到 `/approved-samples`，需 `manifest.json` 与五个清单引用的普通文件。生产工厂检查模型 manifest 固定 SHA-256、五个样例 ID/来源和文件哈希；不在启动时读取权重，worker 实际运行时才按固定哈希验证权重、清单和图片。注册的五例在代码中有固定哈希；生产使用权、来源、去标识及适用范围必须另行核验，此处不把既有本地授权扩展为生产许可。不要将模型、样例、真实影像或密钥打进镜像。
 

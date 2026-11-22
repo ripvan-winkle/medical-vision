@@ -51,7 +51,7 @@ def test_local_boundary_and_focus():
 
 
 @pytest.fixture
-def ctx(tmp_path, monkeypatch):
+def ctx(tmp_path, monkeypatch, request):
     url = os.environ.get("VISION_V11_TEST_URL")
     if not url:
         pytest.skip("requires isolated synthetic PG")
@@ -65,14 +65,15 @@ def ctx(tmp_path, monkeypatch):
         )
         apply_migrations(conn, ROOT / "apps/api/migrations")
         names = ["v11_" + uuid.uuid4().hex[:12] for _ in range(2)]
-        for name in names:
+        for name, role in zip(names, getattr(request, "param", ("user", "user")), strict=True):
             conn.execute(
                 text(
-                    "INSERT INTO vision_users(id,username,role,password_hash) VALUES(:id,:name,'user',:password)"
+                    "INSERT INTO vision_users(id,username,role,password_hash) VALUES(:id,:name,:role,:password)"
                 ),
                 {
                     "id": uuid.uuid4(),
                     "name": name,
+                    "role": role,
                     "password": hash_password("synthetic-password"),
                 },
             )
@@ -1930,6 +1931,7 @@ def test_effusion_source_followups_do_not_get_classified_as_anatomy():
     assert public_question("气胸的出处在哪里？", ["E4"], mode="knowledge", inherited=["E3"]) is None
 
 
+@pytest.mark.parametrize("ctx", [("user", "admin"), ("admin", "user")], indirect=True, ids=["user-owner", "admin-owner"])
 def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_path, monkeypatch):
     import hmac
     import unicodedata
@@ -1939,7 +1941,10 @@ def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_pa
     from medical_vision_api.vision_knowledge import PROTOCOL, SCOPE_FIELDS
 
     client, stranger = ctx["a"], ctx["b"]
-    owner = client.get("/api/auth/me").json()["id"]
+    identity = client.get("/api/auth/me").raise_for_status().json()
+    stranger_identity = stranger.get("/api/auth/me").raise_for_status().json()
+    assert {identity["role"], stranger_identity["role"]} == {"admin", "user"}
+    owner, stranger_id = identity["id"], stranger_identity["id"]
     first, second, _ = ctx["runs"]
     first_root, second_root, stranger_root = [f"/api/research-runs/{r}" for r in ctx["runs"]]
     # The existing fixture generates private synthetic uploads. Substitute only the
@@ -2171,6 +2176,7 @@ def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_pa
         profile = client.get(root + "/followup-modes").json()
         assert profile["invited_learning"] and profile["modes"] == {"qwen": "isolated", "knowledge": "isolated"}
     assert stranger.get(first_root + "/followup-modes").status_code == 404
+    assert client.get(stranger_root + "/followup-modes").status_code == 404
     assert stranger.get(stranger_root + "/followup-modes").json()["modes"] == {
         "qwen": "isolated", "knowledge": "isolated",
     }
@@ -2264,6 +2270,9 @@ def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_pa
     assert submit(second_root, closed_second, "qwen")["executed_mode"] == "qwen"
     first_rag = submit(first_root, opened, "knowledge", key=owner)
     assert first_rag["operation_id"] == owner
+    before_replay = calls[:]
+    assert submit(first_root, opened, "knowledge", key=owner)["id"] == first_rag["id"]
+    assert calls == before_replay
     second_rag = submit(second_root, "气胸常见有哪些表现", "knowledge")
     assert first_rag["executed_mode"] == "knowledge" and first_rag["answer"]["zero_hits"]
     assert first_rag["answer"]["references"] == ["K7"]
@@ -2332,6 +2341,7 @@ def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_pa
     next_path = f"{stranger_root}/followups/{source_rag['id']}/literature/{next_citation['id']}"
     assert stranger.get(next_path, params=params).raise_for_status().json()["citation"]["excerpt"] == first_excerpt
     assert stranger.get(next_path.replace(next_citation["id"], citation["id"]), params=params).status_code == 404
+    assert client.get(next_path, params=params).status_code == 404
 
     # A named E3 anatomy question starts a fresh topic, even after an E4 result
     # and with an earlier E4 UI selection or an explicitly attached E4 parent.
@@ -2507,24 +2517,35 @@ def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_pa
     qwen_fails = True
     failed = submit(second_root, closed_second, "qwen")
     assert failed["error_code"] == "provider_error" and failed["answer"] is None and failed["executed_mode"] == "qwen"
-    stranger_id = stranger.get("/api/auth/me").json()["id"]
     original_generation = followups.generated_followup
 
-    def demoted_before_dispatch(*args):
-        with ctx["engine"].begin() as conn:
-            conn.execute(text("UPDATE vision_users SET role='admin' WHERE id=:id"), {"id": stranger_id})
+    def revoke_before_dispatch(*args):
+        private_file("revoked.json", {"owners": [stranger_id]})
         return original_generation(*args)
 
-    monkeypatch.setattr(followups, "generated_followup", demoted_before_dispatch)
-    before_demotion = calls[:]
-    blocked = submit(stranger_root, mechanism, "qwen", who=stranger)
+    before_revocation = calls[:]
+    with monkeypatch.context() as revoke:
+        revoke.setattr(followups, "generated_followup", revoke_before_dispatch)
+        blocked = submit(stranger_root, mechanism, "qwen", who=stranger)
     assert blocked["error_code"] == "source_changed" and not blocked.get("executed_mode")
-    assert calls == before_demotion
-    with ctx["engine"].begin() as conn:
-        conn.execute(text("UPDATE vision_users SET role='admin' WHERE id=:id"), {"id": stranger_id})
+    assert calls == before_revocation
     assert stranger.get(stranger_root + "/followup-modes").json()["modes"]["qwen"] == "approval_required"
     assert submit(stranger_root, mechanism, "qwen", who=stranger) == 403
-    private_file("revoked.json", {"owners": [owner]})
+    assert stranger.get("/api/auth/me").status_code == 200
+    private_file("revoked.json", {"owners": []})
+    original_dispatch = followups.vision_knowledge.dispatch
+
+    def revoke_before_knowledge_dispatch(*args):
+        private_file("revoked.json", {"owners": [stranger_id]})
+        return original_dispatch(*args)
+
+    with monkeypatch.context() as revoke:
+        revoke.setattr(followups.vision_knowledge, "dispatch", revoke_before_knowledge_dispatch)
+        rejected_knowledge = submit(stranger_root, opened, "knowledge", who=stranger)
+    assert rejected_knowledge["error_code"] == "source_changed" and not rejected_knowledge.get("executed_mode")
+    assert calls == before_revocation
+    assert stranger.get(first_path, params=params).status_code == 403
+    private_file("revoked.json", {"owners": [owner, stranger_id]})
     assert client.get(first_root + "/followup-modes").json()["modes"]["knowledge"] == "approval_required"
     assert submit(first_root, closed, "qwen") == 403
     assert client.get(citation_path, params=citation_params).status_code == 403

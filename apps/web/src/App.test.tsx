@@ -296,154 +296,114 @@ it("revalidates after logout even if localStorage writes fail", async () => {
   expect(screen.queryByText("old-admin")).toBeNull();
   vi.restoreAllMocks();
 });
-it("hides prior invitation and user list on invite service failure", async () => {
-  let invitations = 0;
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (path: string, init?: RequestInit) => {
-      if (path === "/api/auth/me")
-        return new Response(
-          JSON.stringify({
-            id: "1",
-            username: "admin",
-            role: "admin",
-            expires_at: "2099-01-01T00:00:00Z",
-          }),
-        );
-      if (path === "/api/users")
-        return new Response(
-          JSON.stringify([
-            { id: "2", username: "private-row", role: "user", active: false },
-          ]),
-        );
-      if (path === "/api/users/invite" && init?.method === "POST")
-        return ++invitations === 1
-          ? new Response(JSON.stringify({ code: "one-time-sensitive-code" }))
-          : new Response("{}", { status: 503 });
-      return new Response("{}");
-    }),
-  );
-  render(
-    <MemoryRouter initialEntries={["/users"]}>
-      <App />
-    </MemoryRouter>,
-  );
-  expect(await screen.findByText("private-row")).toBeTruthy();
-  fireEvent.change(screen.getByLabelText("用户名"), {
-    target: { value: "person" },
+const managedAdmin = { id: "1", username: "manager", role: "admin", expires_at: "2099-01-01T00:00:00Z" };
+const managedUser = { id: "2", username: "created-user", role: "user", active: true, state: "active", has_password: true };
+const fixturePassword = "fixture-only-credential";
+
+function addFixtureAccount() {
+  fireEvent.change(screen.getByLabelText("用户名"), { target: { value: managedUser.username } });
+  fireEvent.change(screen.getByLabelText("初始密码"), { target: { value: fixturePassword } });
+  fireEvent.click(screen.getByRole("button", { name: "新增账号" }));
+}
+
+it("creates a direct-login account and clears its password field", async () => {
+  let created = false;
+  const fetchMock = vi.fn(async (path: string, options?: RequestInit) => {
+    if (path === "/api/auth/me") return Response.json(managedAdmin);
+    if (path === "/api/users" && options?.method === "POST") {
+      expect(JSON.parse(String(options.body))).toEqual({
+        username: managedUser.username, role: "user", password: fixturePassword,
+      });
+      created = true;
+      return Response.json(managedUser, { status: 201 });
+    }
+    if (path === "/api/users") return Response.json(created ? [managedUser] : []);
+    return Response.json({});
   });
-  fireEvent.click(screen.getByText("创建或重新签发设置码"));
-  expect(await screen.findByText("one-time-sensitive-code")).toBeTruthy();
-  fireEvent.click(screen.getByText("创建或重新签发设置码"));
-  await waitFor(() => expect(screen.queryByText("private-row")).toBeNull());
-  expect(screen.queryByText("one-time-sensitive-code")).toBeNull();
-  expect(await screen.findByText("身份服务暂不可用。")).toBeTruthy();
+  vi.stubGlobal("fetch", fetchMock);
+  render(<MemoryRouter initialEntries={["/users"]}><App /></MemoryRouter>);
+  await screen.findByRole("heading", { name: "账号管理" });
+  addFixtureAccount();
+  expect(await screen.findByText("已新增 created-user，现在可以登录。")).toBeTruthy();
+  expect(await screen.findByText("已启用")).toBeTruthy();
+  expect(screen.getByLabelText<HTMLInputElement>("初始密码").value).toBe("");
+  expect(screen.queryByText(fixturePassword)).toBeNull();
 });
-it.each([401, 503])(
-  "clears issued code if the subsequent list request returns %s",
-  async (status) => {
-    let lists = 0;
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (path: string) => {
-        if (path === "/api/auth/me")
-          return new Response(
-            JSON.stringify({
-              id: "1",
-              username: "admin",
-              role: "admin",
-              expires_at: "2099-01-01T00:00:00Z",
-            }),
-          );
-        if (path === "/api/users")
-          return ++lists === 1
-            ? new Response(
-                JSON.stringify([
-                  {
-                    id: "2",
-                    username: "private-row",
-                    role: "user",
-                    active: false,
-                  },
-                ]),
-              )
-            : new Response("{}", { status });
-        if (path === "/api/users/invite")
-          return new Response(JSON.stringify({ code: "sensitive-code" }));
-        return new Response("{}");
-      }),
-    );
-    render(
-      <MemoryRouter initialEntries={["/users"]}>
-        <App />
-      </MemoryRouter>,
-    );
-    expect(await screen.findByText("private-row")).toBeTruthy();
-    fireEvent.change(screen.getByLabelText("用户名"), {
-      target: { value: "person" },
+
+it.each(["disable", "enable", "reset-password"] as const)(
+  "calls the requested account action: %s",
+  async operation => {
+    const labels = { disable: "停用", enable: "启用", "reset-password": "重设密码" };
+    const account = { ...managedUser, active: operation !== "enable" };
+    const label = labels[operation];
+    const fetchMock = vi.fn(async (path: string) => {
+      if (path === "/api/auth/me") return Response.json(managedAdmin);
+      if (path === "/api/users") return Response.json([account]);
+      return Response.json({});
     });
-    fireEvent.click(screen.getByText("创建或重新签发设置码"));
-    await waitFor(() => expect(screen.queryByText("private-row")).toBeNull());
-    expect(screen.queryByText("sensitive-code")).toBeNull();
-    expect(
-      await screen.findByText(
-        status === 503 ? "身份服务暂不可用。" : "登录系统",
-      ),
-    ).toBeTruthy();
+    vi.stubGlobal("fetch", fetchMock);
+    render(<MemoryRouter initialEntries={["/users"]}><App /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole("button", { name: `${label} ${account.username}` }));
+    if (operation === "reset-password")
+      fireEvent.change(screen.getByLabelText("新密码"), { target: { value: fixturePassword } });
+    fireEvent.click(screen.getByRole("button", { name: `确认${label}` }));
+    expect(await screen.findByText(`${account.username} 已${label}。`)).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledWith(`/api/users/${account.id}/${operation}`, expect.objectContaining({
+      method: "POST",
+      body: operation === "reset-password" ? JSON.stringify({ password: fixturePassword }) : undefined,
+    }));
+    expect(screen.queryByLabelText<HTMLInputElement>("新密码")?.value ?? "").toBe("");
   },
 );
-it("discards a late invitation after identity invalidation", async () => {
-  let resolveInvite!: (response: Response) => void;
-  let meCalls = 0;
-  vi.stubGlobal(
-    "fetch",
-    vi.fn((path: string) => {
-      if (path === "/api/auth/me")
-        return Promise.resolve(
-          ++meCalls === 1
-            ? new Response(
-                JSON.stringify({
-                  id: "1",
-                  username: "admin",
-                  role: "admin",
-                  expires_at: "2099-01-01T00:00:00Z",
-                }),
-              )
-            : new Response("{}", { status: 401 }),
-        );
-      if (path === "/api/users")
-        return Promise.resolve(
-          new Response(
-            JSON.stringify([
-              { id: "2", username: "private-row", role: "user", active: false },
-            ]),
-          ),
-        );
-      if (path === "/api/users/invite")
-        return new Promise<Response>((resolve) => {
-          resolveInvite = resolve;
-        });
-      return Promise.resolve(new Response("{}"));
-    }),
-  );
-  render(
-    <MemoryRouter initialEntries={["/users"]}>
-      <App />
-    </MemoryRouter>,
-  );
-  expect(await screen.findByText("private-row")).toBeTruthy();
-  fireEvent.change(screen.getByLabelText("用户名"), {
-    target: { value: "person" },
+
+it("denies direct access to account management for a regular user", async () => {
+  const fetchMock = vi.fn(async (path: string) => {
+    if (path === "/api/auth/me") return Response.json({ ...managedAdmin, role: "user" });
+    return Response.json({});
   });
-  fireEvent.click(screen.getByText("创建或重新签发设置码"));
-  fireEvent(
-    window,
-    new StorageEvent("storage", { key: "vision-session-invalidated" }),
-  );
-  expect(await screen.findByText("登录系统")).toBeTruthy();
-  resolveInvite(new Response(JSON.stringify({ code: "late-secret" })));
-  await waitFor(() => expect(screen.queryByText("late-secret")).toBeNull());
+  vi.stubGlobal("fetch", fetchMock);
+  render(<MemoryRouter initialEntries={["/users"]}><App /></MemoryRouter>);
+  expect(await screen.findByRole("heading", { name: "无权访问" })).toBeTruthy();
+  expect(screen.queryByText("账号管理")).toBeNull();
+  expect(fetchMock.mock.calls.some(([path]) => path === "/api/users")).toBe(false);
 });
+
+it.each([401, 503])("clears management data if list reload returns %s", async status => {
+  let lists = 0;
+  vi.stubGlobal("fetch", vi.fn(async (path: string, options?: RequestInit) => {
+    if (path === "/api/auth/me") return Response.json(managedAdmin);
+    if (path === "/api/users" && options?.method === "POST") return Response.json(managedUser);
+    if (path === "/api/users")
+      return ++lists === 1 ? Response.json([managedUser]) : new Response("{}", { status });
+    return Response.json({});
+  }));
+  render(<MemoryRouter initialEntries={["/users"]}><App /></MemoryRouter>);
+  await screen.findByText(managedUser.username);
+  addFixtureAccount();
+  await screen.findByText(status === 503 ? "身份服务暂不可用。" : "登录系统");
+  expect(screen.queryByText(managedUser.username)).toBeNull();
+});
+
+it("discards a late creation result after identity invalidation", async () => {
+  let resolveCreation!: (response: Response) => void;
+  let checks = 0;
+  vi.stubGlobal("fetch", vi.fn((path: string, options?: RequestInit) => {
+    if (path === "/api/auth/me") return Promise.resolve(++checks === 1
+      ? Response.json(managedAdmin) : new Response("{}", { status: 401 }));
+    if (path === "/api/users" && options?.method === "POST")
+      return new Promise<Response>(resolve => { resolveCreation = resolve; });
+    if (path === "/api/users") return Promise.resolve(Response.json([]));
+    return Promise.resolve(Response.json({}));
+  }));
+  render(<MemoryRouter initialEntries={["/users"]}><App /></MemoryRouter>);
+  await screen.findByRole("heading", { name: "账号管理" });
+  addFixtureAccount();
+  fireEvent(window, new StorageEvent("storage", { key: "vision-session-invalidated" }));
+  await screen.findByText("登录系统");
+  resolveCreation(Response.json(managedUser, { status: 201 }));
+  await waitFor(() => expect(screen.queryByText("已新增 created-user，现在可以登录。")).toBeNull());
+});
+
 it("ignores a late user-list result after session invalidation", async () => {
   let resolveList!: (response: Response) => void;
   let meCalls = 0;
@@ -490,72 +450,35 @@ it("ignores a late user-list result after session invalidation", async () => {
   );
   await waitFor(() => expect(screen.queryByText("late-private")).toBeNull());
 });
-it("retains invitation and draft while same identity is revalidated", async () => {
+it("keeps the administrator's form during same-account revalidation", async () => {
   let resolveCheck!: (response: Response) => void;
   let checks = 0;
-  const admin = {
-    id: "a",
-    username: "admin",
-    role: "admin",
-    expires_at: "2099-01-01T00:00:00Z",
-  };
-  vi.stubGlobal(
-    "fetch",
-    vi.fn((path: string) => {
-      if (path === "/api/auth/me")
-        return ++checks === 1
-          ? Promise.resolve(new Response(JSON.stringify(admin)))
-          : new Promise<Response>((r) => {
-              resolveCheck = r;
-            });
-      if (path === "/api/users") return Promise.resolve(new Response("[]"));
-      if (path === "/api/users/invite")
-        return Promise.resolve(
-          new Response(JSON.stringify({ code: "test-only-code" })),
-        );
-      return Promise.resolve(new Response("{}"));
-    }),
-  );
-  render(
-    <MemoryRouter initialEntries={["/users"]}>
-      <App />
-    </MemoryRouter>,
-  );
-  const input = await screen.findByLabelText("用户名");
+  vi.stubGlobal("fetch", vi.fn((path: string) => {
+    if (path === "/api/auth/me") return ++checks === 1
+      ? Promise.resolve(Response.json(managedAdmin))
+      : new Promise<Response>(resolve => { resolveCheck = resolve; });
+    if (path === "/api/users") return Promise.resolve(Response.json([]));
+    return Promise.resolve(Response.json({}));
+  }));
+  render(<MemoryRouter initialEntries={["/users"]}><App /></MemoryRouter>);
+  const input = await screen.findByLabelText<HTMLInputElement>("用户名");
   fireEvent.change(input, { target: { value: "draft-user" } });
-  fireEvent.click(screen.getByText("创建或重新签发设置码"));
-  expect(await screen.findByText("test-only-code")).toBeTruthy();
   fireEvent.focus(window);
-  expect(screen.getByText("test-only-code").closest("[inert]")).toBeTruthy();
-  resolveCheck(new Response(JSON.stringify(admin)));
-  await waitFor(() =>
-    expect(screen.getByText("test-only-code").closest("[inert]")).toBeNull(),
-  );
-  expect((screen.getByLabelText("用户名") as HTMLInputElement).value).toBe(
-    "draft-user",
-  );
+  expect(input.closest("[inert]")).toBeTruthy();
+  resolveCheck(Response.json(managedAdmin));
+  await waitFor(() => expect(input.closest("[inert]")).toBeNull());
+  expect(input.value).toBe("draft-user");
 });
-it.each([
-  ["/login", "用户名"],
-  ["/setup", "设置码"],
-])("retains anonymous %s input during focus 401", async (path, label) => {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async () => new Response("{}", { status: 401 })),
-  );
-  render(
-    <MemoryRouter initialEntries={[path]}>
-      <App />
-    </MemoryRouter>,
-  );
-  const input = await screen.findByLabelText(label);
+it.each(["/login", "/setup"])("retains login input during focus 401 at %s", async path => {
+  vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 401 })));
+  render(<MemoryRouter initialEntries={[path]}><App /></MemoryRouter>);
+  const input = await screen.findByLabelText<HTMLInputElement>("用户名");
+  expect(screen.queryByText("首次设置")).toBeNull();
   fireEvent.change(input, { target: { value: "draft-value" } });
   input.focus();
   fireEvent.focus(window);
   await waitFor(() => expect(document.activeElement).toBe(input));
-  expect((screen.getByLabelText(label) as HTMLInputElement).value).toBe(
-    "draft-value",
-  );
+  expect(input.value).toBe("draft-value");
 });
 it("clears management state when background revalidation changes identity", async () => {
   let calls = 0;

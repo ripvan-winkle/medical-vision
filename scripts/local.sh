@@ -21,8 +21,8 @@ case "${1:-up}" in
     (cd apps/web && npm ci)
     echo "依赖已安装。恢复配套的本机数据和私有配置后运行 bash scripts/local.sh up。"
     exit 0 ;;
-  up|status|stop|api|web|bootstrap-admin|migrate) ;;
-  *) echo '用法：bash scripts/local.sh {up|status|stop|init|api|web|migrate|bootstrap-admin}' >&2; exit 2 ;;
+  up|status|stop|api|web|migrate) ;;
+  *) echo '用法：bash scripts/local.sh {up|status|stop|init|api|web|migrate}' >&2; exit 2 ;;
 esac
 [[ -x "$python" ]] || { echo '缺少本机 API Python，请先运行 bash scripts/local.sh init。' >&2; exit 1; }
 # Do not inherit a fixture, mock provider, test failpoint or alternate store from a developer shell.
@@ -36,5 +36,6 @@ if [[ "${1:-up}" != stop ]]; then
   [[ -r "$config" ]] || { echo "请恢复统一库配套配置 $config。" >&2; exit 1; }
   source "$config"
   export VISION_INVITED_LEARNING_FILE="$root/storage/local/invited-learning/config.json"
+  export VISION_INITIAL_ACCOUNTS_FILE="${VISION_INITIAL_ACCOUNTS_FILE:-$HOME/.config/medical-vision/development-accounts.json}"
 fi
 exec "$python" scripts/local_runtime.py "${1:-up}"

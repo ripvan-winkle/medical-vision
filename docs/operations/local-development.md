@@ -8,14 +8,22 @@ bash scripts/local.sh up
 bash scripts/local.sh status
 ```
 
-`up` 复用已有容器与配置，缺少服务时在后台启动。由脚本新启动的进程写入 `storage/local/workstation/{web,api,rag}.log`。端口占用或配置异常时，脚本报告失败原因。收到完整的就绪提示后即可登录。Qwen 状态核对的是私有接线；真实生成通过普通账号在本人样例的追问中验收。
+`up` 复用已有容器与配置，缺少服务时在后台启动。由脚本新启动的进程写入 `storage/local/workstation/{web,api,rag}.log`。端口占用或配置异常时，脚本报告失败原因。收到两号登录结果和完整就绪提示后即可登录。Qwen 状态核对的是私有接线。真实生成用 admin 和 user 各自的样例追问验收。
+
+<a id="initial-accounts"></a>
+
+## 准备两个初始账号
+
+通过私有编辑器在仓库外创建 `~/.config/medical-vision/development-accounts.json`，权限设为 `0600`，JSON 仅含 `superadmin` 和 `adminuser` 两个键，值为各自获准的密码字符串，长度 6–256 字符。自定义文件位置可在本机私有 `storage/v17-samples/api-env.sh` 内设置 `VISION_INITIAL_ACCOUNTS_FILE`，值为绝对路径。随后执行 `bash scripts/local.sh up`。已有库在首次升级前，先停止写入并备份成套的数据库和影像。
+
+初始化先迁移，再在同一事务核对两号角色、状态和凭据，补齐缺少的账号。部署前已有的有效账号保留密码、ID 和历史。每次从统一入口启动会使用私有配置经本机入口分别实际登录、读身份并退出验证会话。缺少凭据或账号冲突时，按报错补齐文件、等待限流到期或请管理员在「账号管理」中重设该号、启用，再运行 `bash scripts/local.sh up`。已有账号的密码也可按原交付值修正私有配置。角色冲突须由运维核对账户归属后按受控变更流程修正。旧待激活账号在原记录上重设密码并启用即可。
 
 | 操作 | 命令或位置 |
 | --- | --- |
 | 停止 Vision Web、API 和业务库 | `bash scripts/local.sh stop`。数据库卷和影像文件保留。56503 属于 Medical LLM，单独停机见其运行手册。 |
 | 后端变动后的重启 | 完成当前写入后执行 `stop`、`up`。前端开发期由 Vite 读取主目录改动。 |
 | 安装或更新锁定依赖 | `bash scripts/local.sh init`，Apple Silicon Mac，Conda、Node 22.22 至 22.x 和 npm。 |
-| 有迁移的版本升级 | 停写并完成配套备份，确认目标版本后执行 `bash scripts/local.sh migrate`。 |
+| 有迁移的版本升级 | 停写、完成配套备份并停止 Vision 服务，确认目标版本后执行 `bash scripts/local.sh up`。只做迁移时可在 API 停止时执行 `bash scripts/local.sh migrate`。 |
 | 前台调试 | `bash scripts/local.sh api` 或 `web`，使用同一套配置和固定端口。 |
 
 ## 数据与代码归属

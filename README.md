@@ -17,11 +17,11 @@ cd /Users/winkle/project/medical_ai/medical-vision
 bash scripts/local.sh up
 ```
 
-打开[影像工作台](http://127.0.0.1:15173/)，使用已有受邀账号。重复执行 `up` 会检查并复用运行中的服务。用 `bash scripts/local.sh status` 核对当前入口、API 的实际数据库连接及 RAG 签名和向量。此检查无需发送模型请求。
+打开[影像工作台](http://127.0.0.1:15173/)，使用管理员提供的账号和密码。首次 `up` 从环境专属私有配置核对两个初始账号并实测登录。重复执行会检查并复用运行中的服务。用 `bash scripts/local.sh status` 核对当前入口、API 的数据库连接及 RAG 签名和向量。此检查无需发送模型请求。[准备初始账号凭据](docs/operations/local-development.md#initial-accounts)
 
 | 组件 | 统一配置 |
 | --- | --- |
-| Web / API | 主目录 `apps/web`、`apps/api/src`，分别监听 15173、18181。API 使用普通受邀应用。 |
+| Web / API | 主目录 `apps/web`、`apps/api/src`，分别监听 15173、18181。admin 和 user 均可使用本人研究流程。 |
 | Vision 业务数据 | PostgreSQL `medicalvision-v17-samples-pg`，回环 15643，库名 `vision_app`。账号、影像记录、对话、复核和报告共用此库。影像文件配对保存在 `storage/v17-samples/images/`。 |
 | 追问 | 关闭知识增强使用已配置的 Qwen，开启后访问 Medical LLM 固定入口 56503。知识服务内部的 MySQL、Milvus 和 Redis 由该服务统一管理。 |
 

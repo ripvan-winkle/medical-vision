@@ -379,17 +379,13 @@ def seed(root: Path) -> None:
                 ensure_response(
                     client.post("/api/auth/login", json=accounts["admin"]), 200
                 )
-                invitation = ensure_response(
+                ensure_response(
                     client.post(
-                        "/api/users/invite",
-                        json={
-                            "username": accounts["activation"]["username"],
-                            "role": "user",
-                        },
+                        "/api/users",
+                        json={**accounts["activation"], "role": "user"},
                     ),
-                    200,
+                    201,
                 )
-                accounts["activation"]["code"] = invitation["code"]
                 ensure_response(client.post("/api/auth/logout"), 200)
                 ensure_response(client.post("/api/auth/login", json=accounts["a"]), 200)
                 for name in ("draft", "conflict"):

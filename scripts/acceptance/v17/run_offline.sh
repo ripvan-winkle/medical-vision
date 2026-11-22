@@ -36,11 +36,11 @@ case "${1:-}" in
     export VISION_V17_FIXTURE_MIGRATIONS="$task/migrations-021"
     ;;
   v22)
-    mkdir "$task/migrations-020"
-    for migration in "$ROOT"/apps/api/migrations/0{0,1}* "$ROOT"/apps/api/migrations/020_*.sql; do
-      ln -s "$migration" "$task/migrations-020/"
+    mkdir "$task/migrations-026"
+    for migration in "$ROOT"/apps/api/migrations/0{0,1}* "$ROOT"/apps/api/migrations/02[0-6]_*.sql; do
+      ln -s "$migration" "$task/migrations-026/"
     done
-    export VISION_V17_FIXTURE_MIGRATIONS="$task/migrations-020"
+    export VISION_V17_FIXTURE_MIGRATIONS="$task/migrations-026"
     ;;
   *) exit 2 ;;
 esac

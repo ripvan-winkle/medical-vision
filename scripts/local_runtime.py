@@ -11,6 +11,12 @@ from pathlib import Path
 
 from sqlalchemy.engine import make_url
 
+from medical_vision_api.account_provisioning import (
+    read_initial_passwords,
+    verify_initial_logins,
+)
+from medical_vision_api.manage import prepare_accounts
+
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "apps/web"
 STATE = ROOT / "storage/local/workstation"
@@ -127,6 +133,9 @@ def check():
     if not listener("rag"):
         raise RuntimeError("RAG 服务 56503 尚未运行")
     subprocess.run([*rag_command(), "--check"], cwd=LLM_ROOT, check=True, stdout=subprocess.DEVNULL)
+
+
+def report_ready():
     print("主目录 dev · Web 15173 · API 18181 · PostgreSQL 15643 · Qwen 配置有效 · RAG 56503 签名和向量检查通过")
 
 
@@ -160,13 +169,23 @@ def main(action):
             fcntl.flock(lock, fcntl.LOCK_EX)
             if action == "stop":
                 return stop()
+            passwords = read_initial_passwords()
+            running = listener("api")
+            if running:
+                verify_owner("api", running)
             database(start=True)
+            prepare_accounts(passwords, require_current=bool(running))
             ensure_listener("api", API_COMMAND, ROOT)
             ensure_listener("web", WEB_COMMAND, WEB)
             ensure_listener("rag", rag_command(), LLM_ROOT)
-            return check()
+            check()
+            verify_initial_logins(passwords, production=False)
+            return report_ready()
     if action == "status":
-        return check()
+        check()
+        return report_ready()
+    if action == "migrate" and listener("api"):
+        raise RuntimeError("请先停止 API 写入并完成配套备份，再执行迁移")
     database(start=True)
     if action in ("api", "web"):
         if pid := listener(action):
