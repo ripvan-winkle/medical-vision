@@ -30,6 +30,7 @@ type Props = {
   commonOriginalLimitation?: string | null;
   openResearchRecords?: boolean;
   onReturnToConversation?: () => void;
+  onSkipReview?: () => void;
   onLocate: (reference: string) => void;
   onIdentityFailure: (reason: "401" | "503") => void;
   onRefreshOriginal: () => void;
@@ -99,7 +100,7 @@ export function ConnectedReview(props: Props) {
   const memory = useDraftMemory();
   if (!memory)
     return <Review originals={props.originals} onLocate={props.onLocate}
-      commonOriginalLimitation={props.commonOriginalLimitation} />;
+      commonOriginalLimitation={props.commonOriginalLimitation} onSkipReview={props.onSkipReview} />;
   return <DraftReview {...props} />;
 }
 
@@ -110,6 +111,7 @@ function DraftReview({
   commonOriginalLimitation,
   openResearchRecords,
   onReturnToConversation,
+  onSkipReview,
   onLocate,
   onIdentityFailure,
   onRefreshOriginal,
@@ -1153,6 +1155,7 @@ function DraftReview({
   if (latest?.is_current_run === false) {
     return <Review originals={originals} initial={entry.content} onLocate={onLocate} readOnly
       commonOriginalLimitation={commonOriginalLimitation}
+      onSkipReview={onSkipReview}
       syncPanel={heading => <>{heading}<Alert type="info" showIcon
         title="此运行已有更新的 Run。可查看本页已有输入和历史版本。"/>
         <details ref={recordsSection} className="ui-native-disclosure review-research-records" open={summaryOpen}
@@ -1170,6 +1173,7 @@ function DraftReview({
       key={`${runId}:${resetKey}:${latest?.base ?? ""}`}
       originals={originals}
       initial={entry.content}
+      onSkipReview={onSkipReview}
       commonOriginalLimitation={commonOriginalLimitation}
       sentenceBasis={comparisonId ? (comparison?.scope === comparisonScope ? comparison.value : null) : undefined}
       onChange={changed}

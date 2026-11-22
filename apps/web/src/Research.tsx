@@ -405,6 +405,7 @@ function RunResultForId({
     return () => controller.abort();
   }, [located, regionRun, regionRecord, inputSha, savedSha, onIdentityFailure]);
   const reviewNode = useRef<HTMLDivElement>(null);
+  const followupTab = useRef<HTMLButtonElement>(null);
   const recordsTrigger = useRef<HTMLElement>(null);
   const [recordsFromChat, setRecordsFromChat] = useState(false);
   const citationReturn = useRef<{ sample?: HTMLElement; evidence?: HTMLElement }>({});
@@ -1026,6 +1027,7 @@ function RunResultForId({
                       key={key}
                       type="button"
                       role="tab"
+                      ref={key === "followups" ? followupTab : undefined}
                       aria-selected={tab === key}
                       onClick={() => {
                         if (key !== "review") setRecordsFromChat(false);
@@ -1267,6 +1269,11 @@ function RunResultForId({
                         readingDigest={run.reading_digest}
                         commonOriginalLimitation={run.result_reading?.common_original_limitation}
                         openResearchRecords={recordsFromChat}
+                        onSkipReview={() => {
+                          setRecordsFromChat(false);
+                          setTab("followups");
+                          requestAnimationFrame(() => followupTab.current?.focus());
+                        }}
                         onReturnToConversation={recordsFromChat ? () => {
                           setRecordsFromChat(false);
                           setTab("followups");

@@ -235,22 +235,6 @@
   display: grid;
   gap: var(--space-4);
 }
-.review-opinions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-  border: 0;
-  padding: var(--space-4) 0 0;
-  margin: 0;
-}
-.review-opinions legend {
-  font-weight: 600;
-}
-.review-label {
-  display: block;
-  margin: var(--space-4) 0 var(--space-2);
-  font-weight: 600;
-}
 .review-error {
   color: var(--color-danger, #bd2525);
 }
@@ -346,28 +330,6 @@
     min-height: 0;
   }
 }
-.review-finding {
-  padding: 16px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: white;
-  min-width: 0;
-}
-.review-row-heading {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-.review-row-heading span {
-  color: var(--color-text-muted);
-}
-.review-finding > p {
-  margin: 8px 0;
-}
-.review-finding .review-opinions {
-  padding-top: 4px;
-}
 .review-compare {
   margin-top: 12px;
 }
@@ -457,34 +419,6 @@
 .progress-icon-succeeded { border-radius: 50%; color: white; background: var(--color-success); }
 .progress-icon-running { color: var(--color-primary); }
 .progress-icon-failed, .progress-icon-interrupted { color: var(--color-warning); }
-.review-finding, .review-column-headings {
-  display: grid;
-  grid-template-columns: minmax(120px, .8fr) minmax(260px, 1.5fr) minmax(200px, 4fr);
-  align-items: start;
-  gap: 12px;
-  padding-inline: var(--space-5);
-}
-.review-finding { padding-block: 0 16px; border: 0; border-bottom: 1px solid var(--color-border); border-radius: 0; }
-.review-panel { row-gap: 15px; }
-.review-column-headings, .review-mobile-heading { color: var(--color-gray-6); }
-.review-mobile-heading { display: none; }
-.review-item-info p { color: var(--color-text-muted); margin: 8px 0 0; font-size: 12px; overflow-wrap: anywhere; }
-.review-item-info .review-row-heading span { font-size: 12px; }
-.review-finding .review-opinions { padding: 2px; gap: 0; background: var(--color-bg-subtle); border-radius: var(--radius-md); }
-.review-opinions legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.review-opinions label { position: relative; flex: 1; text-align: center; padding: 5px 7px; cursor: pointer; border-radius: var(--radius-sm); white-space: nowrap; }
-.review-opinions label:has(input:checked) { background: white; box-shadow: 0 1px 4px rgba(15, 23, 42, .18); }
-.review-opinions input { position: absolute; inset: 50% auto auto 50%; margin: 0; transform: translate(-50%, -50%); opacity: 0; }
-.review-opinions label:has(input:focus-visible) { outline: 2px solid var(--color-primary); }
-.review-reason .review-label { margin: 0 0 4px; font-size: 12px; color: var(--color-text-muted); }
-.review-reason-label {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
-.review-finding .review-compare { grid-column: 1 / -1; }
 .review-summary-header, .review-summary-actions {
   display: flex;
   flex-wrap: wrap;
@@ -492,8 +426,8 @@
   gap: var(--space-2);
 }
 .review-summary-header { justify-content: space-between; }
-.review-summary-heading h2 { margin: 0; font-size: 16px; }
-.review-summary-heading p { color: var(--color-gray-6); margin: 10px 0 0; }
+.review-summary-heading h2 { margin: 0; font: 600 16px/24px var(--font-sans); }
+.review-summary-heading p { color: var(--color-gray-6); margin: var(--space-2) 0 0; font: 14px/22px var(--font-sans); }
 .review-summary-status {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
@@ -521,12 +455,7 @@
 }
 .viewer-actions .ant-btn.ant-btn-text { color: white; background: transparent; font-size: 12px; }
 .viewer-actions .ant-btn.ant-btn-text:is(:hover, :focus-visible) { color: white; background: rgb(255 255 255 / 14%); }
-@media (max-width: 950px) {
-  .review-finding { grid-template-columns: 1fr; }
-  .review-finding .review-compare { grid-column: auto; }
-  .review-column-headings { display: none; }
-  .review-mobile-heading { display: block; margin-bottom: 15px; }
-}
+
 
 .revision-shortcut-actions,
 .evidence-actions,
@@ -595,6 +524,5 @@
 .evidence-score-panel span, .evidence-score-panel p { color: var(--color-text-muted); }
 .knowledge-drawer-actions { justify-content: space-between; }
 .knowledge-drawer-actions > :last-child { margin-inline-start: auto; }
-.review-opinions label { padding: 2px 6px; line-height: 20px; }
 
 .recent-studies > header { padding-bottom: 0 !important; }

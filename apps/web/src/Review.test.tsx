@@ -89,7 +89,7 @@ it("edits five local opinions, preserves reasons and original evidence, and loca
   vi.stubGlobal("fetch", fetchMock);
   renderRun();
   fireEvent.click(await screen.findByRole("tab", { name: "人工复核" }));
-  expect(screen.getByText(/现有依据是否支持这段解释/)).toBeTruthy();
+  expect(screen.getByText(/被评正文、你的意见和理由会列在报告中/)).toBeTruthy();
   expect(screen.getByText(/刷新、离开页面或切换账号会丢失/)).toBeTruthy();
   const first = screen.getByRole("group", { name: "肺不张的复核意见" });
   fireEvent.click(within(first).getByLabelText("存疑"));
@@ -131,6 +131,7 @@ it("uses the displayed item reading for opinion and single-sentence editing", ()
     onChange={onChange} onLocate={vi.fn()} />);
   const opinion = screen.getByRole("group", { name: "气胸的复核意见" });
   expect(opinion.getAttribute("aria-describedby")).toBe("review-passage-E4");
+  expect(within(screen.getByRole("region", { name: "气胸（E4）" })).getByText("被评正文 · 机器逐项解读")).toBeTruthy();
   expect(document.getElementById("review-passage-E4")?.textContent).toContain(reading);
   fireEvent.click(within(opinion).getByLabelText("存疑"));
   fireEvent.change(screen.getByLabelText("气胸的理由（必填）"), { target: { value: "需要核对" } });
@@ -141,6 +142,26 @@ it("uses the displayed item reading for opinion and single-sentence editing", ()
   fireEvent.change(screen.getByLabelText("当前句子"), { target: { value: "保留待对照的标注说明。" } });
   fireEvent.click(screen.getByRole("button", { name: "应用句子修改" }));
   expect(onChange.mock.lastCall?.[0].items.E4.text).toBe("本项是本次最高模型响应。保留待对照的标注说明。");
+  const evaluated = document.getElementById("review-passage-E4")!;
+  expect(within(evaluated).getByText("被评正文 · 含本人改写")).toBeTruthy();
+  expect(within(evaluated).getByText("本人改写：").parentElement?.textContent).toContain("保留待对照的标注说明。");
+  expect(within(evaluated).getByText("机器解读：").parentElement?.textContent).toContain("本项是本次最高模型响应。");
+  expect((within(opinion).getByLabelText("存疑") as HTMLInputElement).checked).toBe(true);
+});
+
+it("lets learners skip review without writing or changing opinions", async () => {
+  const fetchMock = vi.fn<(path: string, options?: RequestInit) => Promise<Response>>(
+    () => Promise.resolve(Response.json(result("a"))),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  renderRun();
+  const review = await screen.findByRole("tab", { name: "人工复核" });
+  fireEvent.click(review);
+  fireEvent.click(screen.getByRole("button", { name: "跳过复核，继续追问" }));
+  expect(screen.getByRole("tab", { name: "追问" }).getAttribute("aria-selected")).toBe("true");
+  fireEvent.click(review);
+  expect(screen.getAllByRole("radio", { name: "未复核", checked: true })).toHaveLength(5);
+  expect(fetchMock.mock.calls.every(([, options]) => !options?.method || options.method === "GET")).toBe(true);
 });
 
 it.each([
