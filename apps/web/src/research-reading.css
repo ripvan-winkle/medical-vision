@@ -29,7 +29,6 @@
   padding: 0;
   color: var(--color-primary);
 }
-.research-help-trigger { display: inline-flex; flex: 0 0 auto; }
 .research-result-help:focus-visible { outline: 2px solid var(--color-primary); }
 .research-help-content { font: 14px/22px var(--font-sans); }
 .research-help-content p { margin: 0; }
@@ -327,21 +326,4 @@
   color: var(--color-text-muted);
   cursor: pointer;
   font: 14px/22px var(--font-sans);
-}
-
-.research-five .research-evidence.research-finding {
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-1);
-}
-.research-finding .finding-concept,
-.research-finding .finding-source {
-  margin: 0;
-  font: 14px/22px var(--font-sans);
-  overflow-wrap: anywhere;
-}
-.research-finding .finding-source { color: var(--color-text-muted); }
-.finding-actions { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); }
-.research-five .research-finding .finding-actions .ant-btn {
-  min-height: 32px;
-  margin-inline-start: 0;
 }

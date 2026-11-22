@@ -857,7 +857,6 @@ it.each([...teachingSamples, null])("shows the bound learning question along the
   await screen.findByRole("heading", { name: "本次结果说明" });
   if (lesson) expect(screen.getAllByText(lesson.question, { exact: false })).toHaveLength(1);
   else {
-    fireEvent.click(screen.getByRole("button", { name: "查看整图模型说明" }));
     expect(screen.getByText("查看本图依据。")).toBeTruthy();
     expect(container.querySelector(".sample-learning-question")).toBeNull();
   }

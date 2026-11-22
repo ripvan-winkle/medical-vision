@@ -49,7 +49,7 @@ it("rejects a mismatched response identity", async () => {
   expect(await screen.findByText(/本项依据读取失败/)).toBeTruthy();
   expect(screen.queryByText("原始分数：0")).toBeNull();
 });
-it("shows the model and sample sources inline and keeps access to the current knowledge license", async () => {
+it("shows all three sources and the current knowledge license inline", async () => {
   const value = {
     ...data(),
     sample: { status: "matched", data: {
@@ -69,11 +69,11 @@ it("shows the model and sample sources inline and keeps access to the current kn
   expect(await screen.findByText("原始分数：0")).toBeTruthy();
   expect(screen.getByRole("heading", { name: "本图模型数值（E）" })).toBeTruthy();
   expect(screen.getByRole("heading", { name: "样例原标注（数据集来源）" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "当前检索的通用知识（K）" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: /本图模型数值|样例原标注（数据集来源）/ })).toBeNull();
   expect(screen.getByText(/胸膜增厚/)).toBeTruthy();
   expect(screen.getByText("准确原文")).toBeTruthy();
   expect(screen.getByText(/语料：corpus-v1/)).toBeTruthy();
-  fireEvent.click(screen.getByText("当前检索的通用知识（K）"));
   expect((await screen.findByRole("link", { name: "Text reuse" })).getAttribute("href")).toBe("https://example.test/license");
 });
 it("uses the chosen item and clears old evidence while a different item loads", async () => {
@@ -84,7 +84,7 @@ it("uses the chosen item and clears old evidence while a different item loads", 
   vi.stubGlobal("fetch", fetcher);
   render(view());
   expect(await screen.findByText("原始分数：0")).toBeTruthy();
-  fireEvent.change(screen.getByLabelText("查看依据项"), { target: { value: "E2" } });
+  fireEvent.click(screen.getByRole("button", { name: "查看 E2 心影增大的依据" }));
   expect(screen.queryByText("原始分数：0")).toBeNull();
   expect(screen.getByText("正在读取本项依据…")).toBeTruthy();
   expect(fetcher.mock.calls[1][0]).toContain("/followup-sources/E2?");

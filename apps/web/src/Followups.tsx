@@ -979,7 +979,7 @@ export function Followups({
       runId={runId}
       base={base}
       bodyKey={current.value.body_key}
-      reference={activeReference}
+      reference={activeReference ?? (compact ? null : "E1")}
       onReferenceChange={reference => {
         clearOverviewQuestion?.();
         setOwnReference(reference);

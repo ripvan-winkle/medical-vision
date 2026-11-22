@@ -11,6 +11,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router";
 import { RunResult } from "./Research";
+import type { ResultOverview } from "./ResultOverview";
 
 afterEach(() => {
   cleanup();
@@ -297,9 +298,9 @@ it("keeps zero, missing output and an unlisted source label distinct when knowle
   render(view());
   const zero = within(await screen.findByLabelText("肺不张的证据 E1"));
   const missing = within(screen.getByLabelText("心影增大的证据 E2"));
-  expect(zero.getByText("本次记录缺少可核实的原始判读资料。")).toBeTruthy();
-  expect(zero.queryByText("0.0000")).toBeNull();
-  expect(missing.queryByText("缺失")).toBeNull();
+  expect(zero.getByText("0.0000")).toBeTruthy();
+  expect(zero.getByText("本次模型输出为数值零。")).toBeTruthy();
+  expect(missing.getByText("缺失")).toBeTruthy();
   expect(zero.queryByRole("button", { name: /查看原标注/ })).toBeNull();
   expect(zero.queryByRole("button", { name: /追问本项/ })).toBeNull();
   await userEvent.click(zero.getByRole("button", { name: "查看肺不张的通用知识" }));
@@ -379,7 +380,8 @@ const learning = {
 };
 const frozenOriginal = "机器原稿。该标签提供了模型分数。";
 
-function localReading(scores: Array<number | null>, focus: string[], sample?: typeof learning, kind = sample ? "sample" : "upload", matchesEvidence = true) {
+function localReading(scores: Array<number | null>, focus: string[], sample?: typeof learning, kind = sample ? "sample" : "upload", matchesEvidence = true,
+  generation?: ResultOverview["generation"]) {
   const items = ["肺不张", "心影增大", "积液", "气胸", "肿块"].map((label, i) => ({
     reference: `E${i + 1}`, label, score: scores[i],
   }));
@@ -393,7 +395,7 @@ function localReading(scores: Array<number | null>, focus: string[], sample?: ty
       above_threshold: items.filter(item => item.score !== null && item.score > 0.5).map(item => item.reference),
     },
     result_overview: {
-      version: "run-result-overview-v1", run_id: "a", sample: sample ?? null, available: 5, total: 5,
+      version: "run-result-overview-v1", run_id: "a", sample: sample ?? null, available: 5, total: 5, generation,
       sentences: [
         { id: "annotation", text: "只供已核样例显示的旧原标注说明。", sample: true },
         { id: "response", text: "整图响应为 0.123456。", sample: Boolean(sample), reference: "E3" },
@@ -432,34 +434,38 @@ it("opens the follow-up tab with the selected evidence", async () => {
 const sampleScores = [0.5844978094100952, 0.050324853509664536, 0.6880325675010681,
   0.9316211938858032, 0.8275480270385742];
 
-it("shows the five plain meanings and verified sample labels before showing model or original text", async () => {
-  localReading(sampleScores, ["E1", "E3", "E4", "E5"], learning);
+it("shows five model scores and the saved Qwen overview on initial render", async () => {
+  const generatedText = "E3 的响应来自本次模型。\n该分数未经校准。";
+  localReading(sampleScores, ["E1", "E3", "E4", "E5"], learning, "sample", true,
+    { status: "generated", mode: "qwen", origin: "external", text: generatedText, highlights: [], evidence: [] });
   const outcomes = await screen.findByRole("region", { name: "固定五项证据" });
-  expect(within(outcomes).getAllByRole("button", { name: /查看模型解读 E[1-5]/ })).toHaveLength(5);
-  expect(within(outcomes).getAllByText(/^术语含义：/)).toHaveLength(5);
-  expect(within(outcomes).getByText("术语含义：肺的一部分或全部没有充分张开。")).toBeTruthy();
-  expect(within(outcomes).getByText("术语含义：心脏的轮廓在影像上看起来偏大。")).toBeTruthy();
-  expect(within(outcomes).getByText("术语含义：肺里有一处块状影，性质需要另行核对。")).toBeTruthy();
-  expect(within(outcomes).getByText("术语含义：肺和胸壁之间积了液体。")).toBeTruthy();
-  expect(within(outcomes).getByText("术语含义：肺和胸壁之间积了空气。")).toBeTruthy();
-  expect(within(outcomes).getByText("原标注列有肺不张（Atelectasis）。")).toBeTruthy();
-  expect(within(outcomes).getByText("原标注列有胸腔积液（Effusion），原资料未给积液量。")).toBeTruthy();
-  for (const label of ["心影增大", "气胸", "肿块"]) {
-    expect(within(outcomes).getByText(`原标注未列${label}，该项状态未知。`)).toBeTruthy();
-  }
-  expect(outcomes.textContent).not.toMatch(/0\.\d+|最高项|缺少本项分数/);
-  expect(screen.queryByText(/整图响应为|原始分数大于/)).toBeNull();
+  expect(within(outcomes).getAllByRole("button", { name: /查看 E[1-5] 依据/ })).toHaveLength(5);
+  expect(within(outcomes).getByRole("button", { name: "如何读分数" })).toBeTruthy();
+  for (const score of sampleScores) expect(within(outcomes).getByText(score.toFixed(4))).toBeTruthy();
+  expect(within(outcomes).queryByText(/超过解读阈值|原标注列有/)).toBeNull();
+  const overview = screen.getByRole("region", { name: "本次结果说明" });
+  expect(within(overview).getByRole("heading", { name: "Qwen 整图说明" })).toBeTruthy();
+  expect(overview.textContent).toContain(generatedText);
   expect(screen.queryByText(frozenOriginal)).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "查看整图模型说明" }));
   expect(screen.getByText("整图响应为 0.123456。")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "查看完整五项解释" }));
   const original = await screen.findByRole("region", { name: "机器原稿与来源" });
   expect(original.querySelector('[data-quote-base="machine"][data-quote-reference="E3"]')?.textContent).toBe(frozenOriginal);
 });
 
+it("shows the local overview when Qwen was not authorized for the run", async () => {
+  localReading(sampleScores, ["E1", "E3", "E4", "E5"], learning, "sample", true,
+    { status: "fallback", reason: "not_authorized" });
+  const overview = within(await screen.findByRole("region", { name: "本次结果说明" }));
+  expect(overview.getByText(/本轮未获得有效许可/)).toBeTruthy();
+  expect(overview.getByText("整图响应为 0.123456。")).toBeTruthy();
+  expect(overview.queryByRole("heading", { name: "Qwen 整图说明" })).toBeNull();
+});
+
 it("opens E3 original labels with their names and the out-of-scope label, without model numbers", async () => {
   localReading(sampleScores, ["E1", "E3", "E4", "E5"], learning);
-  fireEvent.click(await screen.findByRole("button", { name: "查看原标注 E3" }));
+  const overview = within(await screen.findByRole("region", { name: "本次结果说明" }));
+  fireEvent.click(overview.getByRole("button", { name: "查看原标注" }));
   const detail = within(await screen.findByRole("dialog", { name: "对照样例原标注" }));
   expect(detail.getByText(/胸腔积液（Effusion）/, { selector: "li" })).toBeTruthy();
   expect(detail.getByText(/胸膜增厚（Pleural_Thickening）/)).toBeTruthy();
@@ -479,11 +485,11 @@ it.each([
 ])("shows $target's original $raw and the backend selection reason", async ({ scores, focus, target, raw, reason }) => {
   localReading(scores, focus, learning, "upload");
   const findings = await screen.findByRole("region", { name: "固定五项证据" });
-  expect(within(findings).getAllByText("本人上传影像，本次没有配套原始判读。")).toHaveLength(5);
   expect(within(findings).queryByRole("button", { name: /查看原标注/ })).toBeNull();
   expect(screen.queryByText(/研究样例 2/)).toBeNull();
-  fireEvent.click(within(findings).getByRole("button", { name: `查看模型解读 ${target}` }));
+  fireEvent.click(within(findings).getByRole("button", { name: `查看 ${target} 依据` }));
   const drawer = within(await screen.findByRole("dialog", { name: new RegExp(`依据与模型解读.*${target}`) }));
+  expect(drawer.getByText("本人上传影像，本次没有配套原始判读。")).toBeTruthy();
   expect(drawer.getByText(`原始分数：${raw}`)).toBeTruthy();
   expect(drawer.getByText(reason)).toBeTruthy();
   expect(drawer.getByText(/同一模型对不同影像的同一项/)).toBeTruthy();
@@ -493,15 +499,16 @@ it.each([
 it("keeps an unverified legacy sample separate from verified annotations", async () => {
   localReading(sampleScores, ["E1", "E3", "E4", "E5"], learning, "sample", false);
   const outcomes = within(await screen.findByRole("region", { name: "固定五项证据" }));
-  expect(outcomes.getAllByText("本次无法核实该样例的原标注。")).toHaveLength(5);
   expect(outcomes.queryByRole("button", { name: /查看原标注/ })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "查看整图模型说明" }));
   expect(screen.queryByText(/整图响应为|只供已核样例|旧快照的样例学习问题/)).toBeNull();
+  fireEvent.click(outcomes.getByRole("button", { name: "查看 E1 依据" }));
+  const drawer = within(await screen.findByRole("dialog", { name: /依据与模型解读.*E1/ }));
+  expect(drawer.getByText("本次无法核实该样例的原标注。")).toBeTruthy();
 });
 
 it("opens E4 model reading and focuses exactly that item's review passage", async () => {
   localReading(sampleScores, ["E1", "E3", "E4", "E5"], learning);
-  fireEvent.click(await screen.findByRole("button", { name: "查看模型解读 E4" }));
+  fireEvent.click(await screen.findByRole("button", { name: "查看 E4 依据" }));
   const drawer = within(await screen.findByRole("dialog", { name: /依据与模型解读.*E4/ }));
   expect(drawer.getByText("原标注未列气胸，该项状态未知。")).toBeTruthy();
   fireEvent.click(drawer.getByRole("button", { name: "复核本项" }));

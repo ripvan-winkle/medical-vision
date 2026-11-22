@@ -546,7 +546,7 @@ it("keeps local sending available when the knowledge mode is unconfigured and sh
   fireEvent.click(screen.getByRole("button", { name: "知识增强" }));
   expect(screen.getByText(/通用检索服务尚未配置/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "依据与检索详情" })).toBeNull();
-  fireEvent.change(await screen.findByRole("combobox", { name: "查看依据项" }), { target: { value: "E4" } });
+  fireEvent.click(await screen.findByRole("button", { name: "查看 E4 气胸的依据" }));
   fireEvent.change(screen.getByRole("textbox", { name: "输入问题" }), { target: { value: "核对 E4" } });
   fireEvent.click(screen.getByRole("button", { name: "使用生成服务" }));
   fireEvent.click(screen.getByRole("button", { name: "发送问题" }));
@@ -614,6 +614,8 @@ it.each([
   expect(await screen.findByText("回读的合成 PDF 片段")).toBeTruthy();
   const posts = () => fetcher.mock.calls.filter(([, opts]) => opts?.method === "POST");
   expect(posts()).toHaveLength(0);
+  expect(screen.getByRole("button", { name: "查看 E1 肺不张的依据", pressed: true })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "E1 肺不张", pressed: false })).toBeTruthy();
   fireEvent.change(screen.getByRole("textbox", { name: "输入问题" }), { target: { value: "核对本图来源" } });
   fireEvent.click(screen.getByRole("button", { name: "发送问题" }));
   await waitFor(() => expect(posts()).toHaveLength(1));
@@ -636,7 +638,7 @@ it("keeps basis, suggestions and submission aligned after switching E3 to E4", a
   await screen.findByText("当前正文还没有追问。");
   fireEvent.click(screen.getByRole("button", { name: "E3 的分数和来源是什么？" }));
   rerender(<Followups {...props} questionTarget="E4" />);
-  expect((await screen.findByRole<HTMLSelectElement>("combobox", { name: "查看依据项" })).value).toBe("E4");
+  expect(await screen.findByRole("button", { name: "查看 E4 气胸的依据", pressed: true })).toBeTruthy();
   expect((screen.getByRole<HTMLTextAreaElement>("textbox", { name: "输入问题" })).value).toBe("");
   expect(screen.queryByRole("button", { name: /E3 的分数/ })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "E4 的分数和来源是什么？" }));

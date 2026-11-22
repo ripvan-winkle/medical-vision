@@ -1,8 +1,8 @@
 import type { ResultReading } from "./report/reading";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
-import { Drawer } from "antd";
-import { LoadingOutlined } from "@ant-design/icons";
+import { Drawer, Tooltip } from "antd";
+import { LoadingOutlined, QuestionCircleOutlined } from "@ant-design/icons";
 import { Check, Maximize } from "lucide-react";
 import { BackIconButton } from "./BackIconButton";
 import { KnowledgeDrawer } from "./KnowledgeDrawer";
@@ -18,7 +18,7 @@ import { RunImageViewer, type RegionResponse } from "./RunImageViewer";
 import { ResultOverviewCard, type OverviewQuestion, type ResultOverview } from "./ResultOverview";
 import { RouteButton } from "./RouteButton";
 import { recordListPath, withRecordList } from "./recordQuery";
-import { canonicalLabels, type ReviewOriginal } from "./Review";
+import { canonicalLabels, ScoreExplanation, type ReviewOriginal } from "./Review";
 import { RunGroups } from "./RunGroups";
 import { RevisionShortcuts } from "./RevisionShortcuts";
 import { ConnectedReview } from "./ConnectedReview";
@@ -86,6 +86,11 @@ const readingPointers: Record<string, string> = {
 
 function findingLabel(reference: string) {
   return reference === "E3" ? "胸腔积液" : canonicalLabels[reference];
+}
+
+function findingScoreText(score: number) {
+  const rounded = score.toFixed(4);
+  return rounded === "0.5000" && score !== 0.5 ? String(score) : rounded;
 }
 
 function findingSource(sample: SampleLearning | undefined, source: Run["evidence_source"], reference: string) {
@@ -921,11 +926,20 @@ function RunResultForId({
                 )}
                 {!displayProgress && (
                   <>
-                    <div className="research-evidence-heading"><h2>固定五项结果</h2></div>
-                    {Object.keys(canonicalLabels).map(reference => {
-                      const label = findingLabel(reference);
+                    <div className="research-evidence-heading">
+                      <h2>固定五项结果</h2>
+                      <Tooltip trigger={["hover", "focus", "click"]} title={<div className="research-help-content">
+                        <p>分数通常保留四位小数。同一模型的同一标签，分数越高表示模型响应越强。</p>
+                        <ScoreExplanation />
+                      </div>}>
+                        <Button className="research-result-help" type="text" size="small" aria-label="如何读分数"
+                          icon={<QuestionCircleOutlined />} />
+                      </Tooltip>
+                    </div>
+                    {Object.entries(canonicalLabels).map(([reference, label]) => {
+                      const item = evidenceItems.find(value => value.reference === reference);
                       return <div
-                        className={`research-evidence research-finding${(selectedEvidence ?? libraryReturn?.reference) === reference ? " is-selected" : ""}`}
+                        className={`research-evidence${(selectedEvidence ?? libraryReturn?.reference) === reference ? " is-selected" : ""}`}
                         key={reference}
                         tabIndex={-1}
                         role="group"
@@ -936,23 +950,28 @@ function RunResultForId({
                         }}
                       >
                         <div className="evidence-summary"><strong>{label}</strong><span>{reference}</span></div>
-                        <p className="finding-concept">术语含义：{concepts[reference]}</p>
-                        <p className="finding-source">{findingSource(learning, run.evidence_source, reference)}</p>
-                        <div className="finding-actions">
-                          <Button type="link" aria-label={`查看模型解读 ${reference}`} onClick={event => {
-                            citationReturn.current.evidence = event.currentTarget;
-                            setSelectedEvidence(reference);
-                          }}>查看模型解读</Button>
-                          {learning && <Button type="link" aria-label={`查看原标注 ${reference}`} onClick={event => {
-                            citationReturn.current.sample = event.currentTarget;
-                            setSampleComparison(reference);
-                          }}>查看原标注</Button>}
-                          {reviewOriginals && <Button type="link" aria-label={`追问本项 ${reference}`}
-                            onClick={event => launchItemQuestion(reference, event.currentTarget)}>追问本项</Button>}
-                          <Button type="link" aria-label={`查看${label}的通用知识`} onClick={() => {
-                            setSelectedKnowledgeCatalog(null);
-                            setSelectedKnowledge(reference);
-                          }}>查看知识</Button>
+                        <strong className="evidence-score">
+                          {item?.score != null ? findingScoreText(item.score) : run.evidence ? "缺失" : failedStage ? "不可用" : "等待"}
+                        </strong>
+                        <div className="evidence-detail-row evidence-learning-row">
+                          <div className="evidence-concept">
+                            {concepts[reference]}
+                            {(item?.score === null || item?.score === 0) && (
+                              <div>{item.score === null ? "模型未提供本项分数。" : "本次模型输出为数值零。"}</div>
+                            )}
+                          </div>
+                          <div className="evidence-actions">
+                            <Button type="link" aria-label={`查看 ${reference} 依据`} onClick={event => {
+                              citationReturn.current.evidence = event.currentTarget;
+                              setSelectedEvidence(reference);
+                            }}>查看依据</Button>
+                            {reviewOriginals && <Button type="link" aria-label={`追问本项 ${reference}`}
+                              onClick={event => launchItemQuestion(reference, event.currentTarget)}>追问本项</Button>}
+                            <Button type="link" aria-label={`查看${label}的通用知识`} onClick={() => {
+                              setSelectedKnowledgeCatalog(null);
+                              setSelectedKnowledge(reference);
+                            }}>查看知识</Button>
+                          </div>
                         </div>
                       </div>;
                     })}

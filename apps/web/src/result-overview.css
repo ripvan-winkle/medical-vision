@@ -16,4 +16,6 @@
 .result-overview-reading { padding: var(--space-4) var(--space-5) var(--space-2); font: 14px/22px var(--font-sans); }
 .result-overview-reading h2 { margin: 0 0 var(--space-2); font: 600 16px/24px var(--font-sans); }
 .result-overview-reading .result-overview-line { margin: 0 0 var(--space-1); }
+.result-overview-reading .result-overview-meta .ant-btn { margin-inline-start: var(--space-2); }
+.result-overview-reading .result-overview-generated { white-space: pre-wrap; }
 .result-overview-reading .result-overview-line .ant-btn { padding-inline: 0; margin-inline-start: var(--space-2); vertical-align: baseline; }
