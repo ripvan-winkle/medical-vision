@@ -15,7 +15,8 @@ ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "apps/web"
 STATE = ROOT / "storage/local/workstation"
 PG = "medicalvision-v17-samples-pg"
-RAG = ROOT.parent / "medical-llm/docs/local-notes/vision-invited-learning/run.py"
+LLM_ROOT = ROOT.parent / "medical-llm"
+RAG = LLM_ROOT / "docs/local-notes/vision-invited-learning/run.py"
 PORTS = {"web": 15173, "api": 18181, "rag": 56503}
 CWD = {"web": WEB, "api": ROOT}
 API_COMMAND = [sys.executable, "-m", "uvicorn", "medical_vision_api.ordinary:create_ordinary_app",
@@ -125,7 +126,7 @@ def check():
         raise RuntimeError("未能确认当前 API 正连接统一业务库")
     if not listener("rag"):
         raise RuntimeError("RAG 服务 56503 尚未运行")
-    subprocess.run([*rag_command(), "--check"], cwd=RAG.parents[2], check=True, stdout=subprocess.DEVNULL)
+    subprocess.run([*rag_command(), "--check"], cwd=LLM_ROOT, check=True, stdout=subprocess.DEVNULL)
     print("主目录 dev · Web 15173 · API 18181 · PostgreSQL 15643 · Qwen 配置有效 · RAG 56503 签名和向量检查通过")
 
 
@@ -162,7 +163,7 @@ def main(action):
             database(start=True)
             ensure_listener("api", API_COMMAND, ROOT)
             ensure_listener("web", WEB_COMMAND, WEB)
-            ensure_listener("rag", rag_command(), RAG.parents[2])
+            ensure_listener("rag", rag_command(), LLM_ROOT)
             return check()
     if action == "status":
         return check()

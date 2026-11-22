@@ -26,4 +26,6 @@ Vision 使用现有 PostgreSQL 容器 `medicalvision-v17-samples-pg`，端口 `1
 
 常规开发、业务验收、登录和导出都在这套工作站完成。会清表、造故障或演练还原的自动化测试使用临时测试数据，结束即停。历史版本文档与旧运行材料用于追溯。当前源码在 `dev`，应用交付推送至 `origin/dev`。
 
+56503 的服务源码、启动器及文件校验清单统一维护在 medical-llm 的 `dev`。本次安装对应 `ef6cb093`。在该提交的源码目录，用 `python3 scripts/vision-invited-learning/install.py verify --runtime-root /Users/winkle/project/medical_ai/medical-llm/docs/local-notes/vision-invited-learning` 可对照当前安装的 482 个应用文件和 2 个启动器文件。日常启动沿用已验证的安装目录、原库与原签名。[固定版源码与安装说明](https://github.com/ripvan-winkle/medical-llm/tree/ef6cb093914416c0f1ca11579fbb47f2cc346aa2/scripts/vision-invited-learning)
+
 [本机环境清点](vision-environment-inventory.md) · [统一验收卡](../acceptance/v0.50/TEST-CARD.md)
