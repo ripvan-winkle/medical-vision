@@ -1,11 +1,13 @@
 # 文档索引
 
+- [MVP 本机发布卡 · 样例 2 演示与回退](acceptance/MVP-RELEASE.md)
+- [产品需求](PRD.md) · [任务与验收记录](TASKS.md) · [本机运行配置](operations/local-development.md) · [部署说明](deployment/production-package-b.md)
+
 - [第一版缺口修复 · v0.25–v0.33 与 P15 首包验收](versions/v0.25-v0.33-gap-closure.md)
 - [v0.30 执行单 · 找回一条研究](versions/v0.30/development-handoff.md)
 
 - [v0.24 Owner 总体验收与第一版缺口](acceptance/v0.24/OWNER-GLOBAL-REVIEW.md) · [81 张原型逐图比对](acceptance/v0.24/OWNER-SCREEN-AUDIT.md)
 
-- [产品需求](PRD.md)
 - [P2 样例全流程交付与验收 · v0.18–v0.24](versions/v0.18-v0.24-delivery-plan.md)
 - [v0.9–v0.17 用户整体验收](acceptance/v0.9-v0.17/USER-REVIEW.md)
 - [当前 81 张原型逐图矩阵](acceptance/v0.9-v0.17/PROTOTYPE-MATRIX.md)
@@ -23,7 +25,6 @@
 - [v0.15 本地启动与验收](acceptance/v0.15/LOCAL-ACCEPTANCE.md)
 - [v0.15 筛选、排序与分页计划](versions/v0.15-plan.md)
 - [v0.15 开发任务与16组验收](versions/v0.15/development-handoff.md)
-- [任务与验收记录](TASKS.md)
 - [v0.14 最近研究与记录整理计划](versions/v0.14-plan.md)
 - [v0.14 开发任务与验收标准](versions/v0.14/development-handoff.md)
 - [v0.14 验收复盘](versions/v0.14-retrospective.md)

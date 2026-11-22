@@ -2,7 +2,7 @@
 
 面向医学学习与非临床研究的单张胸部 X 光研究工作台。支持影像确认、五项 Evidence、知识解释、追问与摘要、人工复核、版本历史及固定报告。仅用于研究与学习。
 
-[需求 PRD](docs/PRD.md) · [v0.24 本机验收](docs/acceptance/v0.24/USER-REVIEW.md) · [研究样例 1 点击手册](docs/acceptance/v0.9-v0.17/SAMPLE-WALKTHROUGH.md) · [整体验收](docs/acceptance/v0.9-v0.17/USER-REVIEW.md) · [81 张原型](docs/acceptance/v0.9-v0.17/PROTOTYPE-MATRIX.md)
+[文档索引](docs/README.md) · [需求 PRD](docs/PRD.md) · [本机运行配置](docs/operations/local-development.md) · [部署说明](docs/deployment/production-package-b.md)
 
 `dev` 与 `origin/dev` 用于日常开发和本地验收。`main` 与 `origin/main` 用于生产发布。验收通过的开发变更归档到 `dev`，快进推送到 `origin/dev`。生产合并和上线按单独授权执行。
 
@@ -10,7 +10,7 @@
 
 ## 本机统一启动入口
 
-本机从 **`/Users/winkle/project/medical_ai/medical-vision` 的 `dev` 分支**运行前端和后端。浏览器打开 [http://127.0.0.1:15173/](http://127.0.0.1:15173/)，使用原来的 `review_a` 测试密码登录。首页提供五张已批准的真实例图。
+本机从 **`/Users/winkle/project/medical_ai/medical-vision` 的 `dev` 分支**运行前端和后端。浏览器打开 [http://127.0.0.1:15173/](http://127.0.0.1:15173/)，使用已有的受邀测试账号登录。首页提供五张内置研究样例。
 
 | 服务 | 地址 | 启动方式 |
 | --- | --- | --- |
@@ -70,8 +70,6 @@ curl -fsS http://127.0.0.1:15173/api/ready
 
 前后端已运行时可直接打开网页。需要停止时，在两个终端分别按 `Ctrl+C`，再执行 `docker stop medicalvision-v17-samples-pg`。容器与 `storage/v17-samples/images/` 配对保留。
 
-样例 2 的收尾验收以及本次 E3 知识增强的启动配置见[样例 2 本机验收](docs/acceptance/v0.43/MVP-RESEARCH-OWNER.md)。验收库 025、026 为 E3 知识回合的新增表和索引。
-
 ### 首次安装和数据库范围
 
 洁净环境需要 Docker Desktop、Python 3.12、Node.js 22.22.0 至 22.x 和 npm。本机已有 `storage/envs/api` 和 `apps/web/node_modules`。其他空检出可按锁文件安装依赖。
@@ -84,18 +82,13 @@ cd apps/web
 npm ci
 ```
 
-全新机器需要另备专用数据库、受邀账号、获准样例清单和本地 CV 权重。普通应用可运行获准的内置样例和已确认的本机研究 PNG／JPEG。知识解释和追问默认在本机执行。
-
-- [v0.33 从样例选择到固定报告及导出](docs/acceptance/v0.33/USER-REVIEW.md)
-- [模型来源、评价和指南返回](docs/acceptance/v0.32/LEAD-REPORT.md#本机验收)
-- [本人上传与报告步骤](docs/acceptance/v0.26/LEAD-REPORT.md#本机复现) · [知识追问及历史](docs/acceptance/v0.28/LEAD-REPORT.md#本机验收步骤) · [句级核对与个人版本](docs/acceptance/v0.29/LEAD-REPORT.md#本机验收步骤) · [记录搜索与最近正式版](docs/acceptance/v0.30/LEAD-REPORT.md#本机验收步骤) · [普通应用环境说明](docs/acceptance/v0.9/LOCAL-ACCEPTANCE.md)
+全新机器需要另备专用数据库、受邀账号、获准样例清单和本地 CV 权重。普通应用可运行内置样例，并支持用户确认后的本机研究 PNG（8 位及以下）和 JPEG。知识解释和追问默认在本机执行。
 
 原 v0.8.1 数据库保存在 15490。默认入口使用 15643 的样例库，保留已有的样例 Run，并提供知识库和历史草稿会话。若要升级原库，先停写、备份并在隔离副本验证。[迁移和回退边界](docs/acceptance/v0.21/LEAD-REPORT.md)
 
 ## 代码和验收资料
 
 - `apps/api/` 为 FastAPI 与 PostgreSQL 迁移，`apps/web/` 为 React 与 Vite。
-- [v0.17 复盘](docs/versions/v0.17-retrospective.md) · [18 组验收](docs/acceptance/v0.17/LEAD-REPORT.md) · [文档索引](docs/README.md)。
 - [原型目录](docs/product/screens/)辅助核对业务场景。现行界面使用项目锁定的 `medical-ui-contract@0.1.0`，判定标准以 [PRD](docs/PRD.md) 为准。
 
 ```bash
