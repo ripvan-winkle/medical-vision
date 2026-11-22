@@ -49,7 +49,8 @@ it("presents numeric text issues as a human review warning", async () => {
       </Routes>
     </MemoryRouter>,
   );
-  expect(await screen.findByText("0.1235")).toBeTruthy();
+  await screen.findByRole("button", { name: "查看模型解读 E1" });
+  expect(screen.queryByText("0.1235")).toBeNull();
   fireEvent.click(await screen.findByRole("button", { name: "运行核对详情" }));
   expect(await screen.findByText(/解释正文含数字，请人工核对/)).toBeTruthy();
 });

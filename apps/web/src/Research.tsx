@@ -1,8 +1,8 @@
 import type { ResultReading } from "./report/reading";
-import { useCallback, useEffect, useId, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
-import { Drawer, Tooltip } from "antd";
-import { LoadingOutlined, QuestionCircleOutlined } from "@ant-design/icons";
+import { Drawer } from "antd";
+import { LoadingOutlined } from "@ant-design/icons";
 import { Check, Maximize } from "lucide-react";
 import { BackIconButton } from "./BackIconButton";
 import { KnowledgeDrawer } from "./KnowledgeDrawer";
@@ -18,14 +18,14 @@ import { RunImageViewer, type RegionResponse } from "./RunImageViewer";
 import { ResultOverviewCard, type OverviewQuestion, type ResultOverview } from "./ResultOverview";
 import { RouteButton } from "./RouteButton";
 import { recordListPath, withRecordList } from "./recordQuery";
-import { canonicalLabels, ScoreExplanation, type ReviewOriginal } from "./Review";
+import { canonicalLabels, type ReviewOriginal } from "./Review";
 import { RunGroups } from "./RunGroups";
 import { RevisionShortcuts } from "./RevisionShortcuts";
 import { ConnectedReview } from "./ConnectedReview";
 import { QuoteSelection, type QuoteRequest } from "./QuoteSelection";
 import { checkIssueText, matchCheckSentence, RunCheckedText, type CheckIssue } from "./RunCheckedText";
 import { useDraftMemory } from "./DraftMemory";
-import { SampleLearningDetails, sourceLabelComparison } from "./SampleLearning";
+import { SampleLearningDetails, type SampleLearning } from "./SampleLearning";
 import { evaluationAnchor, ModelSource, ResearchEvaluation, type ResearchEvaluationRun, type ResearchGuideReturn } from "./ResearchEvaluation";
 import "./research-reading.css";
 import {
@@ -62,13 +62,18 @@ type Run = ResearchEvaluationRun & {
   result_reading?: ResultReading;
   reading_digest?: string;
   explanation_focus?: string[] | null;
+  explanation_selection?: {
+    threshold: number;
+    highest_reference: string | null;
+    above_threshold: string[];
+  } | null;
 };
 const concepts: Record<string, string> = {
-  E1: "肺组织部分或全部含气减少。",
-  E2: "心脏轮廓在影像上显得增大。",
-  E3: "胸膜腔内出现液体。",
-  E4: "胸膜腔内出现气体。",
-  E5: "肺部局灶性占位，性质需结合其他信息判断。",
+  E1: "肺的一部分或全部没有充分张开。",
+  E2: "心脏的轮廓在影像上看起来偏大。",
+  E3: "肺和胸壁之间积了液体。",
+  E4: "肺和胸壁之间积了空气。",
+  E5: "肺里有一处块状影，性质需要另行核对。",
 };
 
 const readingPointers: Record<string, string> = {
@@ -79,79 +84,34 @@ const readingPointers: Record<string, string> = {
   E5: "要知道疑似占位的直径，需要原影像上的测量值。本次模型给出的是肿块这一项的分类分数。",
 };
 
-function aboveReadingThreshold(score: number | null | undefined) {
-  return typeof score === "number" && score > 0.5;
+function findingLabel(reference: string) {
+  return reference === "E3" ? "胸腔积液" : canonicalLabels[reference];
 }
 
-function findingScoreText(score: number) {
-  const rounded = score.toFixed(4);
-  return rounded === "0.5000" && score !== 0.5 ? String(score) : rounded;
-}
-
-function ResultHelp({ label, children, active, setActive, iconSize }: {
-  label: string;
-  children: ReactNode;
-  active: string | null;
-  setActive: Dispatch<SetStateAction<string | null>>;
-  iconSize?: number;
-}) {
-  const id = useId();
-  const trigger = useRef<HTMLSpanElement>(null);
-  const clickedOpen = useRef(false);
-  const open = active === id;
-  function setOpen(visible: boolean) {
-    if (!visible) clickedOpen.current = false;
-    setActive(current => visible ? id : current === id ? null : current);
+function findingSource(sample: SampleLearning | undefined, source: Run["evidence_source"], reference: string) {
+  if (sample) {
+    const matches = sample.source_labels.filter(item => item.reference === reference);
+    return matches.length
+      ? `原标注列有${matches.map(item => item.meaning).join("、")}（${matches.map(item => item.name).join("、")}）${reference === "E3" ? "，原资料未给积液量。" : "。"}`
+      : `原标注未列${findingLabel(reference)}，该项状态未知。`;
   }
-  useEffect(() => {
-    if (!open) {
-      clickedOpen.current = false;
-      return;
-    }
-    function dismiss(event: MouseEvent) {
-      if (event.target instanceof Node && !trigger.current?.contains(event.target))
-        setActive(current => current === id ? null : current);
-    }
-    document.addEventListener("click", dismiss, true);
-    return () => document.removeEventListener("click", dismiss, true);
-  }, [id, open, setActive]);
-  return <Tooltip title={<div id={id} className="research-help-content">{children}</div>} open={open} trigger={[]}>
-    <span className="research-help-trigger" ref={trigger}>
-      <Button className="research-result-help" type="text" size="small" aria-label={label}
-        aria-describedby={open ? id : undefined}
-        icon={<QuestionCircleOutlined style={iconSize ? { fontSize: iconSize } : undefined} />}
-        onPointerEnter={event => { if (event.pointerType === "mouse") setOpen(true); }}
-        onPointerLeave={event => { if (event.pointerType === "mouse") setOpen(false); }}
-        onClick={() => {
-          clickedOpen.current = !clickedOpen.current;
-          setOpen(clickedOpen.current);
-        }}
-        onFocus={() => setOpen(true)} onBlur={() => setOpen(false)}
-        onKeyDown={event => { if (event.key === "Escape") setOpen(false); }} />
-    </span>
-  </Tooltip>;
+  if (source?.kind === "upload") return "本人上传影像，本次没有配套原始判读。";
+  return source?.kind === "sample" ? "本次无法核实该样例的原标注。"
+    : "本次记录缺少可核实的原始判读资料。";
 }
 
-function OverallReading({ evidence, waiting }: { evidence: EvidenceItem[]; waiting: boolean }) {
-  const readings = Object.entries(canonicalLabels).map(([reference, label]) => {
-    const matches = evidence.filter(item => item.reference === reference && item.label === label);
-    const value = matches.length === 1 ? matches[0].score : null;
-    const score = typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1 ? value : null;
-    return { label, score };
-  });
-  const available = readings.filter(item => item.score !== null).length;
-  const missing = readings.filter(item => item.score === null).map(item => item.label);
-  return <SurfaceCard className="research-reading-card" bodyStyle={{ padding: "var(--space-4)" }}>
-    <h2 className="research-reading-heading">总体解读</h2>
-    {!evidence.length ? <p>{waiting ? "正在等待模型输出。" : "目前没有可用于解读的模型分数。"}</p> : <>
-      <p>这份说明来自本地证据。五项里有 {available} 项有分数。
-        {missing.length > 0 && `${missing.join("、")}没有可用分数，不能按零分看待。`}
-        {readings.some(item => item.score === 0) && "已给出的分数中有数值零。"}</p>
-      <p>对同一模型的同一标签，分数越高，表示模型的响应越强。想核对某一项，可点该项的「查看依据」，查看原始分数和来源。</p>
-      <p className="research-reading-limit">分数未经校准，不能当作患病概率，也不能用来排除疾病。仅凭这些分数无法作出诊断、判断位置或侧别，也不能比较不同项目的严重程度。</p>
-    </>}
-  </SurfaceCard>;
+function selectionReason(reference: string, score: number | null, selection: Run["explanation_selection"]) {
+  if (score === null) return "缺少本项分数，未入选。";
+  if (!selection) return "本次记录缺少可核实的选择依据。";
+  const highest = selection.highest_reference === reference;
+  const above = selection.above_threshold.includes(reference);
+  const line = `原始分数大于 ${selection.threshold}`;
+  if (highest && above) return `同时满足${line}和本次最高项，列入解读。`;
+  if (highest) return `本项是本次最高项，列入解读。原始分数未大于 ${selection.threshold}。`;
+  if (above) return `${line}，列入解读。`;
+  return `原始分数未大于 ${selection.threshold}，也未被选为本次最高项，未入选。`;
 }
+
 const labels: Record<string, string> = {
   prepare: "输入检查",
   cv: "研究模型",
@@ -371,7 +331,6 @@ function RunResultForId({
     [located, setLocated] = useState<CheckLocation | null>(null),
     [machineExpanded, setMachineExpanded] = useState(guideReturn?.machineExpanded ?? false),
     [details, setDetails] = useState<"source" | "evaluation" | "checks" | null>(guideReturn?.evaluationOpen ? "evaluation" : null),
-    [activeHelp, setActiveHelp] = useState<string | null>(null),
     [tentative, setTentative] = useState(false),
     [draftStatus, setDraftStatus] = useState("草稿状态核对中"),
     [formalStatus, setFormalStatus] = useState("正式版本状态核对中");
@@ -423,6 +382,9 @@ function RunResultForId({
   }, [located, regionRun, regionRecord, inputSha, savedSha, onIdentityFailure]);
   const reviewNode = useRef<HTMLDivElement>(null);
   const [recordsFromChat, setRecordsFromChat] = useState(false);
+  const queuedReview = useRef<string | null>(null);
+  const [reviewTarget, setReviewTarget] = useState<{ reference: string } | null>(null);
+  const reachedReviewTarget = useRef(reviewTarget);
   const citationReturn = useRef<{ sample?: HTMLElement; evidence?: HTMLElement }>({});
   useEffect(() => {
     if (!run || !guideReturn || restoredGuide.current) return;
@@ -435,8 +397,27 @@ function RunResultForId({
     return () => cancelAnimationFrame(frame);
   }, [guideReturn, run]);
   useEffect(() => {
-    if (reviewOpen) reviewNode.current?.focus({ preventScroll: true });
-  }, [reviewOpen]);
+    if (!reviewOpen || tab !== "review") return;
+    const region = reviewNode.current;
+    if (!region) return;
+    if (!reviewTarget || reviewTarget === reachedReviewTarget.current) {
+      region.focus({ preventScroll: true });
+      return;
+    }
+    const { reference } = reviewTarget;
+    const observer = new MutationObserver(focusItem);
+    function focusItem() {
+      const row = region?.querySelector<HTMLElement>(`#review-item-${reference}`);
+      if (!row) return;
+      observer.disconnect();
+      reachedReviewTarget.current = reviewTarget;
+      row.scrollIntoView?.({ block: "center" });
+      row.focus({ preventScroll: true });
+    }
+    observer.observe(region, { childList: true, subtree: true });
+    focusItem();
+    return () => observer.disconnect();
+  }, [reviewOpen, reviewTarget, tab]);
   useEffect(() => {
     const c = new AbortController();
     life.current = c;
@@ -512,7 +493,8 @@ function RunResultForId({
       )
     : undefined;
   const evidenceItems = run?.evidence?.items ?? [];
-  const learning = run?.sample_learning;
+  const learning = run?.evidence_source?.kind === "sample" && run.evidence_source.matches_evidence &&
+    run.evidence?.is_synthetic === false ? run.sample_learning : undefined;
   const comparedEvidence = evidenceItems.find(item => item.reference === sampleComparison);
   function canLocate(item: Explanation) {
     if (
@@ -603,24 +585,17 @@ function RunResultForId({
   const gapIssues = (issues ?? []).filter(issue => ["missing_reference", "missing_text"].includes(issue.code));
   const actions = (issues ?? []).filter(issue => !gapIssues.includes(issue));
   const [tabsCollapsed, setTabsCollapsed] = useState(false);
-  const selected = evidenceItems.find(
-    (item) => item.reference === selectedEvidence,
-  );
+  const selected = selectedEvidence && canonicalLabels[selectedEvidence] ? {
+    reference: selectedEvidence,
+    label: findingLabel(selectedEvidence),
+    score: evidenceItems.find(item => item.reference === selectedEvidence)?.score ?? null,
+  } : null;
+  const selectedOriginals = explanation?.filter(item => item.reference === selected?.reference);
+  const selectedOriginal = selectedOriginals?.length === 1 ? selectedOriginals[0] : undefined;
+  const selectedReading = learning || (run?.evidence_source?.kind === "upload" && !run.sample_learning)
+    ? run?.result_reading?.items.find(item => item.reference === selected?.reference)?.text : undefined;
   const readingIssues = checkStage?.status === "succeeded" ? issues ?? NO_CHECK_ISSUES : NO_CHECK_ISSUES;
-  const focus = Array.isArray(run?.explanation_focus) ? run.explanation_focus : null;
-  // Focus membership and order come from the Run contract. This comparison
-  // only explains why a member was selected.
-  const highestEvidence = evidenceItems.reduce<EvidenceItem | undefined>((highest, item) =>
-    typeof item.score === "number" && (highest?.score == null || item.score > highest.score)
-      ? item : highest, undefined);
-  const showLocalReading = !machineExpanded && focus !== null && explanationResult?.source === "local_rules";
-  const displayedSharedOriginal = machineExpanded && focus === null ? sharedOriginal : null;
-  const displayedOriginals = machineExpanded ? explanation ?? [] : (focus ?? []).flatMap(reference =>
-    explanation?.filter(item => item.reference === reference) ?? [],
-  );
-  const unexplained = focus?.filter(reference => !explanation?.some(item =>
-    item.reference === reference && typeof item.text === "string" && item.text.trim(),
-  )) ?? [];
+  const displayedSharedOriginal = machineExpanded && !Array.isArray(run?.explanation_focus) ? sharedOriginal : null;
   const draftNotice = tentative ? editingNotice : run && memory?.drafts.get(run.id)?.dirty
     ? "人工草稿未同步" : undefined;
   const failedStage = run?.stages.find(
@@ -647,6 +622,7 @@ function RunResultForId({
   const viewResults = useCallback((review = false) => {
     setShowProgress(false);
     setReviewOpen(review);
+    setReviewTarget(null);
     setTab(review ? "review" : "explanation");
     navigate({ pathname: location.pathname, search: location.search, hash: location.hash }, {
       replace: true,
@@ -945,80 +921,41 @@ function RunResultForId({
                 )}
                 {!displayProgress && (
                   <>
-                    <div className="research-evidence-heading">
-                      <h2>固定五项结果</h2>
-                      <ResultHelp label="如何读分数" iconSize={14} active={activeHelp} setActive={setActiveHelp}>
-                        <p>分数默认保留四位。同一模型的同一标签，分数越高表示模型响应越强。</p>
-                        <ScoreExplanation />
-                      </ResultHelp>
-                    </div>
-                    {Object.entries(canonicalLabels).map(
-                      ([reference, label]) => {
-                        const item = evidenceItems.find(
-                          (x) => x.reference === reference,
-                        );
-                        return (
-                          <div
-                            className={`research-evidence${(selectedEvidence ?? libraryReturn?.reference) === reference ? " is-selected" : ""}`}
-                            key={reference}
-                            tabIndex={-1}
-                            aria-label={`${label}的证据 ${reference}`}
-                            ref={(node) => {
-                              if (node)
-                                evidenceNodes.current.set(reference, node);
-                              else evidenceNodes.current.delete(reference);
-                            }}
-                          >
-                            <div className="evidence-summary">
-                              <strong>{label}</strong>
-                              <span>{reference}</span>
-                            </div>
-                            <strong className="evidence-score">
-                              {item
-                                ? item.score === null
-                                  ? "缺失"
-                                  : findingScoreText(item.score)
-                                : run.evidence
-                                  ? "缺失"
-                                  : failedStage
-                                    ? "不可用"
-                                    : "等待"}
-                            </strong>
-                            <div className="evidence-detail-row evidence-learning-row">
-                              <div className="evidence-concept">
-                                {concepts[reference]}
-                                {(item?.score === null || item?.score === 0) && (
-                                  <div>{item.score === null ? "模型未提供本项分数。" : "本次模型输出为数值零。"}</div>
-                                )}
-                              </div>
-                              <div className="evidence-actions">
-                                {item && (
-                                  <Button
-                                    type="link"
-                                    onClick={() => setSelectedEvidence(reference)}
-                                  >
-                                    查看依据
-                                  </Button>
-                                )}
-                                {item && reviewOriginals && <Button type="link"
-                                  aria-label={`追问本项 ${reference}`}
-                                  onClick={event => launchItemQuestion(reference, event.currentTarget)}>追问本项</Button>}
-                                <Button
-                                  type="link"
-                                  aria-label={`查看${label}的通用知识`}
-                                  onClick={() => {
-                                    setSelectedKnowledgeCatalog(null);
-                                    setSelectedKnowledge(reference);
-                                  }}
-                                >
-                                  查看知识
-                                </Button>
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      },
-                    )}
+                    <div className="research-evidence-heading"><h2>固定五项结果</h2></div>
+                    {Object.keys(canonicalLabels).map(reference => {
+                      const label = findingLabel(reference);
+                      return <div
+                        className={`research-evidence research-finding${(selectedEvidence ?? libraryReturn?.reference) === reference ? " is-selected" : ""}`}
+                        key={reference}
+                        tabIndex={-1}
+                        role="group"
+                        aria-label={`${label}的证据 ${reference}`}
+                        ref={node => {
+                          if (node) evidenceNodes.current.set(reference, node);
+                          else evidenceNodes.current.delete(reference);
+                        }}
+                      >
+                        <div className="evidence-summary"><strong>{label}</strong><span>{reference}</span></div>
+                        <p className="finding-concept">术语含义：{concepts[reference]}</p>
+                        <p className="finding-source">{findingSource(learning, run.evidence_source, reference)}</p>
+                        <div className="finding-actions">
+                          <Button type="link" aria-label={`查看模型解读 ${reference}`} onClick={event => {
+                            citationReturn.current.evidence = event.currentTarget;
+                            setSelectedEvidence(reference);
+                          }}>查看模型解读</Button>
+                          {learning && <Button type="link" aria-label={`查看原标注 ${reference}`} onClick={event => {
+                            citationReturn.current.sample = event.currentTarget;
+                            setSampleComparison(reference);
+                          }}>查看原标注</Button>}
+                          {reviewOriginals && <Button type="link" aria-label={`追问本项 ${reference}`}
+                            onClick={event => launchItemQuestion(reference, event.currentTarget)}>追问本项</Button>}
+                          <Button type="link" aria-label={`查看${label}的通用知识`} onClick={() => {
+                            setSelectedKnowledgeCatalog(null);
+                            setSelectedKnowledge(reference);
+                          }}>查看知识</Button>
+                        </div>
+                      </div>;
+                    })}
                   </>
                 )}
               </section>
@@ -1079,6 +1016,7 @@ function RunResultForId({
                     reading
                     hideReadingLimitation
                     imageLabel={run.evidence_source?.label}
+                    liveSample={learning ?? null}
                     onSample={(reference, trigger) => {
                       trigger.focus({ preventScroll: true });
                       citationReturn.current.sample = trigger;
@@ -1092,35 +1030,31 @@ function RunResultForId({
                     onQuestion={reviewOriginals ? (context, trigger) =>
                       launchItemQuestion(context.reference, trigger, context) : undefined}
                   />
-                  {!runOverview && <OverallReading evidence={evidenceItems} waiting={activeRun} />}
                   {draftNotice && <p role="status">{draftNotice}。解读仍依据本次模型输出。</p>}
                   <section className="research-reading-basis research-reading-callout" aria-label="依据与限制">
                     <h2 className="research-reading-heading">依据与限制</h2>
-                    <p>{run.result_reading?.limitation ?? <>0.5 仅用于选择解读条目。{runOverview && `${runOverview.limitation}低分也不能排除疾病。`}</>}{" "}
+                    <p>原标注、模型响应和工程核对均用于研究学习，不能用于诊断。{" "}
                       <Button type="link" onClick={() => setDetails("checks")}>运行核对详情</Button>
                     </p>
                   </section>
                   <section className="research-reading-basis research-reading-topics" aria-label="单项解读">
                     <h2 className="research-reading-heading">单项解读</h2>
-                    {focus?.length === 0 && <p>本次五项分数均缺失，无法选出默认解读。可查看本次运行及证据缺口。</p>}
-                    {focus === null && <p>本次运行缺少可用于选择单项的证据记录。</p>}
                     {!explanation && <p>逐项解释尚不可用，可查看已记录的证据。</p>}
                     <Button aria-expanded={machineExpanded} type="link" onClick={() => {
                       setMachineExpanded(value => !value);
                       setLocated(null);
                     }}>{machineExpanded ? "收起完整五项解释" : "查看完整五项解释"}</Button>
                   </section>
-                  {(machineExpanded || !!focus?.length) && <section className="research-machine-originals"
-                    aria-label={showLocalReading ? "本次重点项说明" : "机器原稿与来源"}>
+                  {machineExpanded && <section className="research-machine-originals" aria-label="机器原稿与来源">
                     <div className="research-original-text">
-                      {!showLocalReading && <p>机器文字基于结构化分数，未经人工核实。请结合证据核对原稿中没有依据的部位表述。工程核对通过不代表正文已验证。</p>}
+                      <p>机器文字基于结构化分数，未经人工核实。请结合证据核对原稿中没有依据的部位表述。工程核对通过不代表正文已验证。</p>
                     {explanation ? (
                       <>
                         {displayedSharedOriginal && <section className="research-shared-original">
                           <h3>五项原稿的共同说明</h3>
                           <p>{displayedSharedOriginal}</p>
                         </section>}
-                        {displayedOriginals.map((x, index) => {
+                        {explanation.map((x, index) => {
                           const candidates = evidenceItems.filter(item => item.reference === x.reference);
                           const evidence = candidates.length === 1 ? candidates[0] : undefined;
                           const label = evidence?.label ?? x.label;
@@ -1128,10 +1062,6 @@ function RunResultForId({
                           const location = located?.reference === x.reference && evidence &&
                             explanation.filter(item => item.reference === x.reference).length === 1 ? located : null;
                           const sentence = location?.body === x.text ? location?.sentence : undefined;
-                          const reading = showLocalReading && evidence && canLocate(x) && typeof evidence.score === "number"
-                            ? evidence : null;
-                          const hasInlineReceipt = readingIssues.some(issue =>
-                            issue.reference === x.reference && issue.sentence_target);
                           return (
                           <div
                             className={
@@ -1172,22 +1102,7 @@ function RunResultForId({
                                 </Typography.Text>
                               )}
                             </p>
-                            {reading && (
-                              <p>
-                                {run.result_reading?.items.find(item => item.reference === reading.reference)?.text ?? <>
-                                {reading.reference === highestEvidence?.reference
-                                  ? "本项是本次最高模型响应，因此列入解读。"
-                                  : "本项原始分数大于 0.5，因此列入解读。"}
-                                {learning ? `${sourceLabelComparison(learning, reading.reference, reading.label)}。`
-                                  : "本次影像未提供可对照的样例原标注。"}</>}
-                                {learning && <Button type="link" aria-label={`查看${reading.label}原标注（${reading.reference}）`}
-                                  onClick={event => {
-                                    citationReturn.current.sample = event.currentTarget;
-                                    setSampleComparison(reading.reference);
-                                  }}>查看原标注</Button>}
-                              </p>
-                            )}
-                            {!location && !displayedSharedOriginal && (!reading || hasInlineReceipt) && typeof x.text === "string" && <RunCheckedText
+                            {!location && !displayedSharedOriginal && typeof x.text === "string" && <RunCheckedText
                               body={x.text} reference={x.reference} issues={readingIssues}
                               evidenceScore={evidence?.score}
                               scoreDifference={evidence && `解释记录 ${x.score ?? "缺失"}，Evidence 原值 ${evidence.score ?? "缺失"}`}
@@ -1222,14 +1137,6 @@ function RunResultForId({
                         解释尚不可用，已完成的证据会保留。
                       </Typography.Text>
                     )}
-                    {unexplained.map(reference => (
-                      <p key={reference}>{canonicalLabels[reference]}（{reference}）的逐项解释暂不可用。
-                        <Button type="link" onClick={event => {
-                          citationReturn.current.evidence = event.currentTarget;
-                          setSelectedEvidence(reference);
-                        }}>查看本项依据</Button>
-                      </p>
-                    ))}
                     {located && explanation?.filter(x => x.reference === located.reference).length !== 1 && (
                       <p id="research-location-fallback" role="status" tabIndex={-1}>当前解释无法匹配该核对项。
                         {evidenceItems.some(item => item.reference === located.reference) &&
@@ -1241,7 +1148,7 @@ function RunResultForId({
                     )}
                     </div>
                   </section>}
-                  {run.evidence && (
+                  {run.evidence && machineExpanded && (
                     <TrialExplanations
                       runId={run.id}
                       evidence={run.evidence.items}
@@ -1356,9 +1263,8 @@ function RunResultForId({
               >
                 {comparedEvidence && (
                   <p>
-                    <strong>本次模型输出</strong> {comparedEvidence.label}（{comparedEvidence.reference}） ·{" "}
-                    {comparedEvidence.score === null ? "分数缺失" : comparedEvidence.score.toFixed(4)}
-                    {" · "}{sourceLabelComparison(learning, comparedEvidence.reference)}。
+                    <strong>{findingLabel(comparedEvidence.reference)}（{comparedEvidence.reference}）</strong>
+                    {" · "}{findingSource(learning, run.evidence_source, comparedEvidence.reference)}
                   </p>
                 )}
                 <SampleLearningDetails sample={learning} showLearning={false} />
@@ -1378,49 +1284,61 @@ function RunResultForId({
               onIdentityFailure={onIdentityFailure}
             />
             <Drawer
-              title={<div className="research-drawer-title">依据{selected && <StatusTag status="info">当前发现：{selected.label}</StatusTag>}</div>}
+              title={selected ? `依据与模型解读 · ${selected.label}（${selected.reference}）` : "依据与模型解读"}
               className="research-detail-drawer"
               placement="right"
               open={selectedEvidence !== null}
               keyboard={!originalOpen}
               onClose={() => setSelectedEvidence(null)}
-              afterOpenChange={open => returnToCitation("evidence", open)}
+              afterOpenChange={open => {
+                if (!open && queuedReview.current) {
+                  setReviewTarget({ reference: queuedReview.current });
+                  queuedReview.current = null;
+                  setRecordsFromChat(false);
+                  setReviewOpen(true);
+                  setTabsCollapsed(false);
+                  setTab("review");
+                  return;
+                }
+                returnToCitation("evidence", open);
+              }}
               size="min(480px, 100vw)"
             >
               {selected && (
                 <div className="evidence-details research-drawer-body">
                   <section className="evidence-interpretation" aria-label={`${selected.label}的本项解读`}>
-                    <h3 className="detail-section-title">{selected.label} · 本项解读</h3>
-                    <p>{concepts[selected.reference]}</p>
-                    {selected.score === null ? <p>本次运行没有给出{selected.label}的分数。</p> : <>
-                      <p>模型对「{selected.label}」这一特征的响应为 <strong>{findingScoreText(selected.score)}</strong>。
-                        {aboveReadingThreshold(selected.score)
-                          ? "超过 0.5，按本项目的规则列为重点解读项。"
-                          : focus?.includes(selected.reference) && selected.reference === highestEvidence?.reference
-                            ? "本次五项中分数最高，按规则列入解读。"
-                            : "本项分数未超过 0.5 的解读阈值。"}
-                      </p>
-                      <p>{readingPointers[selected.reference]}</p>
-                    </>}
-                    {learning && <p>样例原标注：{sourceLabelComparison(learning, selected.reference, selected.label)}。</p>}
+                    <h3 className="detail-section-title">原资料与本项</h3>
+                    <p>术语含义：{concepts[selected.reference]}</p>
+                    <p>{findingSource(learning, run.evidence_source, selected.reference)}</p>
+                    {learning && <Disclosure label="查看样例原标注清单">
+                      <SampleLearningDetails sample={learning} showLearning={false} />
+                    </Disclosure>}
                   </section>
-                  <div className="evidence-identifiers">
-                    <StatusTag status="neutral">影像：{run.record_id.slice(0, 8)}</StatusTag>
-                    <StatusTag status="neutral">运行：{run.run_number ? `第 ${run.run_number} 次` : run.id.slice(0, 8)}</StatusTag>
-                    <StatusTag status="neutral">证据项：{selected.reference}</StatusTag>
-                  </div>
-                  <h3 className="detail-section-title">模型输出</h3>
-                  <div className="evidence-score-panel">
-                    <strong>{selected.score === null ? "缺失" : selected.score.toFixed(4)}</strong>
-                    <span>原始输出（未校准，保留 4 位小数）</span>
-                  </div>
+                  <h3 className="detail-section-title">模型响应与选择依据</h3>
+                  <p>原始分数：{selected.score === null ? "缺失" : String(selected.score)}</p>
+                  <p>{selectionReason(selected.reference, selected.score, run.explanation_selection)}</p>
+                  <p>解读条目按未舍入原分选择，并列最高时取固定五项中的首项。</p>
+                  <p>响应值用于比较同一模型对不同影像的同一项输出。分数未经校准，不能表示患病概率、病情轻重或诊断结论。</p>
+                  {selected.score !== null && <p>{readingPointers[selected.reference]}</p>}
+                  <h3 className="detail-section-title">本次逐项解释</h3>
+                  {selectedOriginal && canLocate(selectedOriginal) && selectedOriginal.text?.trim()
+                    ? <p className="research-sentence-text">{selectedReading || selectedOriginal.text}</p>
+                    : <p>本次没有可核实的逐项解释正文。</p>}
+                  {selectedOriginal && canLocate(selectedOriginal) && selectedOriginal.text?.trim() &&
+                    selectedReading && (
+                      <Disclosure label="查看机器原稿"><p className="research-sentence-text">{selectedOriginal.text}</p></Disclosure>
+                    )}
+                  {reviewOriginals && <Button type="link" onClick={() => {
+                    queuedReview.current = selected.reference;
+                    delete citationReturn.current.evidence;
+                    setSelectedEvidence(null);
+                  }}>复核本项</Button>}
                   <h3 className="detail-section-title">模型与版本</h3>
                   <div className="detail-facts">
                     <div className="detail-fact"><span>视觉模型</span><span>{run.evidence?.model_version || "未提供"}</span></div>
                     <div className="detail-fact"><span>解释来源</span><span>{sourceLabel}</span></div>
                   </div>
                   <Disclosure label="来源详情">
-                    <p>原始分数：{selected.score === null ? "缺失" : String(selected.score)}</p>
                     <p>记录：{run.record_id}</p>
                     <p>运行：{run.id}</p>
                     <p>输入摘要：{run.evidence?.input_sha256 || "未提供"}</p>

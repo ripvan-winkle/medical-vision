@@ -120,3 +120,46 @@ def test_overview_tracks_evidence_and_freezes_new_versions(context, monkeypatch)
     assert "0.0123" in other["sentences"][1]["text"]
     assert report(client, path, old) == old_report
     assert report(client, path, new) == frozen_report
+
+
+def test_sample_and_upload_of_identical_bytes_keep_distinct_finding_sources(context, monkeypatch):  # noqa: F811
+    client, _, _, _ = context
+    manifest = ROOT / "data/samples/approved/manifest.json"
+    png = manifest.with_name("sample-2.png")
+    if not manifest.is_file() or not png.is_file():
+        pytest.skip("approved sample files required")
+    monkeypatch.setenv("VISION_SAMPLE_MANIFEST", str(manifest))
+    original = research.run_stage
+    scores = [0.5, 0.2, 0.5000000000000001, 0.9, None]
+
+    def stage(name, row, prior, **kwargs):
+        if name == "prepare":
+            return {**original(name, row, prior, **kwargs), "synthetic": False}
+        if name == "cv":
+            return {"scores": scores, "model": "fixture", "preprocessing": "fixture"}
+        return original(name, row, prior, **kwargs)
+
+    monkeypatch.setattr(research, "run_stage", stage)
+
+    def run(**params):
+        staged = client.post("/api/image-inputs", **params).raise_for_status().json()
+        record = client.post(
+            f"/api/image-inputs/{staged['id']}/confirm", json={"confirmed": True}
+        ).raise_for_status().json()
+        started = client.post(f"/api/image-records/{record['id']}/run").raise_for_status().json()
+        return client.get(f"/api/research-runs/{started['id']}").raise_for_status().json()
+
+    sample = run(data={"sample_id": "sample-2"})
+    upload = run(files={"file": ("same.png", png.read_bytes(), "image/png")})
+    assert sample["evidence"]["input_sha256"] == upload["evidence"]["input_sha256"]
+    assert sample["evidence"]["items"] == upload["evidence"]["items"]
+    assert sample["explanation_focus"] == upload["explanation_focus"] == ["E3", "E4"]
+    assert sample["explanation_selection"] == upload["explanation_selection"] == {
+        "threshold": 0.5, "highest_reference": "E4", "above_threshold": ["E3", "E4"],
+    }
+    assert sample["evidence_source"]["kind"] == "sample" and sample["evidence_source"]["matches_evidence"]
+    assert [label["name"] for label in sample["sample_learning"]["source_labels"]] == [
+        "Atelectasis", "Effusion", "Pleural_Thickening",
+    ]
+    assert upload["evidence_source"]["kind"] == "upload" and upload["evidence_source"]["matches_evidence"]
+    assert "sample_learning" not in upload and upload["result_overview"]["sample"] is None

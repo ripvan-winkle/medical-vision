@@ -180,7 +180,7 @@ export function Review({
             aria-labelledby={`review-item-${original.reference}`}>
             <div className="review-item-info">
               <div className="review-item-line">
-                <strong id={`review-item-${original.reference}`}>{original.label}<span className="review-item-reference">（{original.reference}）</span></strong>
+                <strong id={`review-item-${original.reference}`} tabIndex={-1}>{original.label}<span className="review-item-reference">（{original.reference}）</span></strong>
                 <p>{original.score === null ? "缺失" : original.score.toFixed(4)}</p>
                 {!readOnly && <Button
                   type="link"

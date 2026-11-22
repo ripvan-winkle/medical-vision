@@ -122,7 +122,7 @@ it("opens any of the five evidence items during a new run's explanation stage", 
   const last = await screen.findByRole("group", { name: "肿块的证据 E5" });
   expect(within(last).getByText("0.4000")).toBeTruthy();
   fireEvent.click(within(last).getByRole("button", { name: "查看 E5 依据" }));
-  expect(await screen.findByText("证据项：E5")).toBeTruthy();
+  expect(await screen.findByRole("dialog", { name: /依据与模型解读.*E5/ })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "查看分析结果" })).toBeNull();
 });
 it("shows fixed evidence including missing values and warns about synthetic output", async () => {

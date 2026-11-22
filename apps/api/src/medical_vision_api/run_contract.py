@@ -40,22 +40,31 @@ def evidence_items(values: list[float | None]) -> list[dict[str, Any]]:
     return result
 
 
-def explanation_focus(items: list[dict[str, Any]]) -> list[str] | None:
-    """Select the first maximum and every score above the reading threshold."""
+def explanation_selection(items: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Describe selection using the unrounded scores and the first maximum."""
     try:
         if items != evidence_items([item["score"] for item in items]):
             return None
     except (KeyError, TypeError, ValueError):
         return None
     available = [item for item in items if item["score"] is not None]
-    if not available:
-        return []
-    highest = max(available, key=lambda item: item["score"])
-    return [
-        item["reference"]
-        for item in available
-        if item is highest or item["score"] > READING_SCORE_THRESHOLD
-    ]
+    highest = max(available, key=lambda item: item["score"], default=None)
+    return {
+        "threshold": READING_SCORE_THRESHOLD,
+        "highest_reference": highest["reference"] if highest else None,
+        "above_threshold": [
+            item["reference"] for item in available if item["score"] > READING_SCORE_THRESHOLD
+        ],
+    }
+
+
+def explanation_focus(items: list[dict[str, Any]]) -> list[str] | None:
+    """Select the first maximum and every score above the reading threshold."""
+    selection = explanation_selection(items)
+    if selection is None:
+        return None
+    included = set(selection["above_threshold"]) | {selection["highest_reference"]}
+    return [item["reference"] for item in items if item["reference"] in included]
 
 
 def explanation_request(items: list[dict[str, Any]]) -> dict[str, Any]:

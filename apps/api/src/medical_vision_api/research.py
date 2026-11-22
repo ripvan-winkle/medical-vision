@@ -41,6 +41,7 @@ from .run_contract import (
     evidence_items,
     explanation_focus,
     explanation_request,
+    explanation_selection,
 )
 
 router = APIRouter(prefix="/api")
@@ -549,6 +550,7 @@ def serialize(conn, row):
         "stages": [dict(s) for s in stages],
         "evidence": dict(evidence) if evidence else None,
         "explanation_focus": explanation_focus(evidence["items"]) if evidence else None,
+        "explanation_selection": explanation_selection(evidence["items"]) if evidence else None,
         **({"evidence_source": evidence_source} if evidence_source else {}),
         **({"result_overview": overview} if overview else {}),
         **({"sample_learning": learning} if learning else {}),

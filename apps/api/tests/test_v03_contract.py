@@ -9,6 +9,7 @@ from medical_vision_api.run_contract import (
     evidence_items,
     explanation_focus,
     explanation_request,
+    explanation_selection,
 )
 
 
@@ -23,6 +24,22 @@ from medical_vision_api.run_contract import (
 ])
 def test_reading_focus_uses_unrounded_scores_in_evidence_order(scores, selected):
     assert explanation_focus(evidence_items(scores)) == selected
+
+
+def test_reading_selection_exposes_strict_threshold_and_first_max_separately():
+    above = math.nextafter(0.5, 1)
+    items = evidence_items([0.5, above, 0.9, 0.9, None])
+    assert explanation_selection(items) == {
+        "threshold": 0.5, "highest_reference": "E3", "above_threshold": ["E2", "E3", "E4"],
+    }
+    assert explanation_selection(evidence_items([0.4, 0.4, 0, None, None])) == {
+        "threshold": 0.5, "highest_reference": "E1", "above_threshold": [],
+    }
+    missing = evidence_items([None] * 5)
+    assert explanation_selection(missing) == {
+        "threshold": 0.5, "highest_reference": None, "above_threshold": [],
+    }
+    assert explanation_selection(missing[::-1]) is None
 
 
 def test_reading_focus_distinguishes_invalid_evidence_from_missing_scores():

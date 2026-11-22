@@ -133,9 +133,18 @@ def test_all_five_catalog_questions_match_confirmation_and_the_bound_overview(tm
             assert overview["sample"] == expected
             assert overview["sentences"][-1]["text"] == expected["question"]
 
-        row["source_kind"] = "upload"
+        same_bytes = {**evidence, "input_sha256": registered["sample-2"][1]}
+        sample = result_overview("run", "sample", same_bytes)
+        assert sample["sample"]["source_labels"] == [
+            {"name": "Atelectasis", "meaning": "肺不张", "reference": "E1"},
+            {"name": "Effusion", "meaning": "胸腔积液", "reference": "E3"},
+            {"name": "Pleural_Thickening", "meaning": "胸膜增厚", "reference": None},
+        ]
+        row.update(source_kind="upload", input_sha256=same_bytes["input_sha256"])
         assert "sample_learning" not in client.get(details_url).json()
-        assert result_overview("run", "upload", {**evidence, "input_sha256": row["input_sha256"]})["sample"] is None
+        upload = result_overview("run", "upload", same_bytes)
+        assert upload["sample"] is None
+        assert "annotation" not in {sentence["id"] for sentence in upload["sentences"]}
 
         replacement = tmp_path / "unregistered.png"
         Image.new("RGB", (8, 7), "orange").save(replacement)
