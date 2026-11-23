@@ -4,8 +4,8 @@ data
 .v00
 .v01
 .v02
-.env
-.env.*
+**/.env
+**/.env.*
 **/node_modules
 **/dist
 **/__pycache__
