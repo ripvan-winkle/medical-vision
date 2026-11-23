@@ -45,8 +45,9 @@ export function Login({ onLogin, resumingSession }: {
   onLogin: (u: User) => void;
   resumingSession?: boolean;
 }) {
-  const [name, setName] = useState(""),
-    [password, setPassword] = useState(""),
+  const prefill = import.meta.env.DEV && !resumingSession && location.origin === "http://127.0.0.1:15173";
+  const [name, setName] = useState(prefill ? import.meta.env.VITE_LOCAL_LOGIN_USERNAME ?? "" : ""),
+    [password, setPassword] = useState(prefill ? import.meta.env.VITE_LOCAL_LOGIN_PASSWORD ?? "" : ""),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const submitting = useRef(false);

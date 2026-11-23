@@ -13,13 +13,14 @@ import { Login } from "./pages";
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
-function setup() {
+function setup(resumingSession = false) {
   const fetchMock = vi.fn(() => new Promise<Response>(() => {}));
   vi.stubGlobal("fetch", fetchMock);
   render(
     <MemoryRouter>
-      <Login onLogin={() => {}} />
+      <Login onLogin={() => {}} resumingSession={resumingSession} />
     </MemoryRouter>,
   );
   const user = screen.getByLabelText("用户名") as HTMLInputElement;
@@ -32,6 +33,34 @@ it("starts empty without requesting a login recommendation and supports password
   expect(password.value).toBe("");
   expect([user.name, user.autocomplete]).toEqual(["username", "username"]);
   expect([password.name, password.autocomplete]).toEqual(["password", "current-password"]);
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+it("submits the configured local development credentials in one click", () => {
+  vi.stubGlobal("location", { origin: "http://127.0.0.1:15173" });
+  vi.stubEnv("DEV", true);
+  vi.stubEnv("VITE_LOCAL_LOGIN_USERNAME", "local-test-user");
+  vi.stubEnv("VITE_LOCAL_LOGIN_PASSWORD", "fixture-password");
+  const { fetchMock, user, password } = setup();
+  expect(user.value).toBe("local-test-user");
+  expect(password.value).toBe("fixture-password");
+  expect(fetchMock).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "进入影像工作台" }));
+  expect(fetchMock).toHaveBeenCalledWith("/api/auth/login", expect.objectContaining({
+    body: JSON.stringify({ username: "local-test-user", password: "fixture-password" }),
+  }));
+});
+it.each([
+  { dev: false, origin: "http://127.0.0.1:15173", resuming: false },
+  { dev: true, origin: "https://vision.example.invalid", resuming: false },
+  { dev: true, origin: "http://127.0.0.1:15173", resuming: true },
+])("keeps defaults out of other login contexts (%o)", ({ dev, origin, resuming }) => {
+  vi.stubGlobal("location", { origin });
+  vi.stubEnv("DEV", dev);
+  vi.stubEnv("VITE_LOCAL_LOGIN_USERNAME", "local-test-user");
+  vi.stubEnv("VITE_LOCAL_LOGIN_PASSWORD", "fixture-password");
+  const { fetchMock, user, password } = setup(resuming);
+  expect(user.value).toBe("");
+  expect(password.value).toBe("");
   expect(fetchMock).not.toHaveBeenCalled();
 });
 it("submits browser-filled values present on the form", () => {
