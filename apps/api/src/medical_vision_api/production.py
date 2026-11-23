@@ -6,6 +6,7 @@ from pathlib import Path
 
 from .config import Settings
 from .explainer import ExplainerConfig, validate_url
+from .invited_learning import PRODUCTION_CONFIG_KEY, load_invitation
 from .main import create_app
 from .production_assets import validate_assets
 from .production_capacity import capacity
@@ -61,7 +62,9 @@ def create_production_app():
     mode = os.environ.get("VISION_EXPLANATION_ENABLED", "0")
     if mode not in ("0", "1"):
         raise ValueError("Invalid explanation mode")
-    app = create_app(Settings.from_env())
+    followup_path = os.environ.get(PRODUCTION_CONFIG_KEY)
+    generation = load_invitation(Path(followup_path), production=True) if followup_path else None
+    app = create_app(Settings.from_env(), generation_services=generation)
     if mode == "1":
         base = os.environ.get("VISION_EXPLAINER_BASE_URL", "")
         model = os.environ.get("VISION_EXPLAINER_MODEL", "")

@@ -51,6 +51,18 @@ docker compose -f deployment/production/compose.yaml run --rm --no-deps api pyth
 
 一次 grant 只允许匹配 Evidence 的一个当前 explanation Attempt，先在 PostgreSQL 原子持久消费再请求；失败、超时、回执未知都消耗这次额度，系统不自动重试，后续尝试必须重新审核授权。这里限制调用**次数**，不提供金额或 token 的全局计费上限；供应商侧额度及网络白名单需要单独配置。发送内容仅固定提示词与五项 `reference`、`label`、`score`，不发原图、路径、账号或记录 ID。未在本包发起真实百炼调用。
 
+## 公网通用教学追问
+
+使用 `deployment/production/compose.followups.yaml` 显式启用。将 `VISION_FOLLOWUPS_CONFIG_DIR` 指到生产 API 的私有配置目录。只有 API 挂载该目录，容器内路径是 `/run/vision-followups`。目录内的配置和私有文件由容器 UID 10001 所有，文件权限为 `0600`。该增补配置使用预先批准的 `vision_approved_egress` 网络。启用前从生产 API 命名空间检查获准目标的 DNS 和 TLS。
+
+直连 Qwen 的 `config.json` 写入 `{"qwen_env_file":"/run/vision-followups/qwen.env"}`。私有 `qwen.env` 采用既有的 `VISION_EXPLAINER_BASE_URL`、`VISION_EXPLAINER_MODEL`、`VISION_EXPLAINER_API_KEY` 三项。配置和调用路径独立于整图解释。可选的 `revoked_owners_file` 指向包含 `owners` UUID 数组的私有 JSON。本人获准内置样例只发通用教学内容。当前影像和适用范围之外的问题由本机规则处理。
+
+```sh
+docker compose -f deployment/production/compose.yaml -f deployment/production/compose.followups.yaml config --quiet
+```
+
+恢复到本机模式时，用基础 Compose 和仍需保留的其他增补配置重建 API。应以新的普通账号样例轮次验证来源和结果，健康端点只证明服务存活与数据库连通。
+
 ## 一致性备份与隔离恢复
 
 必须先停止所有应用写入（包括 API、后台检查与运维写入），确认无执行中的请求，并保持数据库单实例；仅在这一静止窗口中同时备份 DB 与对应影像卷。单独备份数据库或在线分别拷贝不保证一致。以下为运维执行示意，`BACKUP_DIR` 必须是权限受限、足量的独立目录：

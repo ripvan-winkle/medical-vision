@@ -301,9 +301,38 @@ def test_production_factory_fails_closed_and_does_not_enable_external_by_default
     ):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(production, "validate_assets", lambda: None)
-    fake = SimpleNamespace(state=SimpleNamespace(explanation_service=None))
-    monkeypatch.setattr(production, "create_app", lambda config: fake)
-    assert production.create_production_app().state.explanation_service is None
+    from medical_vision_api.invited_learning import CONFIG_KEY, PRODUCTION_CONFIG_KEY
+
+    def fake_app(config, *, generation_services):
+        return SimpleNamespace(state=SimpleNamespace(
+            explanation_service=None, generation_services=generation_services,
+        ))
+
+    monkeypatch.setattr(production, "create_app", fake_app)
+    monkeypatch.delenv(PRODUCTION_CONFIG_KEY, raising=False)
+    monkeypatch.setenv(CONFIG_KEY, "/unrelated-local-config")
+    default = production.create_production_app().state
+    assert default.explanation_service is None and default.generation_services is None
+
+    qwen = tmp_path / "qwen.env"
+    qwen.write_text(
+        "VISION_EXPLAINER_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1\n"
+        "VISION_EXPLAINER_MODEL=qwen-fixture\n"
+        "VISION_EXPLAINER_API_KEY=fixture-only\n"
+    )
+    qwen.chmod(0o600)
+    followups = tmp_path / "followups.json"
+    followups.write_text(json.dumps({"qwen_env_file": str(qwen)}))
+    followups.chmod(0o600)
+    monkeypatch.setenv(PRODUCTION_CONFIG_KEY, str(followups))
+    enabled = production.create_production_app().state
+    assert enabled.explanation_service is None
+    assert enabled.generation_services.private_learning_only
+    assert enabled.generation_services.configured("qwen")
+    assert enabled.generation_services.vision_knowledge is None
+    qwen.chmod(0o644)
+    with pytest.raises(ValueError, match="Invalid private production follow-up configuration"):
+        production.create_production_app()
     monkeypatch.setenv("VISION_LOCAL_HTTP", "1")
     with pytest.raises(ValueError, match="HTTPS"):
         production.create_production_app()

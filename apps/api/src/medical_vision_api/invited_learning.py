@@ -17,6 +17,7 @@ from .research_generation import GenerationServices, QwenAdapter
 from .vision_knowledge import KnowledgeClient
 
 CONFIG_KEY = "VISION_INVITED_LEARNING_FILE"
+PRODUCTION_CONFIG_KEY = "VISION_PRODUCTION_FOLLOWUPS_FILE"
 
 
 class PrivateSettings(BaseModel):
@@ -114,7 +115,7 @@ class InvitedAccess:
         )
 
 
-def load_invitation(path: Path, *, qwen_transport=None, knowledge_transport=None):
+def load_invitation(path: Path, *, production=False, qwen_transport=None, knowledge_transport=None):
     try:
         settings = private_settings(path, Invitation)
         if settings.revoked_owners_file:
@@ -128,6 +129,8 @@ def load_invitation(path: Path, *, qwen_transport=None, knowledge_transport=None
             raise ValueError
         knowledge = None
         if settings.knowledge_client_file:
+            if production:
+                raise ValueError
             keys = load_knowledge_file(settings.knowledge_client_file, settings.scope_secret_file)
             knowledge = KnowledgeClient(keys, knowledge_transport)
         if not qwen and not knowledge:
@@ -137,4 +140,5 @@ def load_invitation(path: Path, *, qwen_transport=None, knowledge_transport=None
             five_label_followups=True, private_learning_only=True,
         )
     except (OSError, ValueError, TypeError, ExplainerError):
-        raise ValueError("Invalid private invited-learning configuration") from None
+        context = "production follow-up" if production else "invited-learning"
+        raise ValueError(f"Invalid private {context} configuration") from None

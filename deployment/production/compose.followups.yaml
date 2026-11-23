@@ -1,0 +1,16 @@
+# Opt in after authorizing the required destinations on the API egress network.
+services:
+  api:
+    environment:
+      VISION_PRODUCTION_FOLLOWUPS_FILE: /run/vision-followups/config.json
+    volumes:
+      - type: bind
+        source: ${VISION_FOLLOWUPS_CONFIG_DIR:?provide private follow-up configuration directory}
+        target: /run/vision-followups
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: [default, vision_approved_egress]
+networks:
+  vision_approved_egress:
+    external: true
