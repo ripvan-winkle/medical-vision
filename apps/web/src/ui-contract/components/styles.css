@@ -303,6 +303,9 @@ button.app-header-title:hover {
 .ant-btn-primary:not(:disabled):not([aria-disabled="true"]):not(.ant-btn-disabled):hover {
     background: var(--color-primary-hover) !important
 }
+:root .ant-btn.ant-btn-color-primary.ant-btn-variant-text {
+    --ant-btn-bg-color-hover: transparent;
+}
 .ant-tag {
     border-radius: 8px;
     font-weight: 500;

@@ -49,7 +49,7 @@ export function ResultOverviewCard({ overview, reading = false, hideReadingLimit
   const generation = generated?.status === "generated" ? <>
     <h3>Qwen 整图说明{generated.origin === "isolated" ? "（隔离测试）" : ""}</h3>
     <p className="result-overview-line result-overview-generated">{generated.text}</p>
-    <GenerationSources evidence={generated.evidence} literature={[]} onEvidence={onEvidence} />
+    <GenerationSources evidence={generated.evidence} onEvidence={onEvidence} />
     <h3>本机规则说明</h3>
   </> : generated?.status === "fallback" ? (
     <p role="status">整图生成{generationErrors[generated.reason] ? ` · ${generationErrors[generated.reason]}` : "暂不可用"}。下方为本机规则说明。</p>

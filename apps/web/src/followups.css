@@ -141,11 +141,20 @@
 .generation-sources { overflow-wrap: anywhere; }
 .generation-sources h4 { margin: var(--space-2) 0; }
 .generation-sources ul { padding-inline-start: var(--space-4); }
-.generation-sources blockquote {
+.followup-literature { overflow-wrap: anywhere; }
+.followup-literature :is(h3, h4, p) { margin: 0 0 var(--space-2); }
+.followup-literature article + article {
+  margin-block-start: var(--space-4);
+  padding-block-start: var(--space-4);
+  border-top: 1px solid var(--color-border);
+}
+.followup-literature blockquote {
   margin: var(--space-1) 0;
   padding-inline-start: var(--space-3);
   border-inline-start: 2px solid var(--color-border);
+  white-space: pre-wrap;
 }
+.followup-literature .followup-next { gap: var(--space-3); }
 
 .followups-full > header { padding: var(--space-4) !important; }
 .followups-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-2); }
@@ -201,7 +210,6 @@
   margin: 0 0 var(--space-2);
   border: 0;
 }
-.followups .followup-turn + .followup-turn { border-top: 1px solid var(--color-border); }
 .followups .followup-turn > p { flex: 0 0 100%; margin: 0; }
 .followups .followup-turn > .followup-message-question {
   flex-basis: auto;

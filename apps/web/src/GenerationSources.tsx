@@ -20,32 +20,19 @@ export const generationErrors: Record<string, string> = {
   source_changed: "资料或会话已变化",
 };
 
-export function GenerationSources({ evidence, literature, noHits, onEvidence, onLiterature, evidenceTitle = "本次 Evidence" }: {
+export function GenerationSources({ evidence, onEvidence, evidenceTitle = "本次 Evidence" }: {
   evidence: GenerationEvidence[];
-  literature: Literature[];
-  noHits?: boolean;
   onEvidence?: (reference: string, trigger: HTMLElement) => void;
-  onLiterature?: (citation: Literature) => void;
   evidenceTitle?: string;
 }) {
+  if (!evidence.length) return null;
   return <div className="generation-sources">
-    {!!evidence.length && <section aria-label={evidenceTitle}>
+    <section aria-label={evidenceTitle}>
       <h4>{evidenceTitle}</h4>
       <ul>{evidence.map(item => <li key={item.reference}>
         {item.label}（{item.reference}） · {item.score === null ? "缺失" : String(item.score)}
         {onEvidence && <Button type="link" size="small" onClick={event => onEvidence(item.reference, event.currentTarget)}>查看 {item.reference} 依据</Button>}
       </li>)}</ul>
-    </section>}
-    {(!!literature.length || noHits) && <section aria-label="获准文献">
-      <h4>获准文献</h4>
-      {noHits && <p>本轮没有可引用的文献。</p>}
-      {literature.map(item => <div key={item.id}>
-        <p><strong>[{item.display_id ?? item.id}] {item.title}</strong> · {item.version}{item.location && ` · ${item.location}`}</p>
-        {onLiterature
-          ? <Button type="link" onClick={() => onLiterature(item)}>查看原文 {item.display_id ?? item.id}</Button>
-          : <>{item.excerpt && <blockquote>{item.excerpt}</blockquote>}
-            {item.url.startsWith("https://") && <a href={item.url} target="_blank" rel="noopener noreferrer">查看出处</a>}</>}
-      </div>)}
-    </section>}
+    </section>
   </div>;
 }

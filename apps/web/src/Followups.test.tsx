@@ -538,9 +538,14 @@ it("keeps local sending available when the knowledge mode is unconfigured and sh
     return json({ run_id: "run-1", base: "machine", body_key: "machine:key", label: "机器原稿", items: [] });
   }));
   render(<MemoryRouter><Followups {...props} recordId="record" /></MemoryRouter>);
-  expect(await screen.findByText("原始文献片段。")).toBeTruthy();
+  const literature = await screen.findByRole("button", { name: "查看知识增强原文" });
   expect(screen.getByRole("region", { name: "本次 Evidence" })).toBeTruthy();
-  expect(screen.getByRole("region", { name: "获准文献" })).toBeTruthy();
+  expect(screen.queryByRole("region", { name: "获准文献" })).toBeNull();
+  expect(screen.queryByText("原始文献片段。")).toBeNull();
+  fireEvent.click(literature);
+  const literatureDrawer = await screen.findByRole("dialog", { name: "知识增强原文" });
+  expect(within(literatureDrawer).getByText("原始文献片段。")).toBeTruthy();
+  fireEvent.click(within(literatureDrawer).getByRole("button", { name: /关闭|Close/ }));
   fireEvent.click(screen.getByRole("button", { name: "使用生成服务" }));
   expect(await screen.findByText("当前为隔离测试服务。")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "知识增强" }));
@@ -801,6 +806,7 @@ it("consumes a parent when its child is accepted pending and does not reuse it f
   const binding = { run_id: "run-1", base: "machine", body_key: "machine:key", label: "机器原稿" };
   const paper = { display_id: "1", title: "合成气胸研究", version: "r1",
     location: "第 1 页 · Results", url: "https://example.com/paper" };
+  const revokedPaper = { ...paper, id: "revoked-cite", display_id: "2", title: "已撤权资料", url: "https://example.com/revoked" };
   const partial = "表现：研究记录了胸痛、气短和咳嗽。 [来源1]\n\n原因：本轮资料缺少气短机制。";
   const provenance = "出处：合成作者《合成气胸研究》，第 1 页，Results（研究结果）段。 [来源1]";
   const original = { ...binding, status: "succeeded", id: "original", operation_id: "original-op",
@@ -817,6 +823,8 @@ it("consumes a parent when its child is accepted pending and does not reuse it f
       run_id: binding.run_id, turn_id: "0", body_key: binding.body_key,
       citation: { ...paper, id: "next-cite", excerpt: "This study recorded chest pain, dyspnea and cough." },
     });
+    if (url.includes("/followups/0/literature/revoked-cite?"))
+      return new Response(null, { status: 403 });
     if (options?.method === "POST") {
       sent.push({ key: new Headers(options.headers).get("Idempotency-Key")!, body: JSON.parse(String(options.body)) });
       return json({ created: true });
@@ -824,7 +832,7 @@ it("consumes a parent when its child is accepted pending and does not reuse it f
     const next = sent.map(({ key, body }, index) => ({ ...binding, id: String(index), operation_id: key,
       question: body.question, status: complete ? "succeeded" : "pending", vision_knowledge: true,
       generation_contract: "five-label-v1", requested_mode: "knowledge", executed_mode: "knowledge",
-      answer: complete ? { text: provenance, zero_hits: false, literature: [{ ...paper, id: "next-cite" }] } : null }));
+      answer: complete ? { text: provenance, zero_hits: false, literature: [{ ...paper, id: "next-cite" }, revokedPaper] } : null }));
     if (url.endsWith("/record-followups")) return json({ record_id: "record", items: [original, ...next], next_cursor: null });
     return json({ ...binding, items: [original, ...next] });
   }));
@@ -842,11 +850,15 @@ it("consumes a parent when its child is accepted pending and does not reuse it f
   expect(screen.queryByRole("button", { name: "移除续问轮次" })).toBeNull();
   complete = true;
   const sourcedAnswer = await screen.findByText(provenance, {}, { timeout: 5000 });
-  expect(screen.getAllByRole("button", { name: "查看原文 1" })).toHaveLength(2);
+  expect(screen.getAllByRole("button", { name: "查看知识增强原文" })).toHaveLength(2);
+  expect(screen.queryByRole("region", { name: "获准文献" })).toBeNull();
   const sourceTurn = sourcedAnswer.closest<HTMLElement>(".followup-turn")!;
-  fireEvent.click(within(sourceTurn).getByRole("button", { name: "查看原文 1" }));
-  const dialog = await screen.findByRole("dialog", { name: "本轮文献原文" });
+  fireEvent.click(within(sourceTurn).getByRole("button", { name: "查看知识增强原文" }));
+  const dialog = await screen.findByRole("dialog", { name: "知识增强原文" });
   await within(dialog).findByText("This study recorded chest pain, dyspnea and cough.");
+  expect(within(dialog).getByRole("heading", { name: "[2] 已撤权资料" })).toBeTruthy();
+  expect(within(dialog).getByRole("alert").textContent).toContain("本轮原文暂不可用或已撤权。");
+  expect(within(dialog).getAllByRole("link", { name: "查看出处" })).toHaveLength(1);
   fireEvent.click(within(dialog).getByRole("button", { name: /关闭|Close/ }));
   fireEvent.change(question, { target: { value: "胸腔积液和气胸在胸片上有何区别？" } });
   fireEvent.click(screen.getByRole("button", { name: "发送问题" }));

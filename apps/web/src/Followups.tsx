@@ -97,6 +97,7 @@ type Marker = { key: string; question: string; mode?: GenerationMode; reference?
   visionKnowledge?: boolean;
 };
 type QuoteDetail = FrozenQuote & { body: string };
+type LiteratureResult = { citation: Literature; error?: string };
 function readMarker(k: string): Marker | null {
   try {
     const m = JSON.parse(sessionStorage.getItem(k) || "null");
@@ -380,8 +381,9 @@ export function Followups({
   } | null>(null);
   const sourceRequest = useRef<AbortController | null>(null);
   const literatureRequest = useRef<AbortController | null>(null);
+  const literatureTrigger = useRef<HTMLElement>(null);
   const [literatureSource, setLiteratureSource] = useState<{
-    scope: string; status: "loading" | "failed" | "ready"; citation?: Literature; message?: string;
+    scope: string; entries?: LiteratureResult[];
   } | null>(null);
   const focusedOverview = useRef<OverviewQuestion | null>(null);
   const [state, setState] = useState<{
@@ -787,31 +789,44 @@ export function Followups({
       else setSource({ scope, turn, reference, status: "failed" });
     }
   }
-  async function openLiterature(turn: Turn, citation: Literature) {
-    if (!turn.run_id || !turn.body_key || !turn.base) return;
+  async function openLiterature(turn: Turn, citations: Literature[], trigger: HTMLElement) {
     literatureRequest.current?.abort();
+    literatureTrigger.current = trigger;
+    if (!turn.generation_contract || !citations.length) {
+      setLiteratureSource({ scope, entries: citations.map(citation => ({ citation })) });
+      return;
+    }
+    const { run_id: citationRun, body_key: citationBody, base: citationBase } = turn;
+    if (!citationRun || !citationBody || !citationBase) {
+      setLiteratureSource({ scope, entries: citations.map(citation => ({ citation, error: "本轮原文暂不可回访。" })) });
+      return;
+    }
     const controller = new AbortController();
     literatureRequest.current = controller;
-    setLiteratureSource({ scope, status: "loading" });
-    try {
-      const value = await request<{ run_id: string; turn_id: string; body_key: string; citation: Literature }>(
-        `/api/research-runs/${turn.run_id}/followups/${turn.id}/literature/${encodeURIComponent(citation.id)}?${
-          new URLSearchParams({ base: turn.base, body_key: turn.body_key })}`, { signal: controller.signal },
-      );
-      if (controller.signal.aborted) return;
-      const found = value.citation;
-      if (value.run_id !== turn.run_id || value.turn_id !== turn.id || value.body_key !== turn.body_key ||
-          found.id !== citation.id || found.display_id !== citation.display_id || found.version !== citation.version || found.location !== citation.location ||
-          found.title !== citation.title || found.url !== citation.url || found.authors !== citation.authors ||
-          found.license_url !== citation.license_url || found.upstream_version !== citation.upstream_version ||
-          !found.excerpt?.trim()) throw Error("binding");
-      setLiteratureSource({ scope, status: "ready", citation: found });
-    } catch (error) {
-      if (controller.signal.aborted) return;
-      if (error instanceof Error && error.message === "401") onIdentityFailure("401");
-      else setLiteratureSource({ scope, status: "failed", message:
-        error instanceof Error && error.message === "403" ? "本轮原文暂不可用或已撤权。" : "本轮原文暂不可回访。" });
-    }
+    setLiteratureSource({ scope });
+    const entries = await Promise.all(citations.map(async (citation): Promise<LiteratureResult> => {
+      try {
+        const value = await request<{ run_id: string; turn_id: string; body_key: string; citation: Literature }>(
+          `/api/research-runs/${citationRun}/followups/${turn.id}/literature/${encodeURIComponent(citation.id)}?${
+            new URLSearchParams({ base: citationBase, body_key: citationBody })}`, { signal: controller.signal },
+        );
+        const found = value.citation;
+        if (value.run_id !== citationRun || value.turn_id !== turn.id || value.body_key !== citationBody ||
+            found.id !== citation.id || found.display_id !== citation.display_id || found.version !== citation.version || found.location !== citation.location ||
+            found.title !== citation.title || found.url !== citation.url || found.authors !== citation.authors ||
+            found.license_url !== citation.license_url || found.upstream_version !== citation.upstream_version ||
+            !found.excerpt?.trim()) throw Error("binding");
+        return { citation: found };
+      } catch (error) {
+        const status = error instanceof Error ? error.message : "";
+        if (!controller.signal.aborted && status === "401") {
+          controller.abort();
+          onIdentityFailure("401");
+        }
+        return { citation, error: status === "403" ? "本轮原文暂不可用或已撤权。" : "本轮原文暂不可回访。" };
+      }
+    }));
+    if (!controller.signal.aborted) setLiteratureSource({ scope, entries });
   }
   async function remove(id: string) {
     if (action.current) return;
@@ -1192,10 +1207,13 @@ export function Followups({
                       data-quote-kind="answer" data-quote-base={turnBase} data-quote-run={turnRun}>{answer.text}</p>
                     <CopyAnswerButton answer={answer.text} />
                     {generatedTurn && <GenerationSources evidence={answer.evidence ?? []}
-                      literature={answer.literature ?? []} noHits={answer.zero_hits}
                       evidenceTitle={answer.concepts?.length ? "本图数值" : undefined}
-                      onEvidence={reference => openEvidence(turn, reference)}
-                      onLiterature={turn.generation_contract ? citation => void openLiterature(turn, citation) : undefined} />}
+                      onEvidence={reference => openEvidence(turn, reference)} />}
+                    {generatedTurn && (Boolean(answer.literature?.length) || answer.zero_hits) &&
+                      <Button color="primary" variant="text" aria-haspopup="dialog"
+                        onClick={event => void openLiterature(turn, answer.literature ?? [], event.currentTarget)}>
+                        查看知识增强原文
+                      </Button>}
                     {sameBody && !readOnly && turn.can_continue && knowledgeAvailable && <Button type="link" size="small"
                       onClick={() => {
                         setMode("knowledge");
@@ -1260,28 +1278,32 @@ export function Followups({
         {quoteDetail?.status === "failed" && <p role="alert">原句暂不可回访，可关闭后重试。</p>}
         {quoteDetail?.value && <FrozenQuoteText quote={quoteDetail.value} />}
       </Drawer>
-      <Drawer title="本轮文献原文" open={active && literatureSource?.scope === scope}
+      <Drawer title="知识增强原文" open={active && literatureSource?.scope === scope}
         onClose={() => { literatureRequest.current?.abort(); setLiteratureSource(null); }}
+        afterOpenChange={open => { if (!open) literatureTrigger.current?.focus({ preventScroll: true }); }}
         size="min(480px, 100vw)">
-        {active && literatureSource?.scope === scope && <>
-          {literatureSource.status === "loading" && <p role="status">正在核对本轮文献…</p>}
-          {literatureSource.status === "failed" && <p role="alert">{literatureSource.message}</p>}
-          {literatureSource.citation && <>
-            <p>{literatureSource.citation.title} · {literatureSource.citation.version}
-              {literatureSource.citation.location && ` · ${literatureSource.citation.location}`}</p>
-            {(literatureSource.citation.authors || literatureSource.citation.upstream_version || literatureSource.citation.license_url) && <p>
-              {literatureSource.citation.authors}
-              {literatureSource.citation.upstream_version &&
-                <> {literatureSource.citation.authors && "· "}来源版本 {literatureSource.citation.upstream_version}</>}
-              {" "}
-              {literatureSource.citation.url.startsWith("https://") && <a href={literatureSource.citation.url}
-                target="_blank" rel="noopener noreferrer">查看出处</a>}
-              {literatureSource.citation.license_url?.startsWith("https://") && <> · <a href={literatureSource.citation.license_url}
-                target="_blank" rel="noopener noreferrer">许可与使用条款</a></>}
-            </p>}
-            <blockquote>{literatureSource.citation.excerpt}</blockquote>
-          </>}
-        </>}
+        {active && literatureSource?.scope === scope && (
+          !literatureSource.entries ? <p role="status">正在核对本轮文献…</p> :
+            <section className="followup-literature" aria-label="获准文献">
+              <h3>获准文献</h3>
+              {!literatureSource.entries.length && <p>本轮没有可引用的文献。</p>}
+              {literatureSource.entries.map(({ citation, error }) => <article key={citation.id}>
+                <h4>[{citation.display_id ?? citation.id}] {citation.title}</h4>
+                <p>{citation.version}{citation.location && ` · ${citation.location}`}</p>
+                {error ? <p role="alert">{error}</p> : <>
+                  {(citation.authors || citation.upstream_version) && <p>
+                    {[citation.authors, citation.upstream_version && `来源版本 ${citation.upstream_version}`].filter(Boolean).join(" · ")}
+                  </p>}
+                  {citation.excerpt && <blockquote>{citation.excerpt}</blockquote>}
+                  <div className="followup-next">
+                    {citation.url.startsWith("https://") && <a href={citation.url} target="_blank" rel="noopener noreferrer">查看出处</a>}
+                    {citation.license_url?.startsWith("https://") && <a href={citation.license_url}
+                      target="_blank" rel="noopener noreferrer">许可与使用条款</a>}
+                  </div>
+                </>}
+              </article>)}
+            </section>
+        )}
       </Drawer>
       <Drawer title="本轮绑定的证据"
         open={active && evidenceSource?.scope === scope}
