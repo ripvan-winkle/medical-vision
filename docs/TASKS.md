@@ -1,5 +1,7 @@
 # Medical Vision 当前任务
 
+**2026-11-24 公网演示修复立项。** 已在公网样例 2 核对两路未配置和侧别问句答成分数。Vision Lead 按 v0.52 本图侧别、v0.53 公网 Qwen、v0.54 公网知识增强逐版交付，知识服务由 Medical LLM Lead 联验。[版本计划与公网验收](versions/v0.52-v0.54-public-demo.md)
+
 **2026-11-23 v0.51 账号重构交 Vision Lead 执行。** 管理员直接建号，移除推荐账号与邀请码流程，打通 admin/user 的同等业务权限。开发、生产的两号建号与实登分别验收。[实施计划与验收矩阵](versions/v0.51-account-management.md)
 
 - **v0.51 本机双角色验收通过。** 原业务库已做配套备份并迁移至 027，两号保留原 ID 和密码。15173 分别以 admin 和 user 实登并完成本人样例 2 的真实 Qwen、RAG、原文及固定报告。生产部署包隔离验收通过。目标 HTTPS 的两号未全部达到预期，待受信生产运维入口到位。[Lead 验收](acceptance/v0.51/LEAD-REPORT.md)
