@@ -962,7 +962,9 @@ def test_scoped_qwen_term_turns_keep_their_order_and_never_dispatch_scores(ctx, 
 
 
 @pytest.mark.parametrize("receipt_missing", [False, True], ids=["existing-receipt", "missing-receipt"])
-def test_vision_knowledge_signed_receipt_and_explicit_parent(ctx, record_property, receipt_missing):
+@pytest.mark.parametrize("base_url", [None, "https://vision-knowledge.internal.test:8443"],
+                         ids=["loopback", "production-https"])
+def test_vision_knowledge_signed_receipt_and_explicit_parent(ctx, record_property, receipt_missing, base_url):
     import hmac
     import time
     from dataclasses import replace
@@ -1026,7 +1028,8 @@ def test_vision_knowledge_signed_receipt_and_explicit_parent(ctx, record_propert
 
     def provider(request):
         nonlocal scope
-        assert request.url.host == "127.0.0.1" and request.url.port == 53761 and not request.url.query
+        origin = base_url or "http://127.0.0.1:53761"
+        assert str(request.url) == origin + request.url.path
         assert request.headers["authorization"] == "Bearer isolated-fixture-knowledge"
         names = ("actor", "record", "run", "conversation", "body-revision")
         fields = tuple(request.headers[f"x-vision-{name}"] for name in names)
@@ -1091,7 +1094,7 @@ def test_vision_knowledge_signed_receipt_and_explicit_parent(ctx, record_propert
 
     client = KnowledgeClient(
         QueryKeys("isolated-fixture-knowledge", signing, b"p" * 32, frozenset({uuid.UUID(actor)}), 53761),
-        httpx.MockTransport(provider),
+        httpx.MockTransport(provider), base_url=base_url,
     )
     until = datetime.now(UTC) + timedelta(minutes=5)
     grants = [
@@ -1965,7 +1968,8 @@ def test_effusion_source_followups_do_not_get_classified_as_anatomy():
 
 
 @pytest.mark.parametrize("ctx", [("user", "admin"), ("admin", "user")], indirect=True, ids=["user-owner", "admin-owner"])
-def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_path, monkeypatch):
+@pytest.mark.parametrize("production", [False, True], ids=["loopback", "production-https"])
+def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_path, monkeypatch, production):
     import hmac
     import unicodedata
 
@@ -2085,6 +2089,8 @@ def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_pa
 
     def knowledge(request):
         nonlocal hit_operation, partial_operation
+        assert request.url.scheme == ("https" if production else "http")
+        assert request.url.host == ("vision-knowledge.internal.test" if production else "127.0.0.1")
         transport_requests.append(("knowledge", request.method))
         scope = [request.headers[f"x-vision-{key}"] for key in SCOPE_FIELDS]
         assert owner not in scope and first not in scope and second not in scope
@@ -2193,9 +2199,11 @@ def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_pa
     config = private_file("invitation.json", {
         "qwen_env_file": str(qwen_env), "knowledge_client_file": str(keys), "scope_secret_file": str(scope_secret),
         "revoked_owners_file": str(revoked),
+        **({"knowledge_base_url": "https://vision-knowledge.internal.test/"} if production else {}),
     })
     services = load_invitation(
-        config, qwen_transport=httpx.MockTransport(qwen), knowledge_transport=httpx.MockTransport(knowledge),
+        config, production=production,
+        qwen_transport=httpx.MockTransport(qwen), knowledge_transport=httpx.MockTransport(knowledge),
     )
     ctx["app"].state.generation_services = stranger.app.state.generation_services = services
 

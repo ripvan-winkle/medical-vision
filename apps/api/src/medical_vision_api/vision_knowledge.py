@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import json
 import re
+import ssl
 import time
 import unicodedata
 import uuid
@@ -38,6 +39,8 @@ HEX_DIGEST = r"[0-9a-f]{64}"
 class KnowledgeClient:
     keys: QueryKeys
     transport: httpx.BaseTransport | None = field(default=None, repr=False)
+    base_url: str | None = None
+    tls_context: ssl.SSLContext | None = field(default=None, repr=False)
 
     def scope(self, owner, record, run, body):
         def opaque(kind, value):
@@ -78,11 +81,13 @@ class KnowledgeClient:
         }
         if raw:
             headers["Content-Type"] = "application/json"
+        base_url = self.base_url or f"http://127.0.0.1:{self.keys.port}"
         with httpx.Client(
             transport=self.transport, trust_env=False, follow_redirects=False,
+            verify=self.tls_context or True,
             timeout=httpx.Timeout(25, connect=2),
         ) as client:
-            response = client.request(method, f"http://127.0.0.1:{self.keys.port}{path}", headers=headers, content=raw)
+            response = client.request(method, f"{base_url}{path}", headers=headers, content=raw)
         return response
 
 

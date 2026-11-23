@@ -3,6 +3,7 @@
 import os
 import re
 import shlex
+import ssl
 import stat
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -42,6 +43,11 @@ class Invitation(PrivateSettings):
     qwen_env_file: Path | None = None
     knowledge_client_file: Path | None = None
     scope_secret_file: Path | None = None
+
+
+class ProductionInvitation(Invitation):
+    knowledge_base_url: str | None = None
+    knowledge_ca_file: Path | None = None
 
 
 class RevokedOwners(PrivateSettings):
@@ -117,7 +123,23 @@ class InvitedAccess:
 
 def load_invitation(path: Path, *, production=False, qwen_transport=None, knowledge_transport=None):
     try:
-        settings = private_settings(path, Invitation)
+        settings = private_settings(path, ProductionInvitation if production else Invitation)
+        base_url = None
+        tls_context = None
+        if isinstance(settings, ProductionInvitation):
+            base_url = settings.knowledge_base_url
+            if bool(base_url) != bool(settings.knowledge_client_file) or base_url == "":
+                raise ValueError
+            if base_url:
+                if not re.fullmatch(r"https://[A-Za-z0-9][A-Za-z0-9.-]*(?::[0-9]{1,5})?/?", base_url):
+                    raise ValueError
+                if urlsplit(base_url).port == 0:
+                    raise ValueError
+                base_url = base_url.rstrip("/")
+            if settings.knowledge_ca_file:
+                if base_url is None:
+                    raise ValueError
+                tls_context = ssl.create_default_context(cadata=private_read(settings.knowledge_ca_file).decode("ascii"))
         if settings.revoked_owners_file:
             private_settings(settings.revoked_owners_file, RevokedOwners)
         qwen = load_qwen_file(settings.qwen_env_file) if settings.qwen_env_file else None
@@ -129,10 +151,8 @@ def load_invitation(path: Path, *, production=False, qwen_transport=None, knowle
             raise ValueError
         knowledge = None
         if settings.knowledge_client_file:
-            if production:
-                raise ValueError
             keys = load_knowledge_file(settings.knowledge_client_file, settings.scope_secret_file)
-            knowledge = KnowledgeClient(keys, knowledge_transport)
+            knowledge = KnowledgeClient(keys, knowledge_transport, base_url=base_url, tls_context=tls_context)
         if not qwen and not knowledge:
             raise ValueError
         return GenerationServices(

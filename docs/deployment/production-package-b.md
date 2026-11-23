@@ -57,9 +57,25 @@ docker compose -f deployment/production/compose.yaml run --rm --no-deps api pyth
 
 直连 Qwen 的 `config.json` 写入 `{"qwen_env_file":"/run/vision-followups/qwen.env"}`。私有 `qwen.env` 采用既有的 `VISION_EXPLAINER_BASE_URL`、`VISION_EXPLAINER_MODEL`、`VISION_EXPLAINER_API_KEY` 三项。配置和调用路径独立于整图解释。可选的 `revoked_owners_file` 指向包含 `owners` UUID 数组的私有 JSON。本人获准内置样例只发通用教学内容。当前影像和适用范围之外的问题由本机规则处理。
 
+启用知识增强时，在同一个 `config.json` 增加以下字段。域名由运维替换为从 Vision API 容器可达的 Medical LLM 专用 TLS 入口。需要私有 CA 时，保留 `knowledge_ca_file` 并挂载 PEM，其他情况下省略该字段并使用系统信任链。
+
+```json
+{
+  "qwen_env_file": "/run/vision-followups/qwen.env",
+  "knowledge_base_url": "https://vision-knowledge.internal.example:8443",
+  "knowledge_client_file": "/run/vision-followups/knowledge-client.json",
+  "scope_secret_file": "/run/vision-followups/knowledge-scope.hex",
+  "knowledge_ca_file": "/run/vision-followups/knowledge-ca.pem"
+}
+```
+
+`knowledge_client_file` 使用 Medical LLM 服务端签发的低权限 `query`、`actor_signing` 和既有 `api_loopback` 交接格式。生产实际连接 `knowledge_base_url`，仍校验证书与主机名。`scope_secret_file` 保存 Vision 独立的 32 字节十六进制密钥，保留原密钥才能用同一签名作用域读取旧引用。Qwen 与知识增强分别配置。只关闭知识增强时，移除全部 `knowledge_*` 和 `scope_secret_file` 字段，重建 API，保留仍需使用的 Qwen 配置。
+
 ```sh
 docker compose -f deployment/production/compose.yaml -f deployment/production/compose.followups.yaml config --quiet
 ```
+
+合并配置后，Vision 运维从目标 API 容器验证 TLS 和新操作 ID 的签名只读查询，预期收到 JSON `404 OPERATION_NOT_FOUND`，且服务端确认零生成准入。由 Medical LLM 运维核对低权限身份、E3 NHLBI 资料修订和目标 Milvus 索引。已盘点目标库为 `20261123_0032`，本版 Vision 无数据库迁移。若切换到要求 `0033` 的 LLM 候选，先在恢复副本确认启动契约和旧引用。随后用普通账号从公网样例验证真实 Qwen、知识增强首问与沿轮出处，并逐轮对账。部署后的正式证据应来自实际 API 容器和公网入口。
 
 恢复到本机模式时，用基础 Compose 和仍需保留的其他增补配置重建 API。应以新的普通账号样例轮次验证来源和结果，健康端点只证明服务存活与数据库连通。
 

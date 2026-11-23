@@ -342,6 +342,41 @@ def test_production_factory_fails_closed_and_does_not_enable_external_by_default
         production.create_production_app()
 
 
+def test_production_knowledge_requires_a_tls_origin_and_private_signing_files(tmp_path):
+    from medical_vision_api.invited_learning import load_invitation
+
+    material = tmp_path / "query.json"
+    material.write_text(json.dumps({"query": "fixture-token-for-tls-only",
+                                    "actor_signing": "11" * 32, "api_loopback": "http://127.0.0.1:56503"}))
+    material.chmod(0o600)
+    scope = tmp_path / "scope"
+    scope.write_text("22" * 32)
+    scope.chmod(0o600)
+    config = tmp_path / "config.json"
+    config.touch(mode=0o600)
+    required = {"knowledge_client_file": str(material), "scope_secret_file": str(scope)}
+
+    for value in ({}, {"knowledge_base_url": "http://127.0.0.1:56503"},
+                  {"knowledge_base_url": "https://knowledge.internal.test/path"},
+                  {"knowledge_base_url": "https://user@knowledge.internal.test"},
+                  {"knowledge_base_url": "https://knowledge.internal.test?query=test"},
+                  {"knowledge_base_url": "https://knowledge.internal.test:0"},
+                  {"knowledge_base_url": "https://knowledge.internal.test:99999"}):
+        config.write_text(json.dumps({**required, **value}))
+        with pytest.raises(ValueError, match="Invalid private production follow-up configuration"):
+            load_invitation(config, production=True)
+
+    config.write_text(json.dumps({**required, "knowledge_base_url": "https://knowledge.internal.test:8443/"}))
+    services = load_invitation(config, production=True)
+    assert services.vision_knowledge.base_url == "https://knowledge.internal.test:8443"
+    assert services.qwen is None
+    with pytest.raises(ValueError, match="Invalid private invited-learning configuration"):
+        load_invitation(config)
+    scope.chmod(0o644)
+    with pytest.raises(ValueError, match="Invalid private production follow-up configuration"):
+        load_invitation(config, production=True)
+
+
 def test_overloaded_start_and_retry_return_429_without_partial_records(
     engine, monkeypatch
 ):
