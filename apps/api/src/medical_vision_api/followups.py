@@ -15,7 +15,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from . import draft_followup_bases, vision_knowledge
 from .comparison_followups import answer_comparison, comparison_references
 from .cursors import decode_cursor, encode_cursor
-from .followup_intent import mass_size_requested, size_intent
+from .followup_intent import LATERALITY_QUERY, mass_size_requested, size_intent
 from .followup_knowledge import (
     FOLLOWUP_KNOWLEDGE_IDS,
     answer_question,
@@ -607,7 +607,10 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
     outbound_question = question
     public_intent = None
     local_only = None
-    if mode != "local" and services and services.private_learning_only:
+    laterality = bool(LATERALITY_QUERY.search(question))
+    if laterality:
+        mode, parent = "local", None
+    elif mode != "local" and services and services.private_learning_only:
         if not services.five_label_for(user["id"], run_id):
             raise HTTPException(403, "当前账号尚无外部学习服务许可")
         if retry_id is not None and (original["generation"] or {}).get("learning_policy") != "public-sample-v1":
@@ -736,7 +739,7 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
         ) or requests_concept(question) and not any(
             word in question for word in ("原标注", "分数", "读数", "模型响应", "原值")
         )
-        if comparison and not size_intent(question) and not wants_concepts:
+        if comparison and not laterality and not size_intent(question) and not wants_concepts:
             generation = {"comparison_references": comparison}
         if source_followup_question(question):
             sources = recent_local_sources(conn, user["id"], run_id, scope["key"])

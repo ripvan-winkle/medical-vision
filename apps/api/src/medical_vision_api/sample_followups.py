@@ -1,5 +1,6 @@
 """Deterministic answers for the frozen sample questions, using the selected Run."""
 
+from .followup_intent import LATERALITY_QUERY
 from .followup_knowledge import answer_question
 from .followup_rules import LOCATION_QUESTIONS, MEDICAL_DECISIONS
 from .sample_learning import for_sample_input
@@ -25,7 +26,8 @@ def sample_questions(snapshot):
 
 
 def answer_annotation_question(question, sample, item):
-    if "原标注" not in question or any(word in question for word in (*MEDICAL_DECISIONS, *LOCATION_QUESTIONS)):
+    if ("原标注" not in question or LATERALITY_QUERY.search(question)
+            or any(word in question for word in (*MEDICAL_DECISIONS, *LOCATION_QUESTIONS))):
         return None
     reference, label = item["reference"], item["label"]
     annotations = "、".join(source["meaning"] for source in sample["source_labels"])

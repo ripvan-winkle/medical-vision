@@ -27,6 +27,7 @@ from medical_vision_api.run_contract import evidence_items
 ROOT = Path(__file__).resolve().parents[3]
 ORIGIN = {"Origin": "http://127.0.0.1:15173"}
 SCORES = [0.124857, 0.3, None, 0.7, 0.9]
+NO_EFFUSION_SIDE = "这张片的现有资料没有标明积液在左侧还是右侧，当前无法判断。"
 
 
 def test_local_boundary_and_focus():
@@ -154,6 +155,38 @@ def send(client, root, q, base="machine", key=None):
         json={"base": base, "question": q},
         headers={"Idempotency-Key": key or str(uuid.uuid4())},
     )
+
+
+def test_v52_current_image_laterality_without_config_and_legacy_readback(ctx, monkeypatch):
+    client = ctx["a"]
+    root = f"/api/research-runs/{ctx['runs'][0]}"
+    original_question = "这张片的积液在哪一侧？"
+    old_answer = {
+        "text": "积液（E3）：模型分数为 0.6880。该分数未经校准。", "references": ["E3"], "focus": "E3",
+    }
+    old_operation = str(uuid.uuid4())
+    with monkeypatch.context() as legacy:
+        legacy.setattr(ctx["app"].state, "followup_executor", lambda *_: old_answer, raising=False)
+        old_id = send(client, root, original_question, key=old_operation).raise_for_status().json()["id"]
+    for mode, question, reference in (
+        ("local", original_question, None),
+        ("qwen", "这张片的积液在哪侧？", None),
+        ("knowledge", "这张片的积液在左边还是右边？", None),
+        ("knowledge", "这张片积液在右侧吗", None),
+        ("qwen", "哪边？", "E3"),
+        ("knowledge", "在哪一侧？", "E3"),
+    ):
+        result = client.post(root + "/followups", headers={"Idempotency-Key": str(uuid.uuid4())},
+                             json={"base": "machine", "question": question, "mode": mode, "reference": reference})
+        assert result.status_code == 202, result.text
+        history = client.get(root + "/record-followups").raise_for_status().json()["items"]
+        turn = next(item for item in history if item["id"] == result.json()["id"])
+        assert turn["status"] == "succeeded" and turn["answer"]["text"].startswith(NO_EFFUSION_SIDE)
+        assert "分数" not in turn["answer"]["text"]
+        assert turn["answer"]["references"] == ["E3"]
+        assert not turn.get("executed_mode") and not turn.get("generation_origin") and not turn.get("requested_mode")
+        assert next(item for item in history if item["id"] == old_id)["answer"] == old_answer
+    assert send(client, root, original_question, key=old_operation).json() == {"id": old_id, "created": False}
 
 
 def test_grounded_trial_status_is_scoped_to_owned_runs(ctx, monkeypatch):
@@ -1973,10 +2006,11 @@ def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_pa
     source_lesson = "出处：合成作者《合成气胸研究》，第 1 页，Results（研究结果）段。 [来源1]"
     location = "胸腔积液里的液体在身体的什么位置？"
     alternative_location = "胸膜腔积液的液体一般积在哪个部位？"
+    generic_location = "胸腔积液时液体积在哪里？"
     location_source = "这段位置说明出自哪篇、哪一段？"
     location_source_synonym = "上轮关于位置的解剖说明来自哪篇文章、哪一段？"
     location_qwen = [{"question": normalize(question), "evidence": [evidence_items([None] * 5)[2]]}
-                     for question in (location, alternative_location)]
+                     for question in (location, alternative_location, generic_location)]
     location_rag = [{"question": wire["question"], "labels": ["E3"]} for wire in location_qwen]
     location_answer = "液体积在肺与胸壁之间的胸膜腔里。"
     location_references = {"references": ["K3"]}
@@ -2014,12 +2048,14 @@ def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_pa
     calls = []
     knowledge_scopes = []
     citations = {}
+    transport_requests = []
     qwen_fails = False
     symptom_variant = "气胸的常见症状包括胸痛、气短及咳嗽。"
     hit_operation = None
     partial_operation = None
 
     def qwen(request):
+        transport_requests.append(("qwen", request.method))
         messages = json.loads(request.content)["messages"]
         payload = json.loads(messages[1]["content"])
         assert payload in (qwen_wire, qwen_second, *qwen_lesson_wires, *e2_wires, *location_qwen)
@@ -2049,6 +2085,7 @@ def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_pa
 
     def knowledge(request):
         nonlocal hit_operation, partial_operation
+        transport_requests.append(("knowledge", request.method))
         scope = [request.headers[f"x-vision-{key}"] for key in SCOPE_FIELDS]
         assert owner not in scope and first not in scope and second not in scope
         fields = "\n".join((PROTOCOL, request.method, request.url.path, *scope,
@@ -2355,6 +2392,38 @@ def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_pa
     assert client.get(path).status_code == 404
     recalled_anatomy = submit(stranger_root, location_source, "qwen", who=stranger)
     assert recalled_anatomy["answer"]["knowledge_refs"] == [frozen] and not recalled_anatomy.get("executed_mode")
+
+    for mode in ("qwen", "knowledge"):
+        before_side = transport_requests[:]
+        posture = submit(stranger_root, "胸腔积液和气胸在左侧卧位的胸片征象有何区别？", mode, who=stranger)
+        assert posture["answer"]["references"] == ["K9"] and "征象受投照体位" in posture["answer"]["text"]
+        assert not posture.get("executed_mode")
+        personal = submit(stranger_root, "我今天胸痛，这张片的积液在右侧吗？", mode, who=stranger, reference="E3")
+        assert "无法判断个人症状的原因" in personal["answer"]["text"]
+        assert personal["answer"]["references"] == [] and not personal.get("executed_mode")
+        case = submit(stranger_root, "这张片的积液在哪一侧？", mode, who=stranger, reference="E3")
+        assert case["answer"]["text"].startswith(NO_EFFUSION_SIDE) and case["answer"]["references"] == ["E3"]
+        assert not case.get("requested_mode") and not case.get("executed_mode") and not case.get("generation_origin")
+        assert transport_requests == before_side
+
+        teaching = submit(stranger_root, generic_location, mode, who=stranger, reference="E4")
+        assert teaching["executed_mode"] == mode and teaching["generation_origin"] == "isolated"
+        assert "液体积在肺与胸壁之间的胸膜腔" in teaching["answer"]["text"]
+        if mode == "knowledge":
+            reference, = teaching["answer"]["literature"]
+            original_path = f"{stranger_root}/followups/{teaching['id']}/literature/{reference['id']}"
+            original_query = {"base": "machine", "body_key": teaching["body_key"]}
+            assert stranger.get(original_path, params=original_query).raise_for_status().json()["citation"]["excerpt"] == location_passage
+        else:
+            assert teaching["answer"]["references"] == ["K3"] and teaching["answer"]["knowledge_refs"] == [frozen]
+        assert calls[-1] == (mode, location_rag[-1] if mode == "knowledge" else location_qwen[-1])
+
+        before_side = transport_requests[:]
+        terse = submit(stranger_root, "哪边？", mode, who=stranger, reference="E3",
+                       parent=teaching["operation_id"] if mode == "knowledge" else None)
+        assert terse["answer"]["text"].startswith(NO_EFFUSION_SIDE) and terse["answer"]["references"] == ["E3"]
+        assert not terse.get("requested_mode") and not terse.get("executed_mode") and not terse.get("generation_origin")
+        assert transport_requests == before_side
 
     location_answer = "液体积在胸膜腔，也就是两层胸膜之间的间隙，不积在肺里。"
     assert submit(stranger_root, alternative_location, "qwen", who=stranger)["answer"]["text"] == location_answer

@@ -3,7 +3,7 @@
 import re
 import unicodedata
 
-from .followup_intent import LOCATION_QUERY, size_intent
+from .followup_intent import LATERALITY_QUERY, LOCATION_QUERY, size_intent
 from .run_contract import LABELS
 
 EFFUSION_LOCATION = "胸腔积液的液体一般积在哪里？"
@@ -61,7 +61,7 @@ def uses_previous_topic(question):
 
 def canonical_learning(question, references, *, mode, parent_labels=()):
     normalized = unicodedata.normalize("NFKC", question).strip()
-    if PRIVATE_OR_CASE.search(normalized):
+    if PRIVATE_OR_CASE.search(normalized) or LATERALITY_QUERY.search(normalized):
         return None
     inherited = list(parent_labels)
     if any(ref not in PUBLIC_LABELS for ref in inherited):
@@ -102,7 +102,10 @@ def canonical_learning(question, references, *, mode, parent_labels=()):
 
 def private_or_case_question(question):
     normalized = unicodedata.normalize("NFKC", question).strip()
-    return bool(PRIVATE_OR_CASE.search(normalized) or size_intent(normalized) == "image_measurement")
+    return bool(
+        PRIVATE_OR_CASE.search(normalized) or LATERALITY_QUERY.search(normalized)
+        or size_intent(normalized) == "image_measurement"
+    )
 
 
 # Rebuild from reviewed whole words. Reject any unrecognized span instead of

@@ -7,7 +7,7 @@ import re
 import unicodedata
 from typing import Any
 
-from .followup_intent import LOCATION_QUERY, size_intent
+from .followup_intent import LATERALITY_QUERY, LOCATION_QUERY, size_intent
 from .followup_rules import LOCATION_QUESTIONS, MEDICAL_DECISIONS
 from .followup_rules import answer_question as evidence_answer
 from .knowledge import CATALOG, FIELDS
@@ -88,6 +88,8 @@ def answer_question(
     if PERSONAL_SYMPTOMS.search(normalized):
         return {"text": "本机资料仅用于学习，无法判断个人症状的原因或凭本图作出诊断。个人症状请由医务人员评估。",
                 "references": [], "focus": None}
+    if LATERALITY_QUERY.search(normalized):
+        return evidence_answer(question, evidence, previous, model)
     if any(word in question for word in MEDICAL_DECISIONS):
         return evidence_answer(question, evidence, previous, model)
     size = size_intent(normalized)

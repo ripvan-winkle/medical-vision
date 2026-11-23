@@ -4,8 +4,14 @@ import unicodedata
 
 from .run_contract import LABELS
 
+LATERALITY_QUERY = re.compile(
+    r"侧别|哪(?:一|个)?[侧边](?!卧|位)"
+    r"|(?:左[侧边]?[,，]?还是(?:在)?右|右[侧边]?[,，]?还是(?:在)?左)(?![侧边]?[卧位])"
+    r"|(?:在|位于|^)\s*[左右][侧边](?=[吗么呢？?。！!]|$)"
+)
 LOCATION_QUERY = re.compile(
     r"什么(?:位置|部位|地方)|哪(?:个(?:位置|部位|地方)|一层)|在(?:哪儿|哪里|何处)|在哪(?:[？?。]|$)"
+    rf"|{LATERALITY_QUERY.pattern}"
 )
 
 SIZE_WORDS = re.compile(r"多大|大小|直径|尺寸|长径|多少(?:毫米|厘米)|多(?:长|宽)")
