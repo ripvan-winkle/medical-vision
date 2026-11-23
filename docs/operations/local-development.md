@@ -8,7 +8,19 @@ bash scripts/local.sh up
 bash scripts/local.sh status
 ```
 
-`up` 复用已有容器与配置，缺少服务时在后台启动。由脚本新启动的进程写入 `storage/local/workstation/{web,api,rag}.log`。端口占用或配置异常时，脚本报告失败原因。收到两号登录结果和完整就绪提示后即可登录。Qwen 状态核对的是私有接线。真实生成用 admin 和 user 各自的样例追问验收。
+`up` 复用已有容器与配置，按需启动 Vision Web、API 和业务库。由脚本新启动的 Web 和 API 进程写入 `storage/local/workstation/{web,api}.log`。两号登录结果和完整就绪提示均出现时，统一环境通过检查。Qwen 状态核对的是私有接线。真实生成用 admin 和 user 各自的样例追问验收。
+
+## 知识服务检查和恢复
+
+56503 的启动、停止和恢复由 Medical LLM 维护者通过其正式入口操作。Vision 的 `up` 和 `status` 都运行该入口的只读 `--check`。签名或检索存储检查失败时，命令退出非零并显示诊断。Vision Web 和 API 可继续处理本机业务。
+
+56503 仍监听但检查失败时，将诊断交给 Medical LLM 维护者。由维护者核对 supervisor、worker 和数据库转发，并按原位恢复手册恢复已登记的实例。恢复后从 Vision 主目录重跑 `bash scripts/local.sh status`。遇到已有问题等待回执时，先用页面的「查看原操作回执」读回原操作。[知识服务原位恢复手册](../../../medical-llm/docs/local-notes/vision-invited-learning/RUNBOOK.md)
+
+### 2026-11-23 恢复核对
+
+- 故障时 56503 worker 仍监听，supervisor 已退出，三个数据库转发端口均拒连。旧版 Vision `up` 在发现监听后直接复用进程，随后仍调用 Medical LLM 的就绪检查。签名 GET 的 HTTP 500 在下游检查器解析响应时报错。supervisor 退出的触发原因待查。
+- Medical LLM 于 10:02 KST 记录原位恢复，两个签名探针、13 个向量与三条旧原文读回通过。Vision 独立运行 `bash scripts/local.sh status`，签名和向量检查通过。Vision 启动脚本已取消对 56503 的进程启动，只调用服务方的只读检查。缺监听、探针失败、超时和正常返回四种分支均已验证。
+- 统一 15173 普通账号在签名与向量检查通过后，于 10:02:05 KST 从本人已有样例 2 单次提交通用积液位置问题。Vision 操作 `4f9ad4d9-b8d5-43ef-bc21-f7c5a9fe1203`，下游操作 `32c4e5e5-4ca0-49db-9fac-ad89c56f950f`。知识服务恢复回执时间为 10:02:10 KST。只读查回原操作后，签名回执显示 Milvus 命中，随后 `AUTHORIZATION_UNAVAILABLE`，生成准入和当轮引用均为 0。页面因此没有当轮原文可点。单次提交已完成查回，知识问答恢复验收仍待 Medical LLM 排查授权环节。
 
 <a id="initial-accounts"></a>
 

@@ -93,28 +93,38 @@ def verify_container():
         raise RuntimeError("数据库容器的持久化或端口配置不符，已中止操作")
 
 
-def rag_command():
-    if not RAG.is_file() or not shutil.which("conda"):
-        raise RuntimeError("缺少 Medical LLM 已安装的知识服务或 Conda")
-    return ["conda", "run", "--no-capture-output", "-n", "medical", "python", "-B", str(RAG)]
-
-
 def ensure_listener(role, command, cwd):
     if pid := listener(role):
-        if role in CWD:
-            verify_owner(role, pid)
+        verify_owner(role, pid)
         return
     log = STATE / f"{role}.log"
     with log.open("ab") as stream:
         child = subprocess.Popen(command, cwd=cwd, stdin=subprocess.DEVNULL, stdout=stream, stderr=stream,
                                  start_new_session=True, close_fds=True)
-    for _ in range(120 if role == "rag" else 40):
+    for _ in range(40):
         if child.poll() is not None:
             break
         if listener(role):
             return
         time.sleep(0.5)
     raise RuntimeError(f"{role} 未按时就绪，请查看 {log}")
+
+
+def check_rag():
+    recovery = "请由 Medical LLM 维护者按知识服务运行手册检查或恢复原实例"
+    if not listener("rag"):
+        raise RuntimeError(f"RAG 56503 未监听。{recovery}")
+    if not RAG.is_file() or not shutil.which("conda"):
+        raise RuntimeError(f"缺少 Medical LLM 知识服务检查入口或 Conda。{recovery}")
+    try:
+        result = subprocess.run(
+            ["conda", "run", "--no-capture-output", "-n", "medical", "python", "-B", str(RAG), "--check"],
+            cwd=LLM_ROOT, stdout=subprocess.DEVNULL, timeout=45, check=False,
+        )
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f"RAG 56503 就绪检查超时。{recovery}") from None
+    if result.returncode != 0:
+        raise RuntimeError(f"RAG 56503 已监听，就绪检查未通过。{recovery}")
 
 
 def check():
@@ -130,9 +140,7 @@ def check():
     sockets = output("lsof", "-nP", "-a", "-p", listener("api"), "-iTCP", "-sTCP:ESTABLISHED")
     if "->127.0.0.1:15643 " not in sockets:
         raise RuntimeError("未能确认当前 API 正连接统一业务库")
-    if not listener("rag"):
-        raise RuntimeError("RAG 服务 56503 尚未运行")
-    subprocess.run([*rag_command(), "--check"], cwd=LLM_ROOT, check=True, stdout=subprocess.DEVNULL)
+    check_rag()
 
 
 def report_ready():
@@ -177,7 +185,6 @@ def main(action):
             prepare_accounts(passwords, require_current=bool(running))
             ensure_listener("api", API_COMMAND, ROOT)
             ensure_listener("web", WEB_COMMAND, WEB)
-            ensure_listener("rag", rag_command(), LLM_ROOT)
             check()
             verify_initial_logins(passwords, production=False)
             return report_ready()

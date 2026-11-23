@@ -17,7 +17,7 @@ cd /Users/winkle/project/medical_ai/medical-vision
 bash scripts/local.sh up
 ```
 
-打开[影像工作台](http://127.0.0.1:15173/)，使用管理员提供的账号和密码。首次 `up` 从环境专属私有配置核对两个初始账号并实测登录。重复执行会检查并复用运行中的服务。用 `bash scripts/local.sh status` 核对当前入口、API 的数据库连接及 RAG 签名和向量。此检查无需发送模型请求。[准备初始账号凭据](docs/operations/local-development.md#initial-accounts)
+打开[影像工作台](http://127.0.0.1:15173/)，使用管理员提供的账号和密码。首次 `up` 从环境专属私有配置核对两个初始账号并实测登录。重复执行会检查并复用运行中的 Vision 服务。`up` 和 `status` 均使用 Medical LLM 的只读检查确认 RAG 就绪。56503 由 Medical LLM 启动及恢复。[准备初始账号凭据与恢复说明](docs/operations/local-development.md)
 
 | 组件 | 统一配置 |
 | --- | --- |

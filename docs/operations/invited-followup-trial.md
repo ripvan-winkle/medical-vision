@@ -28,7 +28,7 @@
 
 ### 日常重启
 
-按 [Vision 统一启动入口](../../README.md#integrated-acceptance) 执行 `bash scripts/local.sh up`。该命令也会启动或复用 56503 知识服务，`status` 可执行签名与检索存储检查。登录普通账号、打开自己的内置样例，在「追问」核对双路是否可用。
+按统一入口执行 `bash scripts/local.sh up`。该命令和 `status` 都对 Medical LLM 维护的 56503 执行只读签名与检索存储检查。登录普通账号、打开自己的内置样例，在「追问」核对双路是否可用。[Vision 统一入口与知识服务恢复](local-development.md#知识服务检查和恢复)
 
 ## 统一入口的阶段证据
 
