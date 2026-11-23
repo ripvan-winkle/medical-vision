@@ -20,7 +20,8 @@ bash scripts/local.sh status
 
 - 故障时 56503 worker 仍监听，supervisor 已退出，三个数据库转发端口均拒连。旧版 Vision `up` 在发现监听后直接复用进程，随后仍调用 Medical LLM 的就绪检查。签名 GET 的 HTTP 500 在下游检查器解析响应时报错。supervisor 退出的触发原因待查。
 - Medical LLM 于 10:02 KST 记录原位恢复，两个签名探针、13 个向量与三条旧原文读回通过。Vision 独立运行 `bash scripts/local.sh status`，签名和向量检查通过。Vision 启动脚本已取消对 56503 的进程启动，只调用服务方的只读检查。缺监听、探针失败、超时和正常返回四种分支均已验证。
-- 统一 15173 普通账号在签名与向量检查通过后，于 10:02:05 KST 从本人已有样例 2 单次提交通用积液位置问题。Vision 操作 `4f9ad4d9-b8d5-43ef-bc21-f7c5a9fe1203`，下游操作 `32c4e5e5-4ca0-49db-9fac-ad89c56f950f`。知识服务恢复回执时间为 10:02:10 KST。只读查回原操作后，签名回执显示 Milvus 命中，随后 `AUTHORIZATION_UNAVAILABLE`，生成准入和当轮引用均为 0。页面因此没有当轮原文可点。单次提交已完成查回，知识问答恢复验收仍待 Medical LLM 排查授权环节。
+- 统一 15173 普通账号在签名与向量检查通过后，于 10:02:05 KST 从本人已有样例 2 提交通用积液位置问题。Vision 操作 `4f9ad4d9-b8d5-43ef-bc21-f7c5a9fe1203`，下游操作 `32c4e5e5-4ca0-49db-9fac-ad89c56f950f`。Medical LLM 对账确认该轮在生成授权重新开放前结束。Milvus 已命中，回执为 `AUTHORIZATION_UNAVAILABLE`，生成准入、模型请求和当轮引用均为 0，原终态已保留。
+- Medical LLM 确认生成依赖就绪后，从同一普通账号的样例 2 页面主动提交一条新问题「胸腔积液时液体积在哪里？」。页面返回答案，签名回执记录 Milvus 命中、一次生成准入和完成状态，服务侧审计记录一次请求及一次 HTTP 200 响应。实点本轮原文，返回 HTTP 200，可读 NHLBI 第 1 页 *What is pleural effusion?* 的摘录。Vision 操作 `51f30a6d-64e0-4e78-9a08-4a0f61ae207e`，下游操作 `69aa6195-3db4-4621-a1bf-8b45a1e6d126`，两侧引文 ID 均为 `bdfb82225cfe9e71ec0484da6332632206c7121f27655ae682158df1eb775bc6`。
 
 <a id="initial-accounts"></a>
 
