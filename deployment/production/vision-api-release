@@ -411,7 +411,7 @@ def main():
         install(Path(args[1]))
         return
     require(args in (["check"], ["switch"], ["rollback"]), "Expected check, switch, or rollback")
-    require(Path(__file__) == INSTALLED, "Use the installed root-owned entry")
+    require(os.path.samefile(__file__, INSTALLED), "Use the installed root-owned entry")
     with (ROOT / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         state = json_read(ROOT / "state.json")
