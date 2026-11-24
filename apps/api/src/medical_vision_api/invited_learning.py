@@ -87,7 +87,7 @@ def load_qwen_file(path: Path):
     return QwenSettings.model_validate(fields)
 
 
-def load_knowledge_file(path: Path, scope_path: Path):
+def load_knowledge_file(path: Path, scope_path: Path, *, production=False):
     material = private_settings(path, KnowledgeHandoff)
     address = urlsplit(material.api_loopback)
     port = address.port
@@ -96,7 +96,9 @@ def load_knowledge_file(path: Path, scope_path: Path):
     token = material.query.get_secret_value()
     signature = bytes.fromhex(material.actor_signing.get_secret_value())
     scope_secret = bytes.fromhex(private_read(scope_path).decode().strip())
-    if not re.fullmatch(r"[A-Za-z0-9._~+/=-]{20,512}", token) or len(signature) != 32 or len(scope_secret) != 32:
+    # The production Medical LLM signer rejects bearer tokens shorter than 32 characters.
+    if (not re.fullmatch(r"[A-Za-z0-9._~+/=-]{20,512}", token) or (production and len(token) < 32)
+            or len(signature) != 32 or len(scope_secret) != 32):
         raise ValueError
     return QueryKeys(token, signature, scope_secret, frozenset(), port)
 
@@ -151,7 +153,9 @@ def load_invitation(path: Path, *, production=False, qwen_transport=None, knowle
             raise ValueError
         knowledge = None
         if settings.knowledge_client_file:
-            keys = load_knowledge_file(settings.knowledge_client_file, settings.scope_secret_file)
+            keys = load_knowledge_file(
+                settings.knowledge_client_file, settings.scope_secret_file, production=production,
+            )
             knowledge = KnowledgeClient(keys, knowledge_transport, base_url=base_url, tls_context=tls_context)
         if not qwen and not knowledge:
             raise ValueError

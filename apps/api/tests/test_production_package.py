@@ -346,8 +346,8 @@ def test_production_knowledge_requires_a_tls_origin_and_private_signing_files(tm
     from medical_vision_api.invited_learning import load_invitation
 
     material = tmp_path / "query.json"
-    material.write_text(json.dumps({"query": "fixture-token-for-tls-only",
-                                    "actor_signing": "11" * 32, "api_loopback": "http://127.0.0.1:56503"}))
+    handoff = {"actor_signing": "11" * 32, "api_loopback": "http://127.0.0.1:56503"}
+    material.write_text(json.dumps({**handoff, "query": "a" * 32}))
     material.chmod(0o600)
     scope = tmp_path / "scope"
     scope.write_text("22" * 32)
@@ -370,6 +370,10 @@ def test_production_knowledge_requires_a_tls_origin_and_private_signing_files(tm
     services = load_invitation(config, production=True)
     assert services.vision_knowledge.base_url == "https://knowledge.internal.test:8443"
     assert services.qwen is None
+    material.write_text(json.dumps({**handoff, "query": "a" * 31}))
+    with pytest.raises(ValueError, match="Invalid private production follow-up configuration"):
+        load_invitation(config, production=True)
+    material.write_text(json.dumps({**handoff, "query": "a" * 32}))
     with pytest.raises(ValueError, match="Invalid private invited-learning configuration"):
         load_invitation(config)
     scope.chmod(0o644)

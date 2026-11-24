@@ -69,13 +69,13 @@ docker compose -f deployment/production/compose.yaml run --rm --no-deps api pyth
 }
 ```
 
-`knowledge_client_file` 使用 Medical LLM 服务端签发的低权限 `query`、`actor_signing` 和既有 `api_loopback` 交接格式。生产实际连接 `knowledge_base_url`，仍校验证书与主机名。`scope_secret_file` 保存 Vision 独立的 32 字节十六进制密钥，保留原密钥才能用同一签名作用域读取旧引用。Qwen 与知识增强分别配置。只关闭知识增强时，移除全部 `knowledge_*` 和 `scope_secret_file` 字段，重建 API，保留仍需使用的 Qwen 配置。
+`knowledge_client_file` 使用 Medical LLM 服务端签发的低权限 `query`、`actor_signing` 和既有 `api_loopback` 交接格式。生产的 `query` Bearer 至少 32 字符。生产实际连接 `knowledge_base_url`，仍校验证书与主机名。`scope_secret_file` 保存 Vision 独立的 32 字节十六进制密钥，保留原密钥才能用同一签名作用域读取旧引用。Qwen 与知识增强分别配置。只关闭知识增强时，移除全部 `knowledge_*` 和 `scope_secret_file` 字段，重建 API，保留仍需使用的 Qwen 配置。
 
 ```sh
 docker compose -f deployment/production/compose.yaml -f deployment/production/compose.followups.yaml config --quiet
 ```
 
-合并配置后，Vision 运维从目标 API 容器验证 TLS 和新操作 ID 的签名只读查询，预期收到 JSON `404 OPERATION_NOT_FOUND`，且服务端确认零生成准入。由 Medical LLM 运维核对低权限身份、E3 NHLBI 资料修订和目标 Milvus 索引。已盘点目标库为 `20261123_0032`，本版 Vision 无数据库迁移。若切换到要求 `0033` 的 LLM 候选，先在恢复副本确认启动契约和旧引用。随后用普通账号从公网样例验证真实 Qwen、知识增强首问与沿轮出处，并逐轮对账。部署后的正式证据应来自实际 API 容器和公网入口。
+合并配置后，Vision 运维从目标 API 容器验证 TLS 和新操作 ID 的签名只读查询，预期收到 JSON `404 OPERATION_NOT_FOUND`，且服务端确认零生成准入。由 Medical LLM 运维核对低权限身份、E3 NHLBI 资料修订和目标 Milvus 索引。本版 Vision 无数据库迁移。最新只读盘点中，腾讯云 Medical LLM 业务库已是 `20261124_0035`，该版本的独立知识启动器仍要求共享库 `20261123_0032`。使用共享库前先在恢复副本确认启动契约和旧引用；使用独立库则核对所选实例自身的版本、资料和索引。随后用普通账号从公网样例验证真实 Qwen、知识增强首问与沿轮出处，并逐轮对账。部署后的正式证据应来自实际 API 容器和公网入口。
 
 恢复到本机模式时，用基础 Compose 和仍需保留的其他增补配置重建 API。应以新的普通账号样例轮次验证来源和结果，健康端点只证明服务存活与数据库连通。
 

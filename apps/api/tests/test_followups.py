@@ -2185,7 +2185,7 @@ def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_pa
         path.chmod(0o600)
         return path
 
-    keys = private_file("knowledge.json", {"query": "fixture-token-isolated-only",
+    keys = private_file("knowledge.json", {"query": "fixture-token-isolated-for-tests",
         "actor_signing": (b"s"*32).hex(), "api_loopback": "http://127.0.0.1:53761"})
     scope_secret = test_dir / "scope-secret"
     scope_secret.write_text((b"t"*32).hex())
