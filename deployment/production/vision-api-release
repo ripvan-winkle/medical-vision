@@ -1,0 +1,445 @@
+#!/usr/bin/python3 -I
+"""P100 Vision API image releases. Install from a root-verified copy."""
+
+import contextlib
+import errno
+import fcntl
+import hashlib
+import json
+import os
+import pwd
+import re
+import signal
+import socket
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import ProxyHandler, build_opener
+
+ROOT = Path("/var/lib/vision-api-release")
+INBOX = Path("/home/cp/vision-api-release-inbox")
+INSTALLED = Path("/usr/local/sbin/vision-api-release")
+SUDOERS = Path("/etc/sudoers.d/vision-api-release")
+PROJECT = "vision-private-validation-20261117"
+API, DB, GATEWAY = (f"{PROJECT}-{name}-1" for name in ("api", "db", "gateway"))
+LIVE = Path("/home/cp/vision-private-validation-20261117-ready")
+FILES = tuple(LIVE / name for name in (
+    "compose.yaml", "overlay.yaml", "release-6f100001.overlay.yaml",
+    "release-d962cea3.overlay.yaml", "release-990865b.overlay.yaml",
+))
+BOOTSTRAP_REVISION = "990865b64901f7510091acee432d8a73d7796846"
+COMMAND = ["python", "-m", "uvicorn", "medical_vision_api.production:create_production_app",
+           "--factory", "--host", "0.0.0.0", "--port", "18181", "--workers", "1"]
+ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "HOME": "/root",
+       "LC_ALL": "C", "DOCKER_HOST": "unix:///var/run/docker.sock"}
+NAMESPACE = "medical-vision-api-release"
+COMMIT = r"[0-9a-f]{40}"
+SHA256 = r"[0-9a-f]{64}"
+SCHEMA = 27
+MAX_ARCHIVE = 800_000_000
+
+
+class ReleaseError(Exception):
+    pass
+
+
+def require(condition, message):
+    if not condition:
+        raise ReleaseError(message)
+
+
+def run(*args, timeout=30, data=None, output=None):
+    result = subprocess.run(args, input=data, env=ENV, cwd=ROOT if ROOT.exists() else "/",
+                            stdout=subprocess.PIPE if output is None else output,
+                            stderr=subprocess.PIPE, timeout=timeout, check=False)
+    require(result.returncode == 0, f"{Path(args[0]).name} {args[1]} failed ({result.returncode})")
+    return result.stdout
+
+
+def docker(*args, **kwargs):
+    return run("/usr/bin/docker", *args, **kwargs)
+
+
+def inspect(kind, *names):
+    return json.loads(docker(kind, "inspect", *names))
+
+
+def write(path, content, mode=0o600):
+    fd, name = tempfile.mkstemp(dir=path.parent)
+    try:
+        with os.fdopen(fd, "wb") as out:
+            out.write(content)
+            os.fchmod(out.fileno(), mode)
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(name, path)
+    finally:
+        Path(name).unlink(missing_ok=True)
+
+
+def json_write(path, value):
+    write(path, json.dumps(value, sort_keys=True).encode())
+
+
+def json_read(path):
+    return json.loads(path.read_bytes())
+
+
+def protected(path, *, owner=0):
+    require(path.is_absolute() and path.resolve(strict=True) == path, "Unsafe host mount path")
+    for node in (path, *path.parents):
+        info = node.stat()
+        allowed = {0, owner} if node == path else {0}
+        require(info.st_uid in allowed and not info.st_mode & 0o022, "Host mount path is not controlled")
+
+
+def image_meta(image):
+    item, = inspect("image", image)
+    config = item["Config"]
+    commit = (config["Labels"] or {}).get("org.opencontainers.image.revision")
+    require(item["Os"] == "linux" and item["Architecture"] == "amd64", "Unexpected image platform")
+    require(isinstance(commit, str) and re.fullmatch(COMMIT, commit), "Missing image revision")
+    require(config["Cmd"] == COMMAND and config["User"] == "10001:10001"
+            and not config.get("Entrypoint") and not config.get("Volumes") and not config.get("Healthcheck"),
+            "Candidate image changed API runtime metadata")
+    return {"id": item["Id"], "revision": commit}
+
+
+def inspect_service():
+    api, db, gateway = inspect("container", API, DB, GATEWAY)
+    for container, service in zip((api, db, gateway), ("api", "db", "gateway")):
+        labels = container["Config"]["Labels"]
+        require(labels.get("com.docker.compose.project") == PROJECT
+                and labels.get("com.docker.compose.service") == service, "Unexpected container")
+    require(api["Config"]["User"] == "10001:10001"
+            and [api["Path"], *api["Args"]] == COMMAND, "Unexpected running API factory")
+    require(not any((api["HostConfig"]["PortBindings"] or {}).values()), "API has a direct host port")
+    bindings = [entry for group in (gateway["HostConfig"]["PortBindings"] or {}).values()
+                for entry in group or []]
+    require(bindings == [{"HostIp": "127.0.0.1", "HostPort": "18181"}], "Unexpected gateway binding")
+    return api, db, gateway
+
+
+def invariant(api, db, gateway):
+    image_volumes = [mount["Name"] for mount in api["Mounts"]
+                     if mount["Destination"] == "/private-images" and mount["Type"] == "volume"]
+    require(len(image_volumes) == 1, "Unexpected API image volume")
+    return {"db": db["Id"], "gateway": gateway["Id"], "volume": image_volumes[0]}
+
+
+def db_state():
+    sql = """BEGIN READ ONLY;
+SELECT max(version) FROM vision_schema_version;
+SELECT (SELECT count(*) FROM vision_research_runs WHERE status IN ('queued','running')),
+ (SELECT count(*) FROM vision_revision_checks WHERE status IN ('queued','running')),
+ (SELECT count(*) FROM vision_followup_turns WHERE status='pending');
+ROLLBACK;
+"""
+    schema, active = docker("exec", "-i", DB, "sh", "-ec",
+                            'export PGPASSWORD="$(cat "${POSTGRES_PASSWORD_FILE:-/run/secrets/db_password}")"; '
+                            'exec psql -w -U "$POSTGRES_USER" -d "$POSTGRES_DB" -X -v ON_ERROR_STOP=1 -Atq',
+                            data=sql.encode()).decode().splitlines()
+    require(schema == str(SCHEMA), "Vision schema changed; this entry does not migrate it")
+    return active
+
+
+def host_ready():
+    opener = build_opener(ProxyHandler({}))
+    origin = "http://127.0.0.1:18181"
+    with opener.open(origin + "/api/ready", timeout=4) as response:
+        require(json.load(response)["status"] == "ready", "Gateway did not return ready")
+    for path in ("/api/auth/me", "/api/samples"):
+        try:
+            with opener.open(origin + path, timeout=4):
+                raise ReleaseError("Gateway allowed an anonymous request")
+        except HTTPError as error:
+            require(error.code == 401, "Unexpected gateway authentication status")
+
+
+INSIDE = """import json
+from urllib.error import HTTPError
+from urllib.request import urlopen
+base = 'http://127.0.0.1:18181'
+with urlopen(base + '/api/ready', timeout=4) as out:
+    assert json.load(out)['status'] == 'ready'
+for route in ('/api/auth/me', '/api/samples'):
+    try:
+        with urlopen(base + route, timeout=4):
+            raise RuntimeError('Anonymous request accepted')
+    except HTTPError as err:
+        assert err.code == 401
+"""
+
+
+def docker_healthy(image, fixed):
+    api, db, gateway = inspect_service()
+    require(api["Image"] == image["id"] and invariant(api, db, gateway) == fixed,
+            "Running API image or persistent identity differs")
+    template = ROOT / "compose-template.json"
+    require(not template.exists() or service_template(api, fixed["volume"]) == json_read(template),
+            "Running API settings differ from the sealed release template")
+    docker("exec", API, "python", "-c", INSIDE)
+    db_state()
+
+
+def service_template(api, volume):
+    # Only use Docker's running metadata. No sudo operation parses cp's Compose or env files.
+    network = f"{PROJECT}_default"
+    require(set(api["NetworkSettings"]["Networks"]) == {network}, "Unexpected live API network")
+    bridge, = inspect("network", network)
+    require(bridge["Internal"], "API network is not internal")
+    host = api["HostConfig"]
+    prohibited = ("Privileged", "PidMode", "Devices", "DeviceRequests", "CapAdd", "CapDrop",
+                  "SecurityOpt", "VolumesFrom", "ExtraHosts", "Ulimits", "Sysctls", "ReadonlyRootfs")
+    require(not any(host.get(key) for key in prohibited) and host["IpcMode"] == "private",
+            "Unexpected API runtime security profile")
+    config = api["Config"]
+    environment = dict(item.split("=", 1) for item in config["Env"] if item.startswith("VISION_"))
+    require(environment.get("VISION_EXPLANATION_ENABLED") == "0"
+            and "VISION_PRODUCTION_FOLLOWUPS_FILE" not in environment, "Unexpected external follow-up configuration")
+    mounts = {mount["Destination"]: mount for mount in api["Mounts"]}
+    require(set(mounts) == {"/private-images", "/model", "/approved-samples", "/run/secrets/db_password"}
+            and len(api["Mounts"]) == 4, "Unexpected API mounts")
+    require(mounts["/private-images"]["RW"], "Unexpected image volume permissions")
+    volumes = [{"type": "volume", "source": "vision_images", "target": "/private-images"}]
+    for target in ("/model", "/approved-samples", "/run/secrets/db_password"):
+        mount = mounts[target]
+        require(mount["Type"] == "bind" and not mount["RW"], "Unexpected API bind permissions")
+        protected(Path(mount["Source"]), owner=10001 if target == "/run/secrets/db_password" else 0)
+        volumes.append({"type": "bind", "source": mount["Source"], "target": target,
+                        "read_only": True, "bind": {"create_host_path": False}})
+    health = config["Healthcheck"]
+    policy = host["RestartPolicy"]
+    log = host["LogConfig"]
+    require(policy["Name"] == "unless-stopped" and host["NanoCpus"] and host["Memory"],
+            "Missing established API limits or restart policy")
+    service = {"command": COMMAND, "user": "10001:10001", "environment": environment,
+               "volumes": volumes, "networks": ["default"], "restart": "unless-stopped",
+               "mem_limit": host["Memory"], "cpus": str(host["NanoCpus"] / 10**9),
+               "logging": {"driver": log["Type"], "options": log["Config"]},
+               "healthcheck": {"test": health["Test"], "retries": health["Retries"], **{
+                   name: f"{health[field]}ns" for name, field in (
+                       ("interval", "Interval"), ("timeout", "Timeout"), ("start_period", "StartPeriod"),
+                       ("start_interval", "StartInterval")) if health.get(field)
+               }}}
+    if host["MemorySwap"]:
+        service["memswap_limit"] = host["MemorySwap"]
+    return {"services": {"api": service}, "networks": {"default": {"external": True, "name": network}},
+            "volumes": {"vision_images": {"external": True, "name": volume}}}
+
+
+def seal():
+    api, db, gateway = inspect_service()
+    require(all(container["State"]["Running"] for container in (api, db, gateway)), "Live service not healthy")
+    running = api["Config"]["Labels"]["com.docker.compose.project.config_files"]
+    require(running == ",".join(map(str, FILES)), "Unexpected active Compose file list")
+    initial = image_meta(api["Image"])
+    require(initial["revision"] == BOOTSTRAP_REVISION, "Unexpected bootstrap release revision")
+    fixed = invariant(api, db, gateway)
+    spec = service_template(api, fixed["volume"])
+    spec["services"]["api"]["image"] = initial["id"]
+    preview = ROOT / "compose-preview.json"
+    json_write(preview, spec)
+    docker("compose", "--env-file", "/dev/null", "--project-directory", str(ROOT), "-p", PROJECT,
+           "-f", str(preview), "config", "--quiet")
+    preview.unlink()
+    spec["services"]["api"].pop("image")
+    docker_healthy(initial, invariant(api, db, gateway))
+    host_ready()
+    json_write(ROOT / "compose-template.json", spec)
+    json_write(ROOT / "state.json", {"current": initial, "previous": None, "fixed": fixed})
+    print("Sealed the current Vision API configuration and preserved the live containers.")
+
+
+def from_inbox(name, destination, max_size):
+    with destination.open("xb") as output:
+        run("/usr/sbin/runuser", "-u", "cp", "--", "/usr/bin/head", "-c", str(max_size + 1),
+            str(INBOX / name), output=output, timeout=60)
+    require(0 < destination.stat().st_size <= max_size, "Invalid release inbox size")
+
+
+def validate_archive(path, tag):
+    with tarfile.open(path, "r:gz") as archive:
+        header = json.load(archive.extractfile("manifest.json"))
+        oci = json.load(archive.extractfile("index.json"))
+        require(len(header) == 1 and header[0]["RepoTags"] == [tag], "Unexpected Docker archive tag")
+        manifests = oci["manifests"]
+        require(len(manifests) == 1 and manifests[0]["annotations"]["io.containerd.image.name"]
+                == f"docker.io/library/{tag}", "Unexpected OCI archive tag")
+        names = archive.getnames()
+        require(len(set(names)) == len(names) and all(
+            name in ("index.json", "manifest.json", "oci-layout", "blobs", "blobs/sha256")
+            or re.fullmatch(r"blobs/sha256/[0-9a-f]{64}", name) for name in names
+        ), "Unexpected Docker archive members")
+        require(all(item.isfile() or (item.isdir() and item.name in ("blobs", "blobs/sha256"))
+                    for item in archive.getmembers()), "Unexpected Docker archive link or special file")
+
+
+def stage_image(current):
+    with tempfile.TemporaryDirectory(dir=ROOT) as path:
+        directory = Path(path)
+        manifest, signature, archive = (directory / name for name in ("release.json", "release.json.sig", "image.tar.gz"))
+        from_inbox(manifest.name, manifest, 4_096)
+        from_inbox(signature.name, signature, 8_192)
+        run("/usr/bin/ssh-keygen", "-Y", "verify", "-f", str(ROOT / "allowed-signers"),
+            "-I", NAMESPACE, "-n", NAMESPACE, "-s", str(signature), data=manifest.read_bytes())
+        payload = json_read(manifest)
+        require(set(payload) == {"revision", "previous_revision", "sha256", "bytes", "expires"},
+                "Unexpected manifest fields")
+        revision, size, expires = payload["revision"], payload["bytes"], payload["expires"]
+        require(re.fullmatch(COMMIT, revision) and current["revision"] == payload["previous_revision"]
+                and revision != current["revision"], "Manifest does not target the running release")
+        require(type(expires) is int and time.time() < expires <= time.time() + 86_400,
+                "Release manifest has expired or exceeds 24 hours")
+        require(type(size) is int and 0 < size <= MAX_ARCHIVE and re.fullmatch(SHA256, payload["sha256"]),
+                "Invalid release archive identity")
+        require(os.statvfs(ROOT).f_bavail * os.statvfs(ROOT).f_frsize >= 12 * 1024 ** 3,
+                "Insufficient P100 disk space")
+        from_inbox(archive.name, archive, size)
+        with archive.open("rb") as data:
+            require(archive.stat().st_size == size and hashlib.file_digest(data, "sha256").hexdigest()
+                    == payload["sha256"], "Release archive does not match the signed manifest")
+        tag = "medical-vision-api:release-" + revision[:12]
+        validate_archive(archive, tag)
+        docker("load", "-i", str(archive), timeout=120)
+        candidate = image_meta(tag)
+        require(candidate["revision"] == revision, "Loaded image revision differs from the manifest")
+        return candidate
+
+
+def compose_up(image):
+    spec = json_read(ROOT / "compose-template.json")
+    spec["services"]["api"]["image"] = image["id"]
+    runtime = ROOT / "compose-active.json"
+    json_write(runtime, spec)
+    docker("compose", "--env-file", "/dev/null", "--project-directory", str(ROOT), "-p", PROJECT,
+           "-f", str(runtime), "up", "-d", "--no-deps", "--no-build", "--pull", "never",
+           "--wait", "--wait-timeout", "75", "api", timeout=100)
+
+
+def change(state, target, fallback, *, rollback=False):
+    require(db_state() == "0|0|0", "Vision has in-flight work")
+    if not rollback:
+        host_ready()
+    gateway_down = False
+    api_changed = False
+    journal = ROOT / "transaction.json"
+    json_write(journal, {"original": state, "target": target, "fallback": fallback})
+    try:
+        gateway_down = True
+        docker("stop", "-t", "10", GATEWAY)
+        with contextlib.closing(socket.socket()) as connection:
+            connection.settimeout(2)
+            require(connection.connect_ex(("127.0.0.1", 18181)) == errno.ECONNREFUSED,
+                    "Gateway port still accepts connections")
+        for _ in range(10):
+            if db_state() == "0|0|0":
+                break
+            time.sleep(2)
+        else:
+            raise ReleaseError("Vision work did not drain")
+        api_changed = True
+        compose_up(target)
+        docker_healthy(target, state["fixed"])
+        docker("start", GATEWAY)
+        host_ready()
+    except (Exception, KeyboardInterrupt):
+        if gateway_down:
+            if api_changed:
+                docker("stop", "-t", "10", GATEWAY)
+                compose_up(fallback)
+            docker_healthy(fallback, state["fixed"])
+            docker("start", GATEWAY)
+            try:
+                host_ready()
+            except Exception:
+                docker("stop", "-t", "10", GATEWAY)
+                raise
+        journal.unlink()
+        raise
+    json_write(ROOT / "state.json", {**state, "current": target, "previous": fallback})
+    journal.unlink()
+    print(f"Vision API healthy at {target['revision']} ({target['id']})")
+
+
+def install(public_key):
+    require(not ROOT.exists() and not INSTALLED.exists() and not SUDOERS.exists(),
+            "An installation already exists")
+    key = public_key.read_text().strip().split()
+    require(len(key) >= 2 and key[0] == "ssh-ed25519" and re.fullmatch(r"[A-Za-z0-9+/=]+", key[1]),
+            "Expected an Ed25519 public key")
+    require(pwd.getpwnam("cp").pw_uid not in (0, 10001), "Unexpected deployment account identity")
+    ROOT.mkdir(mode=0o700)
+    program = Path(__file__).read_bytes()
+    digest = hashlib.sha256(program).hexdigest()
+    commands = ", ".join(f"sha256:{digest} {INSTALLED} {verb}" for verb in ("check", "switch", "rollback"))
+    rules = f"cp ALL=(root) NOPASSWD: NOSETENV: {commands}\n"
+    try:
+        seal()
+        write(ROOT / "allowed-signers", f'{NAMESPACE} namespaces="{NAMESPACE}" ssh-ed25519 {key[1]}\n'.encode())
+        write(INSTALLED, program, mode=0o755)
+        preview = ROOT / "sudoers"
+        write(preview, rules.encode(), mode=0o440)
+        run("/usr/sbin/visudo", "-cf", str(preview))
+        write(SUDOERS, rules.encode(), mode=0o440)
+    except (Exception, KeyboardInterrupt):
+        SUDOERS.unlink(missing_ok=True)
+        INSTALLED.unlink(missing_ok=True)
+        for path in ROOT.iterdir():
+            path.unlink()
+        ROOT.rmdir()
+        raise
+    print("Installed check, switch, and rollback for the Vision API only.")
+
+
+def interrupted(_signum, _frame):
+    raise KeyboardInterrupt
+
+
+def main():
+    os.umask(0o077)
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, interrupted)
+    require(os.getuid() == 0 and socket.gethostname().split(".")[0] == "medical-imaging-p100",
+            "Use the Vision P100 root release entry")
+    args = sys.argv[1:]
+    if len(args) == 2 and args[0] == "install":
+        install(Path(args[1]))
+        return
+    require(args in (["check"], ["switch"], ["rollback"]), "Expected check, switch, or rollback")
+    require(Path(__file__) == INSTALLED, "Use the installed root-owned entry")
+    with (ROOT / "lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        state = json_read(ROOT / "state.json")
+        require(not (ROOT / "transaction.json").exists(), "Interrupted release needs a root operator")
+        current, previous = state["current"], state["previous"]
+        rollback = args == ["rollback"]
+        if rollback:
+            api, db, gateway = inspect_service()
+            require(api["Image"] == current["id"] and invariant(api, db, gateway) == state["fixed"],
+                    "Unexpected running image or production resources")
+        else:
+            docker_healthy(current, state["fixed"])
+            host_ready()
+        if args == ["check"]:
+            print(json.dumps({"revision": current["revision"], "image": current["id"],
+                              "schema": SCHEMA, "queued_running_pending": db_state(),
+                              "previous": previous["revision"] if previous else None}))
+            return
+        require(db_state() == "0|0|0", "Vision has in-flight work")
+        target = stage_image(current) if args == ["switch"] else previous
+        require(target is not None, "No previous API release is recorded")
+        require(image_meta(target["id"]) == target, "Target image no longer matches the release")
+        change(state, target, current, rollback=rollback)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ReleaseError, OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError, KeyboardInterrupt) as error:
+        print(f"Vision release stopped: {error}", file=sys.stderr)
+        sys.exit(1)
