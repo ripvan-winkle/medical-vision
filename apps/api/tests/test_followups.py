@@ -1124,6 +1124,13 @@ def test_vision_knowledge_signed_receipt_and_explicit_parent(ctx, record_propert
 
     mode = owner.get(root + "/followup-modes").json()
     assert mode["vision_knowledge"] and mode["modes"]["knowledge"] == "isolated"
+    ctx["app"].state.knowledge_submission_enabled = False
+    paused = owner.get(root + "/followup-modes").json()
+    assert paused["modes"] == {**mode["modes"], "knowledge": "not_configured"}
+    assert submit(root, first_wire["question"], first).status_code == 503
+    assert owner.get(root + "/record-followups").json()["items"] == []
+    assert not methods
+    ctx["app"].state.knowledge_submission_enabled = True
     other = f"/api/research-runs/{other_run}"
     assert "composer" not in owner.get(other + "/followup-modes").json()
     assert submit(other, first_wire["question"], first).status_code == 403
@@ -1150,7 +1157,9 @@ def test_vision_knowledge_signed_receipt_and_explicit_parent(ctx, record_propert
         finally:
             lose_receipt.set()
         assert sent.result(timeout=10).json()["created"] is True
+    ctx["app"].state.knowledge_submission_enabled = False
     assert submit(root, first_wire["question"], first).json()["created"] is False
+    ctx["app"].state.knowledge_submission_enabled = True
     row, = owner.get(root + "/record-followups").json()["items"]
     assert row["status"] == "awaiting_receipt" and row["operation_id"] == first
     params = {"base": "machine", "body_key": row["body_key"]}

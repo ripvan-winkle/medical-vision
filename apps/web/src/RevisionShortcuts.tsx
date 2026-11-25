@@ -4,7 +4,7 @@ import { useDraftMemory } from "./DraftMemory";
 import { request } from "./identity";
 import { RouteButton } from "./RouteButton";
 import { Button } from "./ui-contract/components";
-import { useLocation } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import { carryRecordList } from "./recordQuery";
 import type { RevisionList } from "./RevisionHistory";
 import "./report/history.css";
@@ -20,6 +20,7 @@ export function RevisionShortcuts({
 }) {
   const memory = useDraftMemory();
   const { search } = useLocation();
+  const navigate = useNavigate();
   const { active, owner, epoch, track } = memory ?? {};
   const [open, setOpen] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -37,8 +38,13 @@ export function RevisionShortcuts({
       signal: controller.signal,
     })
       .then(({ items }) => {
-        if (!controller.signal.aborted)
-          setResult({ scope, items: Array.isArray(items) ? items : null });
+        if (controller.signal.aborted) return;
+        if (Array.isArray(items) && items.length === 1) {
+          setOpen(false);
+          void navigate(carryRecordList(`${path}/history/${items[0].id}/report`, search), {
+            state: { reportFrom: carryRecordList(path, search) },
+          });
+        } else setResult({ scope, items: Array.isArray(items) ? items : null });
       })
       .catch((error) => {
         if (controller.signal.aborted) return;
@@ -50,7 +56,7 @@ export function RevisionShortcuts({
       controller.abort();
       untrack();
     };
-  }, [active, owner, open, runId, scope, track, onIdentityFailure]);
+  }, [active, owner, open, runId, scope, track, onIdentityFailure, navigate, path, search]);
 
   const current = active && owner && result?.scope === scope ? result : null;
   return (

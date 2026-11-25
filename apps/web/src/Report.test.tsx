@@ -125,7 +125,6 @@ it("binds the private image to the chosen check and waits for decoding before pr
     </MemoryRouter>,
   );
   await chooseAttempt(await screen.findByLabelText("检查尝试"), 2);
-  fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
   const button = await screen.findByRole("button", { name: "打印 / 另存 PDF" });
   expect((button as HTMLButtonElement).disabled).toBe(true);
   imageResponse.resolve(
@@ -173,7 +172,6 @@ it("discards a late private image when the session changes", async () => {
     </MemoryRouter>,
   );
   await chooseAttempt(await screen.findByLabelText("检查尝试"), 2);
-  fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
   await screen.findByText(/固定报告 · 人工 v1/);
   account = "owner-b";
   fireEvent.focus(window);
@@ -226,17 +224,15 @@ it("does not show a late image from a previously opened check", async () => {
   );
   const select = await screen.findByLabelText("检查尝试");
   await chooseAttempt(select, 1);
-  fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
   await screen.findByText(/状态：失败/);
-  fireEvent.click(screen.getByRole("button", { name: "报告设置" }));
+  fireEvent.click(await screen.findByRole("button", { name: "报告设置" }));
   const checkbox = () => screen.getByRole("checkbox", { name: "总体备注" }) as HTMLInputElement;
   fireEvent.click(checkbox());
   expect(checkbox().checked).toBe(false);
   await chooseAttempt(select, 2);
-  fireEvent.click(screen.getByRole("button", { name: "切换报告预览" }));
   await screen.findByText(/状态：已完成/);
   expect(screen.queryByRole("checkbox", { name: "总体备注" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "报告设置" }));
+  fireEvent.click(await screen.findByRole("button", { name: "报告设置" }));
   expect(checkbox().checked).toBe(true);
   const image = await screen.findByAltText("所选报告的保存影像");
   expect(image.getAttribute("src")).toBe("blob:second");
@@ -274,7 +270,6 @@ it("keeps the authorized report printable when its image is missing", async () =
     </MemoryRouter>,
   );
   await chooseAttempt(await screen.findByLabelText("检查尝试"), 2);
-  fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
   await screen.findByText(/报告影像不可用/);
   expect(screen.getByText(/固定报告 · 人工 v1/)).toBeTruthy();
   const button = screen.getByRole("button", { name: "打印 / 另存 PDF" });
@@ -310,7 +305,6 @@ it("shows an unavailable image state when the browser cannot decode it", async (
     </MemoryRouter>,
   );
   await chooseAttempt(await screen.findByLabelText("检查尝试"), 2);
-  fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
   const image = await screen.findByAltText("所选报告的保存影像");
   fireEvent.error(image);
   expect(await screen.findByText(/报告影像不可用/)).toBeTruthy();
@@ -364,12 +358,8 @@ it("opens from owned history, requires explicit choice and downloads the frozen 
   );
   const select = await screen.findByLabelText("检查尝试");
   expect(screen.getByText("请选择检查尝试")).toBeTruthy();
-  expect(
-    (screen.getByRole("button", { name: "打开报告预览" }) as HTMLButtonElement)
-      .disabled,
-  ).toBe(true);
+  expect(mock.mock.calls.some(([path]) => path.endsWith("/snapshot"))).toBe(false);
   await chooseAttempt(select, 2);
-  fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
   expect(await screen.findByText(/固定报告 · 人工 v1/)).toBeTruthy();
   const modal = screen.getByRole("dialog", { name: "报告预览" });
   expect(within(modal).getByText(/状态：已完成/)).toBeTruthy();
@@ -378,10 +368,6 @@ it("opens from owned history, requires explicit choice and downloads the frozen 
     ".report-json-preview pre",
   )?.textContent;
   expect(previewText).toContain('"attemptId": "check-1-2"');
-  await chooseAttempt(select, 1);
-  expect(modal.querySelector(".report-json-preview pre")?.textContent).toBe(
-    previewText,
-  );
   input.check!.status = "interrupted";
   input.revision.content.note = "changed after preview";
   fireEvent.click(screen.getByRole("button", { name: "下载 JSON" }));
@@ -425,9 +411,8 @@ it("retries a failed snapshot while keeping the selected attempt", async () => {
     </MemoryRouter>,
   );
   await chooseAttempt(await screen.findByLabelText("检查尝试"), 2);
-  fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
   expect(await screen.findByText(/报告读取失败/)).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
+  fireEvent.click(screen.getByRole("button", { name: "重试读取报告" }));
   expect(await screen.findByText(/固定报告 · 人工 v1/)).toBeTruthy();
   expect(calls).toBe(2);
 });
@@ -455,7 +440,6 @@ it("closes a direct report to its revision and discards a pending preview", asyn
   );
   const dialog = await screen.findByRole("dialog", { name: "报告预览" });
   await chooseAttempt(await within(dialog).findByLabelText("检查尝试"), 2);
-  fireEvent.click(within(dialog).getByRole("button", { name: "打开报告预览" }));
   expect(snapshotSignal?.aborted).toBe(false);
   fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
   expect(
@@ -485,7 +469,6 @@ it("clears the old account report and ignores a late snapshot after account chan
     </MemoryRouter>,
   );
   await chooseAttempt(await screen.findByLabelText("检查尝试"), 2);
-  fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
   account = "owner-b";
   fireEvent.focus(window);
   await screen.findByRole("button", { name: "owner-b的用户菜单" });
@@ -569,7 +552,6 @@ it("retains the fixed report after the print call fails and permits another try"
     </MemoryRouter>,
   );
   await chooseAttempt(await screen.findByLabelText("检查尝试"), 2);
-  fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
   await screen.findByText(/报告影像不可用/);
   fireEvent.click(screen.getByRole("button", { name: "打印 / 另存 PDF" }));
   expect(await screen.findByText("无法打开打印对话框，请重试。")).toBeTruthy();
@@ -599,12 +581,10 @@ it("keeps the opened report when another attempt is selected and switches only o
   );
   const select = await screen.findByLabelText("检查尝试");
   await chooseAttempt(select, 2);
-  fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
   await screen.findByText(/状态：已完成/);
-  fireEvent.click(screen.getByRole("button", { name: "报告设置" }));
+  fireEvent.click(await screen.findByRole("button", { name: "报告设置" }));
   await chooseAttempt(select, 1);
-  expect(screen.getByText(/状态：已完成/)).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "切换报告预览" }));
+  expect(screen.queryByText(/状态：已完成/)).toBeNull();
   expect(await screen.findByText(/状态：失败/)).toBeTruthy();
 });
 
@@ -638,7 +618,6 @@ it("surfaces an access failure without producing JSON and allows retry", async (
     </MemoryRouter>,
   );
   await chooseAttempt(await screen.findByLabelText("检查尝试"), 2);
-  fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
   await screen.findByText(/固定报告 · 人工 v1/);
   fireEvent.click(screen.getByRole("button", { name: "下载 JSON" }));
   expect(await screen.findByText(/下载未完成/)).toBeTruthy();
@@ -670,7 +649,6 @@ it("clears private preview after explicit logout", async () => {
     </MemoryRouter>,
   );
   await chooseAttempt(await screen.findByLabelText("检查尝试"), 2);
-  fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
   await screen.findByText(/固定报告 · 人工 v1/);
   fireEvent.click(screen.getByRole("button", { name: "owner-a的用户菜单" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "退出" }));
@@ -698,13 +676,9 @@ it("preserves the frozen report across successful same-account revalidation", as
     </MemoryRouter>,
   );
   await chooseAttempt(await screen.findByLabelText("检查尝试"), 2);
-  fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
   await screen.findByText(/固定报告 · 人工 v1/);
-  fireEvent.click(screen.getByRole("button", { name: "报告设置" }));
-  await chooseAttempt(screen.getByLabelText("检查尝试"), 1);
   fireEvent.focus(window);
   expect(await screen.findByText(/固定报告 · 人工 v1/)).toBeTruthy();
-  expect(screen.getByText("尝试 1 · 失败")).toBeTruthy();
   expect(screen.getByText(/状态：已完成/)).toBeTruthy();
   expect(snapshots).toBe(1);
 });
@@ -758,7 +732,6 @@ it("clears the snapshot if report access is revoked during same-account revalida
     </MemoryRouter>,
   );
   await chooseAttempt(await screen.findByLabelText("检查尝试"), 2);
-  fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
   await screen.findByText(/固定报告 · 人工 v1/);
   fireEvent.focus(window);
   expect(await screen.findByText(/访问权限已变化/)).toBeTruthy();
@@ -819,22 +792,18 @@ it("constrains report and history content while retaining full selected time and
   expect(historyLayout.style.overflowWrap).toBe("anywhere");
   expect(historyLayout.textContent).toContain(input.revision.content.note);
   fireEvent.click(screen.getByRole("link", { name: "选择检查并预览报告" }));
-  const select = await screen.findByLabelText("检查尝试");
   const reportLayout = container.querySelector(".report-layout") as HTMLElement;
   expect(reportLayout.style.minWidth).toBe("0px");
   expect(reportLayout.style.maxWidth).toBe("100%");
   expect(reportLayout.style.overflowWrap).toBe("anywhere");
-  expect(select.closest(".report-attempt-select")).toBeTruthy();
-  await chooseAttempt(select, 2);
-  expect(screen.getByText(value => value.includes(timestamp), {selector: "p"})).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
   await screen.findByText(/固定报告 · 人工 v1/);
+  expect(screen.getAllByText(value => value.includes(timestamp), {selector: "p"}).length).toBeGreaterThan(0);
   expect(reportLayout.textContent).toContain(inputHash);
   expect(reportLayout.textContent).toContain(savedHash);
   expect(reportLayout.textContent).toContain(longAttempt);
   expect(reportLayout.textContent).toContain(input.revision.content.note);
   expect(screen.getByRole("button", { name: "下载 JSON" })).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "报告设置" }));
+  fireEvent.click(await screen.findByRole("button", { name: "报告设置" }));
   expect(screen.getByRole("link", { name: "返回历史版本" })).toBeTruthy();
 });
 
@@ -862,7 +831,6 @@ it("keeps the open snapshot and its selection after the print callback returns w
   const select = await screen.findByLabelText("检查尝试");
   const dialog = within(screen.getByRole("dialog", { name: "报告预览" }));
   await chooseAttempt(select, 2);
-  fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
   await dialog.findByText(/状态：已完成/);
   expect(dialog.queryByRole("checkbox", { name: "五项结果" })).toBeNull();
   fireEvent.click(dialog.getByRole("button", { name: "报告设置" }));
@@ -887,7 +855,6 @@ it("keeps the open snapshot and its selection after the print callback returns w
   expect(dialog.getByLabelText("A4 纸张预览")).toBeTruthy();
   fireEvent.click(dialog.getByRole("button", { name: "返回栏目设置" }));
   expect(note.checked).toBe(false);
-  await chooseAttempt(select, 1);
   fireEvent.click(screen.getByRole("button", { name: "打印 / 另存 PDF" }));
   await waitFor(() => expect(printer).toHaveBeenCalledTimes(1));
   expect(
@@ -908,9 +875,8 @@ it("keeps the open snapshot and its selection after the print callback returns w
   expect(await screen.findByRole("heading", { name: "历史版本 · 人工 v1" })).toBeTruthy();
   fireEvent.click(screen.getByRole("link", { name: "选择检查并预览报告" }));
   await chooseAttempt(await screen.findByLabelText("检查尝试"), 2);
-  fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
   await screen.findByText(/状态：已完成/);
-  fireEvent.click(screen.getByRole("button", { name: "报告设置" }));
+  fireEvent.click(await screen.findByRole("button", { name: "报告设置" }));
   expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "总体备注" }).checked).toBe(true);
 });
 
@@ -928,15 +894,15 @@ it("returns from a selected report through its historical version to the applied
     if (path.endsWith("/revisions/revision-1")) return ok(history());
     if (path.endsWith("/report/attempts")) return ok(attempts);
     if (path.endsWith("/check-1-2/snapshot")) return ok(fixture());
-    return ok({}, 404);
+    return path.endsWith("/image") ? ok({}, 410) : ok({}, 404);
   });
   vi.stubGlobal("fetch", mock);
   render(<MemoryRouter initialEntries={["/records?q=%E5%90%8C%E5%90%8D&source=upload"]}><App /></MemoryRouter>);
   fireEvent.click(await screen.findByRole("link", { name: /同名记录 的缩略图/ }));
   fireEvent.click(await screen.findByRole("link", { name: "选择检查并预览报告" }));
   await chooseAttempt(await screen.findByLabelText("检查尝试"), 2);
-  fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
   await screen.findByText(/固定报告 · 人工 v1/);
+  fireEvent.click(await screen.findByRole("button", { name: "报告设置" }));
   fireEvent.click(screen.getByRole("link", { name: "返回历史版本" }));
   const back = await screen.findByRole("button", { name: "返回影像记录" });
   fireEvent.click(back);
@@ -962,7 +928,6 @@ it("does not print if report access is revoked and clears the preview", async ()
     </MemoryRouter>,
   );
   await chooseAttempt(await screen.findByLabelText("检查尝试"), 2);
-  fireEvent.click(screen.getByRole("button", { name: "打开报告预览" }));
   await screen.findByText(/固定报告 · 人工 v1/);
   const printButton = screen.getByRole("button", {
     name: "打印 / 另存 PDF",
@@ -984,18 +949,46 @@ it.each(["completed", "interrupted"])("preselects only a lone completed Check (%
   });
   vi.stubGlobal("fetch", mock);
   render(<MemoryRouter initialEntries={["/runs/run-a/history/revision-1/report"]}><App /></MemoryRouter>);
-  const open = await screen.findByRole<HTMLButtonElement>("button", { name: "打开报告预览" });
-  expect(mock.mock.calls.some(([path]) => path.endsWith("/snapshot"))).toBe(false);
+  await screen.findByLabelText("检查尝试");
   if (status === "interrupted") {
-    expect(open.disabled).toBe(true);
     expect(screen.queryByText(/已预选/)).toBeNull();
+    expect(mock.mock.calls.some(([path]) => path.endsWith("/snapshot"))).toBe(false);
     return;
   }
-  expect(screen.getByText(/已预选人工 v1 · Check 2 · 已完成/)).toBeTruthy();
-  expect(open.disabled).toBe(false);
-  fireEvent.click(open);
   await screen.findByText(/固定报告 · 人工 v1/);
   expect(mock.mock.calls.some(([path]) => path.endsWith("/check-1-2/snapshot"))).toBe(true);
+});
+
+it("opens an explicit Check from a direct link and drops it when switching versions", async () => {
+  const next = reportFixture(2, 2);
+  next.selection.runId = "run-a";
+  next.selection.revisionId = "revision-2";
+  const paths: string[] = [];
+  const mock = vi.fn((path: string) => {
+    if (path === "/api/auth/me") return ok(user("owner-a"));
+    if (path.endsWith("/revisions")) return ok({ items: [
+      { id: "revision-2", number: 2 }, { id: "revision-1", number: 1 },
+    ] });
+    if (path.endsWith("/revision-1/report/attempts")) return ok(attempts);
+    if (path.endsWith("/revision-2/report/attempts"))
+      return ok({ items: [{ ...attempts.items[1], id: next.selection.attemptId }] });
+    if (path.endsWith("/snapshot")) {
+      paths.push(path);
+      return ok(path.includes("/revision-1/") ? fixture() : next);
+    }
+    return path.endsWith("/image") ? ok({}, 410) : ok({}, 404);
+  });
+  vi.stubGlobal("fetch", mock);
+  render(<MemoryRouter initialEntries={["/runs/run-a/history/revision-1/report?check=check-1-2"]}><App /></MemoryRouter>);
+  await screen.findByText("固定报告 · 人工 v1");
+  fireEvent.click(await screen.findByRole("button", { name: "报告设置" }));
+  fireEvent.click(await screen.findByRole("link", { name: "人工 v2" }));
+  await screen.findByText("固定报告 · 人工 v2");
+  expect(paths).toEqual([
+    expect.stringContaining("/revision-1/report/attempts/check-1-2/snapshot"),
+    expect.stringContaining(`/revision-2/report/attempts/${next.selection.attemptId}/snapshot`),
+  ]);
+  expect(screen.queryByText("固定报告 · 人工 v1")).toBeNull();
 });
 
 it.each([false, true])("rereads an empty Check list and respects explicit selection (multiple: %s)", async multiple => {
@@ -1013,13 +1006,12 @@ it.each([false, true])("rereads an empty Check list and respects explicit select
   render(<MemoryRouter initialEntries={["/runs/run-a/history/revision-1/report"]}><App /></MemoryRouter>);
   await screen.findByText(/此版本没有可用的检查尝试/);
   fireEvent.click(screen.getByRole("button", { name: "重新读取检查" }));
-  const open = await screen.findByRole<HTMLButtonElement>("button", { name: "打开报告预览" });
+  const select = await screen.findByLabelText("检查尝试");
   expect(reads).toBe(2);
-  expect(mock.mock.calls.some(([path]) => path.endsWith("/snapshot"))).toBe(false);
-  expect(open.disabled).toBe(multiple);
-  if (multiple) await chooseAttempt(screen.getByLabelText("检查尝试"), 2);
-  else expect(screen.getByText(/已预选人工 v1 · Check 2/)).toBeTruthy();
-  fireEvent.click(open);
+  if (multiple) {
+    expect(mock.mock.calls.some(([path]) => path.endsWith("/snapshot"))).toBe(false);
+    await chooseAttempt(select, 2);
+  }
   await screen.findByText(/固定报告 · 人工 v1/);
   expect(mock.mock.calls.some(([path]) => path.endsWith("/check-1-2/snapshot"))).toBe(true);
 });
@@ -1042,7 +1034,6 @@ it("keeps the reviewed item and its source sentence first with other fields avai
     return ok({}, 404);
   }));
   render(<MemoryRouter initialEntries={["/runs/run-a/history/revision-1/report"]}><App /></MemoryRouter>);
-  fireEvent.click(await screen.findByRole("button", { name: "打开报告预览" }));
   await screen.findByText("已复核 1/5");
   const reportContent = await screen.findByLabelText("报告内容");
   expect(reportContent.querySelector(".report-review-passage")?.textContent)
@@ -1070,8 +1061,10 @@ it("does not replace a manually chosen Check with a different lone completed Che
   vi.stubGlobal("fetch", mock);
   render(<MemoryRouter initialEntries={["/runs/run-a/history/revision-1/report"]}><App /></MemoryRouter>);
   await chooseAttempt(await screen.findByLabelText("检查尝试"), 1);
+  await screen.findByText(/访问权限已变化/);
   fireEvent.click(screen.getByRole("button", { name: "重新读取检查" }));
   await screen.findByText("之前选择的检查已不可用，请重新选择。");
-  expect(screen.getByRole<HTMLButtonElement>("button", { name: "打开报告预览" }).disabled).toBe(true);
-  expect(mock.mock.calls.some(([path]) => path.endsWith("/snapshot"))).toBe(false);
+  expect(mock.mock.calls.filter(([path]) => path.endsWith("/snapshot")).map(([path]) => path)).toEqual([
+    expect.stringContaining("/check-1-1/snapshot"),
+  ]);
 });

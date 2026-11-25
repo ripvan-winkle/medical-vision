@@ -550,7 +550,7 @@ it("keeps local sending available when the knowledge mode is unconfigured and sh
   fireEvent.click(screen.getByRole("button", { name: "使用生成服务" }));
   expect(await screen.findByText("当前为隔离测试服务。")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "知识增强" }));
-  expect(screen.getByText(/通用检索服务尚未配置/)).toBeTruthy();
+  expect(screen.getByText("知识增强未启用")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "依据与检索详情" })).toBeNull();
   fireEvent.click(await screen.findByRole("button", { name: "查看 E4 气胸的依据" }));
   fireEvent.change(screen.getByRole("textbox", { name: "输入问题" }), { target: { value: "核对 E4" } });
@@ -652,7 +652,7 @@ it("keeps basis, suggestions and submission aligned after switching E3 to E4", a
   expect(sent).toEqual([{ base: "machine", body_key: "machine:key", reference: "E4", question: "E4 的分数和来源是什么？" }]);
 });
 
-it("uses one switch for new Qwen submissions and retains a draft when retrieval is unavailable", async () => {
+it("keeps ordinary Qwen usable and retains a draft when retrieval is unavailable", async () => {
   const { MemoryRouter } = await import("react-router");
   const binding = { run_id: "run-1", base: "machine", body_key: "machine:key", label: "机器原稿" };
   const sent: { operation: string; payload: Record<string, unknown> }[] = [];
@@ -686,11 +686,11 @@ it("uses one switch for new Qwen submissions and retains a draft when retrieval 
   fireEvent.click(screen.getByRole("button", { name: "E2 心影增大" }));
   fireEvent.change(input, { target: { value: question } });
   fireEvent.click(toggle);
-  expect(screen.getByText(/知识增强服务尚未配置/)).toBeTruthy();
+  expect(screen.getByText("知识增强未启用")).toBeTruthy();
+  expect((toggle as HTMLButtonElement).disabled).toBe(true);
   expect(input.value).toBe(question);
-  expect(screen.getByRole<HTMLButtonElement>("button", { name: "发送问题" }).disabled).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "发送问题" }).disabled).toBe(false);
   expect(sent).toHaveLength(0);
-  fireEvent.click(toggle);
   fireEvent.click(screen.getByRole("button", { name: "发送问题" }));
   await screen.findByText("隔离回答。");
   expect(sent).toHaveLength(1);
@@ -700,6 +700,37 @@ it("uses one switch for new Qwen submissions and retains a draft when retrieval 
   expect(screen.getByText("来源 · Qwen")).toBeTruthy();
   expect(screen.getByText("隔离回答。")).toBeTruthy();
   expect(sent).toHaveLength(1);
+});
+
+it("rechecks knowledge availability and keeps a selected question when authorization changes", async () => {
+  const { MemoryRouter } = await import("react-router");
+  const binding = { run_id: "run-1", base: "machine", body_key: "machine:key", label: "机器原稿" };
+  let checks = 0;
+  const mock = vi.fn((url: string, options?: RequestInit) => {
+    if (url.endsWith("/followup-modes")) {
+      checks++;
+      return checks === 1 ? json({}, 503) : json({
+        run_id: "run-1", composer: "five-label-v1",
+        modes: { qwen: "ready", knowledge: checks === 2 ? "ready" : "approval_required" },
+      });
+    }
+    if (url.endsWith("/record-followups")) return json({ record_id: "record", items: [], next_cursor: null });
+    if (url.endsWith("/revisions")) return json({ items: [], next_cursor: null });
+    return json({ ...binding, items: [] });
+  });
+  vi.stubGlobal("fetch", mock);
+  render(<MemoryRouter><Followups {...props} recordId="record" /></MemoryRouter>);
+  await screen.findByText("暂时无法读取知识增强状态");
+  const input = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "输入问题" });
+  fireEvent.change(input, { target: { value: "肺不张是什么意思？" } });
+  fireEvent.click(screen.getByRole("button", { name: "重试核对" }));
+  await screen.findByText("知识增强可用");
+  fireEvent.click(screen.getByRole("button", { name: "知识增强" }));
+  fireEvent.click(screen.getByRole("button", { name: "重新读取会话" }));
+  await screen.findByText("本次记录未获知识增强许可");
+  expect(input.value).toBe("肺不张是什么意思？");
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "发送问题" }).disabled).toBe(true);
+  expect(mock.mock.calls.some(([, options]) => options?.method === "POST")).toBe(false);
 });
 
 it("shows Qwen terminology separately from local image scores and keeps the term order", async () => {
@@ -761,11 +792,11 @@ it("shows unavailable modes before input and submits current-image measurement l
   expect(await screen.findByText(/本轮|当前模式尚无有效发送许可/, { selector: "p[role=status]" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "改用本机回答" })).toBeTruthy();
   fireEvent.click(toggle);
-  expect(await screen.findByText(/知识增强服务尚未配置/)).toBeTruthy();
+  expect(await screen.findByText("知识增强未启用")).toBeTruthy();
   const question = "那这张有多大？";
   fireEvent.change(screen.getByRole("textbox", { name: "输入问题" }), { target: { value: question } });
   expect(screen.getByText("本轮尺寸问题由本机资料与规则核对。")).toBeTruthy();
-  expect(toggle.getAttribute("aria-pressed")).toBe("true");
+  expect(toggle.getAttribute("aria-pressed")).toBe("false");
   fireEvent.click(screen.getByRole("button", { name: "发送问题" }));
   await waitFor(() => expect(posts).toEqual([{ question, base: "machine", body_key: "machine:key" }]));
 });

@@ -2,7 +2,7 @@ import { ReportDetail } from "./report/ReportDetail";
 import { hasReviewOpinion, reviewPassage } from "./Review";
 import { SavedReading, SavedReviewBinding } from "./report/SavedReading";
 import { SummaryList, summaryItemLabel } from "./SummaryList";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
   exportSnapshot, fullPresentation, presentationKey, reportSections,
   type ReportPresentation, type ReportSection,
@@ -13,6 +13,7 @@ import { Checkbox, Modal, Select } from "antd";
 import { useDraftMemory, blocksRevisionRead } from "./DraftMemory";
 import { request } from "./identity";
 import { RouteButton } from "./RouteButton";
+import type { RevisionList } from "./RevisionHistory";
 import { carryRecordList } from "./recordQuery";
 import { ResultOverviewCard } from "./ResultOverview";
 import {
@@ -66,6 +67,14 @@ export function Report({
       revisionId={revisionId!}
       returnToVersion={returnToVersion}
       returnToRun={returnToRun}
+      checkId={new URLSearchParams(location.search).get("check")}
+      onSelectCheck={id => {
+        const params = new URLSearchParams(location.search);
+        params.set("check", id);
+        void navigate({ pathname: location.pathname, search: params.toString() }, {
+          replace: true, state: location.state,
+        });
+      }}
       onIdentityFailure={onIdentityFailure}
       onClose={() => {
         if (canGoBack) void navigate(-1);
@@ -79,6 +88,8 @@ function ReportView({
   revisionId,
   returnToVersion,
   returnToRun,
+  checkId,
+  onSelectCheck,
   onIdentityFailure,
   onClose,
 }: {
@@ -86,6 +97,8 @@ function ReportView({
   revisionId: string;
   returnToVersion: string;
   returnToRun: string;
+  checkId: string | null;
+  onSelectCheck: (id: string) => void;
   onIdentityFailure: (reason: "401" | "503") => void;
   onClose: () => void;
 }) {
@@ -94,7 +107,6 @@ function ReportView({
   const blocked = blocksRevisionRead(memory, runId);
   const [attempts, setAttempts] = useState<Attempt[] | null>(null);
   const [attemptScope, setAttemptScope] = useState("");
-  const [manualSelection, setSelected] = useState("");
   const [formalNumber, setFormalNumber] = useState<number>();
   const [attemptPickerOpen, setAttemptPickerOpen] = useState(false);
   const [report, setReport] = useState<{
@@ -105,6 +117,9 @@ function ReportView({
   const [presentation, setPresentation] = useState<{key: string; data: ReportPresentation} | null>(null);
   const [paperPreview, setPaperPreview] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [versions, setVersions] = useState<{owner: string; epoch: number; items: RevisionList["items"] | null}>();
+  const [versionsRetry, setVersionsRetry] = useState(0);
+  const { search } = useLocation();
   const paper = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (report) paper.current?.scrollIntoView?.({ block: "start" });
@@ -113,6 +128,8 @@ function ReportView({
   presentationRef.current = presentation;
   const [message, setMessage] = useState("");
   const [reload, setReload] = useState(0);
+  const [snapshotRetry, setSnapshotRetry] = useState(0);
+  const [snapshotFailed, setSnapshotFailed] = useState(false);
   const [imageRetry, setImageRetry] = useState(0);
   const [busy, setBusy] = useState(false);
   const [image, setImage] = useState<{
@@ -129,10 +146,27 @@ function ReportView({
   reportRef.current = report;
   const root = `/api/research-runs/${runId}/revisions/${revisionId}/report`;
   useEffect(() => {
+    if (!settingsOpen || !active || !owner || blocked) return;
+    const controller = new AbortController();
+    const untrack = track(controller);
+    void request<RevisionList>(`/api/research-runs/${runId}/revisions`, { signal: controller.signal })
+      .then(({ items }) => {
+        if (!controller.signal.aborted) setVersions({ owner, epoch, items: Array.isArray(items) ? items : null });
+      })
+      .catch(error => {
+        if (controller.signal.aborted) return;
+        if (error instanceof Error && error.message === "401") onIdentityFailure("401");
+        else setVersions({ owner, epoch, items: null });
+      });
+    return () => {
+      controller.abort();
+      untrack();
+    };
+  }, [settingsOpen, active, owner, epoch, blocked, runId, track, versionsRetry, onIdentityFailure]);
+  useEffect(() => {
     setAttempts(null);
     if (reportOwner.current !== owner) {
       setReport(null);
-      setSelected("");
     }
     reportOwner.current = owner;
     setMessage("");
@@ -243,26 +277,20 @@ function ReportView({
     attemptScope === JSON.stringify([owner, epoch]) ? attempts : null;
   const defaultAttempt = scopedAttempts?.length === 1 && scopedAttempts[0].status === "completed"
     ? scopedAttempts[0] : undefined;
-  const pinnedAttempt = manualSelection || (report?.owner === owner ? report.data.binding.attemptId : null);
-  const selectedAttempt = pinnedAttempt
-    ? scopedAttempts?.find(attempt => attempt.id === pinnedAttempt)
+  const selectedAttempt = checkId !== null
+    ? scopedAttempts?.find(attempt => attempt.id === checkId)
     : defaultAttempt;
-  async function openReport() {
-    const selected = selectedAttempt?.id;
-    const signal = life.current?.signal;
-    if (
-      !signal ||
-      signal.aborted ||
-      !selected ||
-      !owner ||
-      inFlight.current !== null
-    )
-      return;
+  const selectedId = selectedAttempt?.id;
+  const openReport = useEffectEvent(async (selected: string, signal: AbortSignal) => {
+    if (signal.aborted || !owner) return;
+    if (report?.owner === owner && report.data.binding.attemptId === selected && !snapshotFailed) return;
     const n = ++generation.current;
     inFlight.current = n;
+    setReport(null);
     setAttemptPickerOpen(false);
     setBusy(true);
     setMessage("");
+    setSnapshotFailed(false);
     try {
       const input = await request<ReportInput>(
         `${root}/attempts/${encodeURIComponent(selected)}/snapshot`,
@@ -285,6 +313,7 @@ function ReportView({
           text ? [[reference, reviewPassage(text, input.revision.source.result_reading?.common_original_limitation)] as const] : []),
       );
       setReport({ owner, data, reviewedPassages });
+      if (checkId === null) onSelectCheck(selected);
     } catch (e) {
       if (!signal.aborted && generation.current === n) {
         if (e instanceof Error && e.message === "401") onIdentityFailure("401");
@@ -294,13 +323,29 @@ function ReportView({
         ) {
           setReport(null);
           setMessage("访问权限已变化，请返回历史重新核对。");
-        } else setMessage("报告读取失败，已保留当前预览，请重试。");
+        } else {
+          setMessage("报告读取失败，请重试。");
+          setSnapshotFailed(true);
+        }
       }
     } finally {
       if (inFlight.current === n) inFlight.current = null;
       if (!signal.aborted && generation.current === n) setBusy(false);
     }
-  }
+  });
+  useEffect(() => {
+    if (!active || !owner || blocked || !selectedId) {
+      setBusy(false);
+      return;
+    }
+    const controller = new AbortController();
+    const untrack = track(controller);
+    void openReport(selectedId, controller.signal);
+    return () => {
+      controller.abort();
+      untrack();
+    };
+  }, [active, owner, epoch, blocked, selectedId, snapshotRetry, track]);
   async function exportReport(action: "json" | "print") {
     const signal = life.current?.signal,
       frozen = reportRef.current,
@@ -375,7 +420,8 @@ function ReportView({
     }
   }
   const visible =
-    active && owner && scopedAttempts !== null && report?.owner === owner
+    active && !blocked && owner && !snapshotFailed && selectedId && report?.owner === owner &&
+        report.data.binding.attemptId === selectedId
       ? report.data
       : null;
   const visibleImage =
@@ -386,6 +432,7 @@ function ReportView({
     visibleImage.state === "decoding";
   const layout = visible && owner && presentation?.key === presentationKey(owner,visible) ? presentation : null;
   const shown = visible && layout ? exportSnapshot(visible,layout.data) : null;
+  const scopedVersions = versions?.owner === owner && versions?.epoch === epoch ? versions : undefined;
   function showSection(section: ReportSection) {
     return layout?.data.sections.includes(section) ?? false;
   }
@@ -494,8 +541,10 @@ function ReportView({
             {message && (
               <div className="report-screen-feedback">
                 <Alert type="error" showIcon title={message} />
+                {snapshotFailed && <Button onClick={() => setSnapshotRetry(value => value + 1)}>重试读取报告</Button>}
               </div>
             )}
+            {busy && !report && <p role="status">正在读取报告正文…</p>}
             <div className={visible && layout && shown ? "report-print-content" : undefined} ref={paper}
               aria-label={visible && layout && shown ? paperPreview ? "A4 纸张预览" : "报告内容" : undefined}>
               {visible && layout && shown && <SurfaceCard title={`固定报告 · 人工 v${visible.revision.number}`}>
@@ -521,6 +570,19 @@ function ReportView({
               </RouteButton>
             </div>
             <SurfaceCard title="选择版本检查" className="report-controls">
+              {settingsOpen && <div className="report-route-actions">
+                <span>报告版本</span>
+                {!scopedVersions ? <span role="status">正在读取已保存版本…</span>
+                  : scopedVersions.items === null ? <Button onClick={() => {
+                    setVersions(undefined);
+                    setVersionsRetry(value => value + 1);
+                  }}>重试读取版本</Button>
+                  : scopedVersions.items.map(item => item.id === revisionId
+                    ? <span key={item.id} aria-current="true">人工 v{item.number}（当前）</span>
+                    : <RouteButton key={item.id} to={carryRecordList(
+                      `/runs/${runId}/history/${item.id}/report`, search
+                    )}>人工 v{item.number}</RouteButton>)}
+              </div>}
               {!scopedAttempts ? (
                 <>
                   <p role="status">
@@ -551,7 +613,7 @@ function ReportView({
                       open={attemptPickerOpen && !paperPreview && !busy}
                       onOpenChange={setAttemptPickerOpen}
                       onChange={value => {
-                        setSelected(value);
+                        onSelectCheck(value);
                         setAttemptPickerOpen(false);
                       }}
                       disabled={busy}
@@ -563,19 +625,15 @@ function ReportView({
                       }))}
                     />
                     <Button disabled={busy} onClick={() => setReload((n) => n + 1)}>重新读取检查</Button>
-                    <Button
-                      disabled={!selectedAttempt || busy}
-                      onClick={() => void openReport()}
-                    >
-                      {visible ? "切换报告预览" : "打开报告预览"}
-                    </Button>
                   </div>
                   {scopedAttempts.length === 1 && ["queued", "running"].includes(scopedAttempts[0].status) && (
                     <p role="status">Check {scopedAttempts[0].attempt} · {status[scopedAttempts[0].status]}。完成后可重新读取检查。</p>
                   )}
-                  {pinnedAttempt && !selectedAttempt && <p role="status">之前选择的检查已不可用，请重新选择。</p>}
+                  {checkId !== null && !selectedAttempt && <p role="status">之前选择的检查已不可用，请重新选择。</p>}
+                  {checkId === null && !selectedAttempt && scopedAttempts.length > 1 &&
+                    <p role="status">此版本有多次检查，请选择一次检查以打开报告。</p>}
                   {selectedAttempt && (
-                    <p>{pinnedAttempt ? "所选" : "已预选"}{formalNumber ? `人工 v${formalNumber}` : `正式版本 ${revisionId}`}
+                    <p>{checkId !== null ? "所选" : "已预选"}{formalNumber ? `人工 v${formalNumber}` : `正式版本 ${revisionId}`}
                       {" · "}Check {selectedAttempt.attempt} · {status[selectedAttempt.status] ?? "未知"}</p>
                   )}
                   {selectedAttempt && (

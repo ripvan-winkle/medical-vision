@@ -792,17 +792,10 @@ function RunResultForId({
             </Drawer>
             {!displayProgress && <div className="research-status">
               <StatusTag status={stageTone(run.status)}>{statuses[run.status] || run.status}</StatusTag>
-              <span>
-                {reviewOpen
-                  ? "人工复核已打开"
-                  : explanation
-                    ? "机器原稿"
-                    : "机器原稿未就绪"}{" "}
-                ·{" "}
-                {run.evidence?.is_synthetic
-                  ? "合成测试替身结果，仅验证流程"
-                  : "研究结果"}
-              </span>
+              <strong>{run.evidence ? `模型已给出 ${evidenceItems.filter(item => item.score !== null).length}/5 项分数`
+                : "本次尚无模型分数"}</strong>
+              <span>{explanation ? `机器说明：${sourceLabel}` : "机器说明尚未就绪"}</span>
+              {run.evidence?.is_synthetic && <span>合成测试替身结果，仅验证流程</span>}
               {reviewOriginals && (
                 <span>
                   {tentative ? editingNotice : draftStatus}
@@ -811,6 +804,7 @@ function RunResultForId({
               )}
             </div>}
             {!displayProgress && run.stages.length > 0 && (
+              <Disclosure label="查看处理与核对详情">
               <div className="research-stages" aria-label="运行阶段">
                 {run.stages.map((stage) => (
                   <StatusTag key={stage.name} status={stageTone(stage.status)}>
@@ -819,6 +813,8 @@ function RunResultForId({
                   </StatusTag>
                 ))}
               </div>
+              <Button size="small" onClick={() => setDetails("checks")}>查看工程核对</Button>
+              </Disclosure>
             )}
             {checkOnlyFailure && reviewOriginals && (
               <Alert
@@ -826,6 +822,19 @@ function RunResultForId({
                 showIcon
                 title="本次运行的工程核对失败；仍可人工复核与保存。正式版本检查另行执行。"
               />
+            )}
+            {!displayProgress && reviewOriginals && tab === "explanation" && (
+              <div className="research-status" aria-label="研究结果下一步">
+                <Button size="small" onClick={() => {
+                  setTabsCollapsed(false);
+                  setTab("followups");
+                  requestAnimationFrame(() => document.getElementById("followup-question")?.focus());
+                }}>针对结果追问</Button>
+                <Button size="small" onClick={() => {
+                  setTabsCollapsed(false);
+                  viewResults(true);
+                }}>复核并保存版本</Button>
+              </div>
             )}
             <div className="confirm-layout research-main">
               <div className="run-inline-image">

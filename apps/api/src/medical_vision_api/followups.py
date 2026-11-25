@@ -546,7 +546,8 @@ def list_turns(run_id: uuid.UUID, request: Request, base: str = "machine", histo
 
 
 def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expected_key=None,
-           reference=None, quotes=(), mode="local", services=None, generation_contract=None, parent=None):
+           reference=None, quotes=(), mode="local", services=None, generation_contract=None, parent=None,
+           knowledge_submission_enabled=True):
     scope = context(conn, run_id, user["id"], base)
     if expected_key is not None and expected_key != scope["key"]:
         raise HTTPException(409, "正文已变化，请重新选择")
@@ -609,6 +610,8 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
         if prior["fingerprint"] != fingerprint:
             raise HTTPException(409, "操作标识与请求不一致")
         return scope, prior["id"], False, None, question
+    if mode == "knowledge" and not knowledge_submission_enabled:
+        raise HTTPException(503, "知识增强未启用")
     outbound_question = question
     public_intent = None
     local_only = None
@@ -914,7 +917,8 @@ def execute(
         with request.app.state.engine.begin() as conn:
             scope, turn_id, created, previous, question = submit(
                 conn, user, run_id, base, question, operation_id, retry_id, expected_key, reference, quotes,
-                mode, services, generation_contract, parent
+                mode, services, generation_contract, parent,
+                knowledge_submission_enabled=getattr(request.app.state, "knowledge_submission_enabled", True),
             )
         generation = scope.get("generation") or {}
         if created and vision_knowledge.MARKER in generation:
@@ -1220,7 +1224,9 @@ def followup_modes(run_id: uuid.UUID, request: Request):
     modes = {}
     new_knowledge = vision_knowledge.scoped_client(services, owner, run_id)
     for mode in ("qwen", "knowledge"):
-        if mode == "knowledge" and services and services.vision_knowledge:
+        if mode == "knowledge" and not getattr(request.app.state, "knowledge_submission_enabled", True):
+            modes[mode] = "not_configured"
+        elif mode == "knowledge" and services and services.vision_knowledge:
             if not targeted:
                 modes[mode] = "approval_required" if services.private_learning_only else "not_configured"
             elif not new_knowledge or not (

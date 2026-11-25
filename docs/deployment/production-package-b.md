@@ -57,7 +57,7 @@ docker compose -f deployment/production/compose.yaml run --rm --no-deps api pyth
 
 直连 Qwen 的 `config.json` 写入 `{"qwen_env_file":"/run/vision-followups/qwen.env"}`。私有 `qwen.env` 采用既有的 `VISION_EXPLAINER_BASE_URL`、`VISION_EXPLAINER_MODEL`、`VISION_EXPLAINER_API_KEY` 三项。配置和调用路径独立于整图解释。可选的 `revoked_owners_file` 指向包含 `owners` UUID 数组的私有 JSON。本人获准内置样例只发通用教学内容。当前影像和适用范围之外的问题由本机规则处理。
 
-启用知识增强时，在同一个 `config.json` 增加以下字段。域名由运维替换为从 Vision API 容器可达的 Medical LLM 专用 TLS 入口。需要私有 CA 时，保留 `knowledge_ca_file` 并挂载 PEM，其他情况下省略该字段并使用系统信任链。
+配置知识增强时，在同一个 `config.json` 增加以下字段。域名由运维替换为从 Vision API 容器可达的 Medical LLM 专用 TLS 入口。需要私有 CA 时，保留 `knowledge_ca_file` 并挂载 PEM，其他情况下省略该字段并使用系统信任链。v0.55 生产 API 的 `VISION_KNOWLEDGE_SUBMISSION_ENABLED` 默认是 `0`，保留已配置身份对原回执和原文的读取能力。只有获准开启新知识请求的生产发布才设置为 `1`，并核对实际入站及用户许可。
 
 ```json
 {

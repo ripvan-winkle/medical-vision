@@ -189,7 +189,8 @@ export function Followups({
   const [mode, setMode] = useState<GenerationMode | null>(null);
   const [parentTurn, setParentTurn] = useState<{ scope: string; operation: string; question: string }>();
   const [knowledgeOpen, setKnowledgeOpen] = useState(false);
-  const [modeProfile, setModeProfile] = useState<{ scope: string; value?: Partial<Record<GenerationMode, ModeStatus>>; e3?: boolean; visionKnowledge?: boolean; invited?: boolean }>();
+  const [modeProfile, setModeProfile] = useState<{ scope: string; value?: Partial<Record<GenerationMode, ModeStatus>>; failed?: boolean; e3?: boolean; visionKnowledge?: boolean; invited?: boolean }>();
+  const [modeRefresh, setModeRefresh] = useState(0);
   const recordScope = JSON.stringify([owner, epoch, recordId, runId]);
   const profile = modeProfile?.scope === recordScope ? modeProfile : undefined;
   const composerCapability = JSON.stringify([owner, runId, recordId]);
@@ -304,17 +305,21 @@ export function Followups({
       `/api/research-runs/${runId}/followup-modes`, { signal: controller.signal },
     ).then(response => {
       if (controller.signal.aborted) return;
-      if (response.run_id !== runId || !response.modes) throw Error("scope");
+      const statuses: ModeStatus[] = ["ready", "isolated", "not_configured", "approval_required"];
+      if (response.run_id !== runId || !statuses.includes(response.modes?.knowledge) ||
+        !statuses.includes(response.modes?.qwen)) throw Error("scope");
       if (response.composer === "five-label-v1") setFiveLabelScope(composerCapability);
       setModeProfile({ scope: recordScope, value: response.modes, e3: response.e3_pilot === true,
         visionKnowledge: response.vision_knowledge === true, invited: response.invited_learning === true });
     }).catch(error => {
       if (controller.signal.aborted) return;
       if (error instanceof Error && error.message === "401") onIdentityFailure("401");
-      else setModeProfile({ scope: recordScope });
+      else setModeProfile(previous => previous?.scope === recordScope
+        ? { ...previous, value: { qwen: previous.value?.qwen }, e3: false, failed: true }
+        : { scope: recordScope, failed: true });
     });
     return () => controller.abort();
-  }, [active, ready, recordId, runId, recordScope, composerCapability, conversationOpen, reload, onIdentityFailure]);
+  }, [active, ready, recordId, runId, recordScope, composerCapability, conversationOpen, reload, modeRefresh, onIdentityFailure]);
   async function readOlder() {
     if (!olderCursor || recordAction.current) return;
     const controller = new AbortController();
@@ -706,7 +711,7 @@ export function Followups({
     : modeStatus === "ready" ? "发送前仍会核对本轮问题和资料范围的单独许可。"
     : "暂未核实服务状态。可重新读取会话。";
   const localAvailability = recordId && plannedMode === "local" && profile?.value
-    ? (["qwen", "knowledge"] as const).flatMap(value => {
+    ? (["qwen"] as const).flatMap(value => {
       const status = profile.value?.[value];
       return status === "not_configured" ? [`${generationModeLabels[value]}未配置`]
         : status === "approval_required" ? [`${generationModeLabels[value]}尚无发送许可`] : [];
@@ -890,6 +895,11 @@ export function Followups({
   const showGeneration = qwenAvailable;
   const knowledgeStatus = profile?.value?.knowledge;
   const knowledgeAvailable = knowledgeStatus === "ready" || knowledgeStatus === "isolated";
+  const knowledgeNotice = profile?.failed ? "暂时无法读取知识增强状态"
+    : knowledgeStatus === "not_configured" ? "知识增强未启用"
+    : knowledgeStatus === "approval_required" ? "本次记录未获知识增强许可"
+    : knowledgeStatus === "isolated" ? "知识增强可用（隔离测试）"
+    : knowledgeStatus === "ready" ? "知识增强可用" : "正在核对知识增强状态";
   const returnToLocal = !showGeneration && plannedMode !== "local";
   const modeControls = recordId && (fiveLabel ? <Tooltip
     trigger={["hover", "focus"]}
@@ -898,7 +908,8 @@ export function Followups({
       : "开启后检索知识库，关闭后使用 Qwen。"}>
     <Button type="text" size="small" className="followup-mode-button followup-knowledge-button"
       icon={<BookOutlined aria-hidden="true" />}
-      aria-pressed={plannedMode === "knowledge"} disabled={pending || busy === scope}
+      aria-describedby="knowledge-capability"
+      aria-pressed={plannedMode === "knowledge"} disabled={pending || busy === scope || (!knowledgeAvailable && plannedMode !== "knowledge")}
       onClick={() => setMode(plannedMode === "knowledge" ? (invitedLearning && !qwenAvailable ? "local" : "qwen") : "knowledge")}>
       知识增强
     </Button>
@@ -908,6 +919,7 @@ export function Followups({
       onClick={() => setMode(plannedMode === "local" ? "qwen" : "local")}>使用生成服务</Button>}
     <Button type="text" size="small" className="followup-mode-button" icon={<BookOutlined aria-hidden="true" />}
       aria-expanded={knowledgeOpen} aria-controls="followup-knowledge"
+      aria-describedby="knowledge-capability" disabled={!knowledgeAvailable && !(isE3PilotSample && profile?.e3)}
       onClick={() => setKnowledgeOpen(value => !value)}>知识增强</Button>
     {returnToLocal && <Button type="text" size="small" className="followup-mode-button"
       disabled={pending || busy === scope} onClick={() => setMode("local")}>返回本机规则</Button>}
@@ -972,7 +984,14 @@ export function Followups({
       }}
     />
     <div className="followup-composer-toolbar">
-      {modeControls && <div className="generation-mode-controls">{modeControls}</div>}
+      {modeControls && <div className="generation-mode-controls">
+        {modeControls}
+        <span id="knowledge-capability" role="status">{knowledgeNotice}</span>
+        {profile?.failed && <Button size="small" onClick={() => {
+          setModeProfile(previous => previous && { ...previous, failed: false });
+          setModeRefresh(value => value + 1);
+        }}>重试核对</Button>}
+      </div>}
       <Tooltip title="发送问题">
         <Button type="primary" htmlType="submit" shape="circle" className="followup-composer-send" icon={<ArrowUpOutlined />}
           aria-label="发送问题" disabled={sendDisabled} />
