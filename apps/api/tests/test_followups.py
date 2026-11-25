@@ -961,10 +961,10 @@ def test_scoped_qwen_term_turns_keep_their_order_and_never_dispatch_scores(ctx, 
     record_property("scoped_qwen_term_operations", json.dumps(proofs))
 
 
-@pytest.mark.parametrize("receipt_missing", [False, True], ids=["existing-receipt", "missing-receipt"])
+@pytest.mark.parametrize("receipt_case", ["existing", "missing", "late"])
 @pytest.mark.parametrize("base_url", [None, "https://vision-knowledge.internal.test:8443"],
                          ids=["loopback", "production-https"])
-def test_vision_knowledge_signed_receipt_and_explicit_parent(ctx, record_property, receipt_missing, base_url):
+def test_vision_knowledge_signed_receipt_and_explicit_parent(ctx, record_property, receipt_case, base_url):
     import hmac
     import time
     from dataclasses import replace
@@ -977,6 +977,8 @@ def test_vision_knowledge_signed_receipt_and_explicit_parent(ctx, record_propert
         GrantBook,
     )
     from medical_vision_api.vision_knowledge import KnowledgeClient, approval_digest
+
+    receipt_missing = receipt_case != "existing"
 
     owner, stranger = ctx["a"], ctx["b"]
     actor = owner.get("/api/auth/me").json()["id"]
@@ -1090,6 +1092,11 @@ def test_vision_knowledge_signed_receipt_and_explicit_parent(ctx, record_propert
                 **result(first), "state": "unknown", "retrieval_status": "pending",
                 "response": None, "citations": [], "provider_admissions": 0,
             })
+        if lookup == "failed":
+            return httpx.Response(200, json={
+                **result(first), "state": "failed", "retrieval_status": "pending",
+                "response": None, "citations": [], "provider_admissions": 0, "error_code": "STOPPED",
+            })
         return httpx.Response(200, json=result(first))
 
     client = KnowledgeClient(
@@ -1158,7 +1165,7 @@ def test_vision_knowledge_signed_receipt_and_explicit_parent(ctx, record_propert
         assert owner.get(f"{other}/followup-receipts/{first}",
                          params={"base": "machine", "body_key": other_body}).status_code == 404
         assert len(methods) == count
-        for lookup in ("proxy", "empty", "wrong-code", "timeout", "unknown", "unauthorized"):
+        for lookup in ("proxy", "empty", "wrong-code", "timeout", "unauthorized"):
             checked = owner.get(receipt, params=params)
             if lookup == "unauthorized":
                 assert checked.status_code == 403
@@ -1167,9 +1174,38 @@ def test_vision_knowledge_signed_receipt_and_explicit_parent(ctx, record_propert
             assert submit(root, empty_wire["question"], empty).status_code == 409
         lookup = "missing"
         checked = owner.get(receipt, params=params)
+        assert checked.status_code == 200 and checked.json()["status"] == "awaiting_receipt"
+        assert checked.json()["turn"]["receipt_recheck_at"]
+        assert owner.get(receipt, params=params).json() == checked.json()
+        assert submit(root, empty_wire["question"], empty).status_code == 409
+        if receipt_case == "late":
+            lookup = "unknown"
+            pending = owner.get(receipt, params=params).json()["turn"]
+            assert pending["status"] == "awaiting_receipt" and "receipt_recheck_at" not in pending
+            lookup = "missing"
+            assert owner.get(receipt, params=params).json()["turn"] == pending
+            lookup = "found"
+            recovered = owner.get(receipt, params=params).json()["turn"]
+            assert recovered["status"] == "succeeded" and recovered["operation_id"] == first
+            assert [request["operation_id"] for request in wire_log] == [first]
+            return
+        with ctx["engine"].begin() as conn:
+            conn.execute(text("""
+                UPDATE vision_followup_turns
+                SET generation=jsonb_set(generation, '{vision_knowledge,receipt_recheck_at}',
+                    to_jsonb((now() - interval '1 second')::text))
+                WHERE operation_id=:op
+            """), {"op": first})
+        checked = owner.get(receipt, params=params)
+        assert checked.status_code == 200 and checked.json()["status"] == "awaiting_receipt"
+        assert checked.json()["turn"]["receipt_unconfirmed"] is True
+        assert "receipt_recheck_at" not in checked.json()["turn"]
+        assert submit(root, empty_wire["question"], empty).status_code == 409
+        lookup = "failed"
+        checked = owner.get(receipt, params=params)
         assert checked.status_code == 200 and checked.json()["status"] == "failed"
         failed = checked.json()["turn"]
-        assert failed["error_code"] == "receipt_not_found" and failed["answer"] is None
+        assert failed["error_code"] == "provider_error" and failed["answer"] is None
         assert failed["question"] == row["question"] and failed["operation_id"] == first
         assert failed["executed_mode"] == "knowledge" and failed["generation_origin"] == "isolated"
         count = len(methods)
@@ -1181,7 +1217,7 @@ def test_vision_knowledge_signed_receipt_and_explicit_parent(ctx, record_propert
         assert submit(root, empty_wire["question"], empty).json()["created"] is True
         new_turn, original = owner.get(root + "/record-followups").json()["items"]
         assert new_turn["operation_id"] == empty and new_turn["status"] == "succeeded"
-        assert original["id"] == failed["id"] and original["error_code"] == "receipt_not_found"
+        assert original["id"] == failed["id"] and original["error_code"] == "provider_error"
         assert [request["operation_id"] for request in wire_log] == [first, empty]
         return
     assert owner.get(receipt, params=params).json()["status"] == "succeeded"
@@ -1312,7 +1348,7 @@ def test_v66_official_vision_knowledge_fixture(monkeypatch):
     outcome, error = remote_result(client, binding, operation)
     assert error is None and outcome.answer["zero_hits"] and not outcome.answer["literature"]
     current_example = "unknown"
-    assert remote_result(client, binding, operation) == (None, None)
+    assert remote_result(client, binding, operation) == (None, "receipt_pending")
     current_example = "failed"
     assert remote_result(client, binding, operation) == (None, "invalid_output")
     examples["failed"] = {**examples["failed"], "error_code": "UPSTREAM_UNAVAILABLE"}

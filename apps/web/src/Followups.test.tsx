@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -964,4 +965,39 @@ it("distinguishes an old rejected live Qwen turn and opens both verified local s
   fireEvent.click(screen.getByRole("button", { name: "发送问题" }));
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]).toEqual({ base: "machine", body_key: binding.body_key, question });
+});
+
+it("rechecks the same uncertain receipt once without resubmitting the question", async () => {
+  const { MemoryRouter } = await import("react-router");
+  const binding = { run_id: "run-1", base: "machine", body_key: "machine:key", label: "机器原稿" };
+  const turn = {
+    ...binding, id: "pending", operation_id: "original", question: "原问题", status: "awaiting_receipt",
+    requested_mode: "knowledge", executed_mode: "knowledge", vision_knowledge: true, answer: null,
+    receipt_recheck_at: "2026-11-25T10:00:30+00:00",
+  };
+  const receiptReads: string[] = [];
+  const sends: string[] = [];
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    vi.stubGlobal("fetch", vi.fn((url: string, options?: RequestInit) => {
+      if (options?.method === "POST") sends.push(url);
+      if (url.includes("/followup-receipts/")) {
+        receiptReads.push(url);
+        return json({ operation_id: turn.operation_id, status: turn.status, turn });
+      }
+      if (url.endsWith("/record-followups")) return json({ record_id: "record", items: [turn], next_cursor: null });
+      if (url.endsWith("/revisions")) return json({ items: [], next_cursor: null });
+      return json({ ...binding, items: [turn] });
+    }));
+    await act(async () => { render(<MemoryRouter><Followups {...props} recordId="record" /></MemoryRouter>); });
+    expect(screen.getByRole("button", { name: "查看原操作回执" })).toBeTruthy();
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_999); });
+    expect(receiptReads).toEqual([]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(31_000); });
+    expect(receiptReads).toEqual(["/api/research-runs/run-1/followup-receipts/original?base=machine&body_key=machine%3Akey"]);
+    expect(sends).toEqual([]);
+  } finally {
+    vi.useRealTimers();
+  }
 });

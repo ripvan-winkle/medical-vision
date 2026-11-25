@@ -193,7 +193,8 @@ def view_turn(row):
     binding = generation.get(vision_knowledge.MARKER)
     awaiting_receipt = (
         row["status"] == "pending" and binding and binding["dispatched"]
-        and (binding.get("uncertain") or row["created_at"] < datetime.now(UTC) - timedelta(seconds=30))
+        and (binding.get("uncertain") or binding.get("receipt_accepted")
+             or row["created_at"] < datetime.now(UTC) - timedelta(seconds=30))
     )
     five_label = generation.get("contract") == FIVE_LABEL_CONTRACT
     if five_label and isinstance(answer, dict):
@@ -210,6 +211,10 @@ def view_turn(row):
             "vision_knowledge": True,
             "can_continue": row["status"] == "succeeded" and not answer["zero_hits"],
             "knowledge_source": (generation.get("receipt") or {}).get("retrieval_source"),
+            **({"receipt_recheck_at": binding["receipt_recheck_at"]}
+               if awaiting_receipt and binding.get("receipt_recheck_at") else {}),
+            **({"receipt_unconfirmed": True}
+               if awaiting_receipt and "receipt_recheck_at" in binding and binding["receipt_recheck_at"] is None else {}),
             **({"can_recover_receipt": True} if vision_knowledge.recoverable_threshold(row, binding) else {}),
             **({"receipt_recovery": generation["receipt_recovery"]} if generation.get("receipt_recovery") else {}),
         } if binding else {}),
@@ -1019,7 +1024,7 @@ def read_followup_receipt(
                 vision_knowledge.require_recovery_parent(conn, owner, run_id, body_key, binding)
                 vision_knowledge.recover_threshold(conn, row, answer)
             else:
-                vision_knowledge.settle(conn, row["id"], row["generation"], answer, error)
+                vision_knowledge.settle_receipt(conn, row["id"], row["generation"], answer, error)
             updated = conn.execute(text("""
                 SELECT * FROM vision_followup_turns WHERE id=:id AND NOT deleted AND superseded_by IS NULL
             """), {"id": row["id"]}).mappings().first()

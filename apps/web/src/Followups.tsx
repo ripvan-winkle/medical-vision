@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { Drawer, Empty, Tooltip } from "antd";
 import { ArrowUpOutlined, BookOutlined, CopyOutlined, ThunderboltOutlined } from "@ant-design/icons";
 import { Link } from "react-router";
@@ -37,6 +37,8 @@ type Turn = {
   vision_knowledge?: boolean;
   can_continue?: boolean;
   can_recover_receipt?: boolean;
+  receipt_recheck_at?: string;
+  receipt_unconfirmed?: boolean;
   receipt_recovery?: { original_error_code: string; original_finished_at: string; recovered_at: string };
   knowledge_source?: "milvus" | "parent_recheck" | "empty_scope" | null;
   executed_mode?: GenerationMode | null;
@@ -627,6 +629,10 @@ export function Followups({
   const knowledgeScope = JSON.stringify([owner, runId, current?.value?.body_key]);
   const awaitingKnowledge = selectedMode === "knowledge" &&
     items.some(turn => turn.status === "awaiting_receipt");
+  const recheckTurn = items.find(turn => turn.status === "awaiting_receipt" && turn.receipt_recheck_at);
+  const recheckOperation = recheckTurn?.operation_id;
+  const recheckAt = recheckTurn?.receipt_recheck_at;
+  const automaticRecheck = useRef<string | undefined>(undefined);
   const parent = selectedMode === "knowledge" && parentTurn?.scope === knowledgeScope ? parentTurn : undefined;
   async function checkReceipt(
     operation: string, targetRun: string, targetBase: string, bodyKey: string, originalQuestion: string, recoverFailed = false,
@@ -644,7 +650,10 @@ export function Followups({
       if (controller.signal.aborted) return;
       if (result.operation_id !== operation || result.turn.operation_id !== operation) throw Error("binding");
       const merge = (value: RecordPage): RecordPage => ({
-        ...value, items: value.items.map(turn => turn.id === result.turn.id ? { ...turn, ...result.turn } : turn),
+        ...value, items: value.items.map(turn => turn.id === result.turn.id ? {
+          ...turn, ...result.turn, receipt_recheck_at: result.turn.receipt_recheck_at,
+          receipt_unconfirmed: result.turn.receipt_unconfirmed,
+        } : turn),
       });
       setRecordPage(previous => previous?.scope === recordScope && previous.value
         ? { ...previous, value: merge(previous.value) } : previous);
@@ -654,7 +663,8 @@ export function Followups({
         setQuestion(previous => previous.trim() === originalQuestion ? "" : previous);
       }
       setNotice(result.status === "awaiting_receipt" || result.status === "pending"
-        ? "原操作尚未返回终态，可以稍后再次查回执。"
+        ? result.turn.receipt_unconfirmed ? "暂时无法确认原操作是否已受理，可以稍后查看同一回执。"
+          : "原操作尚未返回终态，可以稍后再次查回执。"
         : recoverFailed && result.status === "failed" ? "原操作回执尚未通过核对，原失败记录已保留。" : "");
       refreshConversation();
     } catch (error) {
@@ -669,6 +679,18 @@ export function Followups({
       }
     }
   }
+  const runAutomaticRecheck = useEffectEvent(() => {
+    const bodyKey = current?.value?.body_key;
+    if (!recheckOperation || !recheckAt || !bodyKey || !recheckTurn || action.current) return;
+    automaticRecheck.current = recheckOperation;
+    void checkReceipt(recheckOperation, runId, base, bodyKey, recheckTurn.question);
+  });
+  useEffect(() => {
+    if (!active || !conversationOpen || busy || !recheckOperation || !recheckAt ||
+        automaticRecheck.current === recheckOperation) return;
+    const timer = setTimeout(runAutomaticRecheck, 31_000);
+    return () => clearTimeout(timer);
+  }, [active, conversationOpen, busy, recheckOperation, recheckAt, scope]);
   const modeReady = selectedMode === "local" || modeStatus === "isolated" || modeStatus === "ready";
   const modeNotice = fiveLabel && plannedMode === "local" ? "当前使用本机资料与规则。"
     : fiveLabel ? (
@@ -1150,7 +1172,8 @@ export function Followups({
                   <p role="status">正在处理，问题已保存…</p>
                 )}
                 {(turn.status === "awaiting_receipt" || turn.status === "failed" && turn.can_recover_receipt) && turn.body_key && (
-                  <p role="status">{turn.status === "awaiting_receipt" && "正在等待原操作回执。"}<Button
+                  <p role="status">{turn.status === "awaiting_receipt" && (turn.receipt_unconfirmed
+                    ? "暂时无法确认原操作是否已受理。" : "正在等待原操作回执。")}<Button
                     type="link" size="small" disabled={busy === scope}
                     onClick={() => void checkReceipt(turn.operation_id, turnRun, turnBase, turn.body_key!, turn.question,
                       turn.can_recover_receipt)}>

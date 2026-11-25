@@ -9,6 +9,7 @@ import time
 import unicodedata
 import uuid
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Literal
 from urllib.parse import urlsplit
@@ -30,6 +31,7 @@ from .symptom_knowledge import pneumothorax_symptoms
 
 PREFIX = "/api/v1/vision-knowledge"
 MARKER = "vision_knowledge"
+RECEIPT_RECHECK_WINDOW = timedelta(seconds=30)
 PROTOCOL = "vision-knowledge-v1"
 SCOPE_FIELDS = ("actor", "record", "run", "conversation", "body-revision")
 HEX_DIGEST = r"[0-9a-f]{64}"
@@ -273,7 +275,7 @@ def remote_result(client, binding, operation, *, submit=False, allow_missing_rec
         if receipt.operation_id != operation or (str(receipt.parent_operation_id) if receipt.parent_operation_id else None) != parent:
             raise ValueError
         if receipt.state == "unknown":
-            return None, None
+            return None, "receipt_pending"
         if receipt.state == "failed":
             return None, "invalid_output" if receipt.error_code == "INVALID_ANSWER_STRUCTURE" else "provider_error"
         ids = [item.citation_id for item in receipt.citations]
@@ -444,6 +446,41 @@ def resolve_citation(client, binding, operation, frozen, proof):
     return {**frozen, "excerpt": source.excerpt}
 
 
+def record_receipt_state(conn, turn, generation, binding):
+    conn.execute(text("""
+        UPDATE vision_followup_turns SET generation=CAST(:updated AS jsonb)
+        WHERE id=:turn AND status='pending' AND NOT deleted AND superseded_by IS NULL
+          AND (generation=CAST(:generation AS jsonb) OR (:accepted AND
+               (generation #- '{vision_knowledge,uncertain}' #- '{vision_knowledge,receipt_recheck_at}'
+                #- '{vision_knowledge,receipt_accepted}') =
+               (CAST(:generation AS jsonb) #- '{vision_knowledge,uncertain}' #- '{vision_knowledge,receipt_recheck_at}'
+                #- '{vision_knowledge,receipt_accepted}')))
+    """), {"turn": turn, "updated": json.dumps(generation | {MARKER: binding}),
+           "generation": json.dumps(generation), "accepted": bool(binding.get("receipt_accepted"))})
+
+
+def settle_receipt(conn, turn, generation, outcome, error):
+    binding = generation[MARKER]
+    if error == "receipt_pending":
+        updated = binding | {"uncertain": False, "receipt_accepted": True}
+        updated.pop("receipt_recheck_at", None)
+        if updated != binding:
+            record_receipt_state(conn, turn, generation, updated)
+        return
+    if outcome is None and error in (None, "receipt_not_found"):
+        deadline = binding.get("receipt_recheck_at")
+        now = datetime.now(UTC)
+        if error == "receipt_not_found" and "receipt_recheck_at" not in binding:
+            record_receipt_state(conn, turn, generation, binding | {
+                "receipt_recheck_at": (now + RECEIPT_RECHECK_WINDOW).isoformat(),
+            })
+        elif deadline and now >= datetime.fromisoformat(deadline):
+            # A closed automatic window still permits readback of the original operation.
+            record_receipt_state(conn, turn, generation, binding | {"receipt_recheck_at": None})
+        return
+    settle(conn, turn, generation, outcome, error)
+
+
 def settle(conn, turn, generation, outcome, error):
     if outcome is None and error is None:
         return
@@ -452,8 +489,10 @@ def settle(conn, turn, generation, outcome, error):
         SET status=:status, answer=CAST(:answer AS jsonb), error_code=:error, finished_at=now(),
             generation=CAST(:final AS jsonb)
         WHERE id=:turn AND status='pending' AND NOT deleted AND superseded_by IS NULL
-          AND (generation #- '{vision_knowledge,uncertain}') =
-              (CAST(:generation AS jsonb) #- '{vision_knowledge,uncertain}')
+          AND (generation #- '{vision_knowledge,uncertain}' #- '{vision_knowledge,receipt_recheck_at}'
+               #- '{vision_knowledge,receipt_accepted}') =
+              (CAST(:generation AS jsonb) #- '{vision_knowledge,uncertain}' #- '{vision_knowledge,receipt_recheck_at}'
+               #- '{vision_knowledge,receipt_accepted}')
     """), {
         "turn": turn, "status": "succeeded" if outcome else "failed",
         "answer": json.dumps(outcome.answer) if outcome else None, "error": error,
@@ -505,10 +544,6 @@ def dispatch(engine, owner, run, turn, body, operation, generation, services, st
     with engine.begin() as conn:
         if ((outcome is not None or error is not None) and still_bound(conn, binding, client)
                 and services.grants.permits(str(owner), str(run), "knowledge", "revisit")):
-            settle(conn, turn, generation, outcome, error)
+            settle_receipt(conn, turn, generation, outcome, error)
         else:
-            uncertain = generation | {MARKER: generation[MARKER] | {"uncertain": True}}
-            conn.execute(text("""
-                UPDATE vision_followup_turns SET generation=CAST(:updated AS jsonb)
-                WHERE id=:turn AND status='pending' AND generation=CAST(:generation AS jsonb)
-            """), {"turn": turn, "updated": json.dumps(uncertain), "generation": json.dumps(generation)})
+            record_receipt_state(conn, turn, generation, generation[MARKER] | {"uncertain": True})
