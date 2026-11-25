@@ -707,9 +707,10 @@ it("rechecks knowledge availability and keeps a selected question when authoriza
   const binding = { run_id: "run-1", base: "machine", body_key: "machine:key", label: "机器原稿" };
   let checks = 0;
   const mock = vi.fn((url: string, options?: RequestInit) => {
+    if (options?.method === "POST") throw new Error("Unexpected submission");
     if (url.endsWith("/followup-modes")) {
       checks++;
-      return checks === 1 ? json({}, 503) : json({
+      return checks === 1 ? Promise.resolve(new Response(null, { status: 503 })) : json({
         run_id: "run-1", composer: "five-label-v1",
         modes: { qwen: "ready", knowledge: checks === 2 ? "ready" : "approval_required" },
       });
