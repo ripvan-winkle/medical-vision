@@ -97,15 +97,17 @@ class RetryBody(BaseModel):
     body_key: str | None = None
 
 
-def context(conn, run_id, owner, base):
-    record = owned_record(conn, run_id, owner)
+def context(conn, run_id, owner, base, *, lock_rows=True):
+    if not lock_rows and base != "machine":
+        raise ValueError("Unfenced context is only available for machine observation")
+    record = owned_record(conn, run_id, owner, lock_rows=lock_rows)
     extra = {}
     if base.startswith("draft:"):
         extra = draft_followup_bases.resolve(conn, run_id, owner, record, base)
         snapshot = extra["source_snapshot"]
         body_key, label = extra["key"], extra["label"]
     elif base == "machine":
-        _, digest = owned_base(conn, run_id, owner)
+        _, digest = owned_base(conn, run_id, owner, lock_rows=lock_rows)
         snapshot = source_snapshot(conn, run_id)
         body_key = "machine:" + digest
         label = "机器原稿"

@@ -122,12 +122,12 @@ def observe_approved_scopes(conn, services, *, now=None):
                 "scopes": [],
             })
             try:
-                scope = context(conn, run, owner, "machine")
+                scope = context(conn, run, owner, "machine", lock_rows=False)
                 if scope["key"] != key or not (approval := production_knowledge_approval(services, owner, run, "machine", scope)):
                     continue
                 if approval["approval_epoch"] != active["epoch"] or approval["expires_at"] != account["expires_at"]:
                     raise ValueError("daily authority changed during observation")
-                binding = services.vision_knowledge.scope(owner, owned_record(conn, run, owner), run, key)
+                binding = services.vision_knowledge.scope(owner, owned_record(conn, run, owner, lock_rows=False), run, key)
             except HTTPException:
                 continue
             active["scopes"].extend(

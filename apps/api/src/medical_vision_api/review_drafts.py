@@ -55,10 +55,11 @@ def digest(value):
     return hashlib.sha256(canonical(value).encode("utf-8")).hexdigest()
 
 
-def owned_record(conn, run_id, owner):
+def owned_record(conn, run_id, owner, *, lock_rows=True):
+    lock = " FOR SHARE OF r,rec" if lock_rows else ""
     record = conn.execute(
         text(
-            "SELECT r.record_id FROM vision_research_runs r JOIN vision_image_records rec ON rec.id=r.record_id AND rec.owner_id=r.owner_id WHERE r.id=:id AND r.owner_id=:owner FOR SHARE OF r,rec"
+            "SELECT r.record_id FROM vision_research_runs r JOIN vision_image_records rec ON rec.id=r.record_id AND rec.owner_id=r.owner_id WHERE r.id=:id AND r.owner_id=:owner" + lock
         ),
         {"id": run_id, "owner": owner},
     ).scalar_one_or_none()
@@ -67,11 +68,12 @@ def owned_record(conn, run_id, owner):
     return record
 
 
-def owned_base(conn, run_id, owner):
+def owned_base(conn, run_id, owner, *, lock_rows=True):
+    lock = " FOR SHARE OF r,rec,e,s" if lock_rows else ""
     row = (
         conn.execute(
             text(
-                "SELECT r.id,r.record_id,r.status,e.items AS evidence,s.status AS stage_status,s.result FROM vision_research_runs r JOIN vision_image_records rec ON rec.id=r.record_id AND rec.owner_id=r.owner_id JOIN vision_research_evidence e ON e.run_id=r.id JOIN vision_research_stages s ON s.run_id=r.id AND s.name='explanation' WHERE r.id=:id AND r.owner_id=:owner FOR SHARE OF r,rec,e,s"
+                "SELECT r.id,r.record_id,r.status,e.items AS evidence,s.status AS stage_status,s.result FROM vision_research_runs r JOIN vision_image_records rec ON rec.id=r.record_id AND rec.owner_id=r.owner_id JOIN vision_research_evidence e ON e.run_id=r.id JOIN vision_research_stages s ON s.run_id=r.id AND s.name='explanation' WHERE r.id=:id AND r.owner_id=:owner" + lock
             ),
             {"id": run_id, "owner": owner},
         )
@@ -83,9 +85,10 @@ def owned_base(conn, run_id, owner):
     if row["stage_status"] != "succeeded":
         raise HTTPException(409, "运行和原稿尚未就绪")
     if row["status"] == "failed":
+        stage_lock = " FOR SHARE" if lock_rows else ""
         stages = conn.execute(
             text(
-                "SELECT name,status FROM vision_research_stages WHERE run_id=:id FOR SHARE"
+                "SELECT name,status FROM vision_research_stages WHERE run_id=:id" + stage_lock
             ),
             {"id": run_id},
         ).all()

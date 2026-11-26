@@ -10,12 +10,15 @@ import uuid
 import httpx
 import pytest
 from PIL import Image
+from sqlalchemy import create_engine, text
+from sqlalchemy.exc import DBAPIError
 from test_daily_knowledge_grants import create_approved_run, file
 from test_followups import ctx  # noqa: F401
 
 from medical_vision_api import daily_knowledge_ack as publisher
-from medical_vision_api import research, sample_learning
+from medical_vision_api import followups, research, sample_learning
 from medical_vision_api.daily_knowledge_grants import SCHEMA
+from medical_vision_api.daily_knowledge_observer import observe_once
 from medical_vision_api.invited_learning import load_invitation
 
 
@@ -91,8 +94,26 @@ def test_confirmed_scope_is_required_before_dispatch(ctx, tmp_path, monkeypatch)
         assert answer.status_code == 202
         return ident
 
+    role = "observer_" + uuid.uuid4().hex
+    with engine.begin() as conn:
+        conn.exec_driver_sql(f"CREATE ROLE {role} NOLOGIN")
+        conn.exec_driver_sql(
+            "GRANT SELECT ON vision_followup_turns, vision_users, vision_research_runs, "
+            "vision_image_records, vision_image_inputs, vision_research_evidence, vision_research_stages "
+            f"TO {role}"
+        )
+    select_engine = create_engine(engine.url, connect_args={"options": f"-c role={role}"})
+    with select_engine.begin() as conn:
+        assert conn.execute(text("SELECT current_user")).scalar_one() == role
+        with pytest.raises(DBAPIError) as denied, conn.begin_nested():
+            conn.execute(text("UPDATE vision_users SET disabled_at=now() WHERE id=:owner"), {"owner": owner})
+        assert denied.value.orig.sqlstate == "42501"
+
     def observe(*, now=None):
-        with engine.connect() as conn:
+        if now is None:
+            return observe_once(select_engine, services)
+        with select_engine.begin() as conn:
+            conn.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
             return publisher.observe_approved_scopes(conn, services, now=now)
 
     def confirmation():
@@ -142,7 +163,48 @@ def test_confirmed_scope_is_required_before_dispatch(ctx, tmp_path, monkeypatch)
         "base": "machine", "question": "什么是胸腔积液？", "mode": "knowledge",
     }, headers={"Idempotency-Key": str(uuid.uuid4())}).status_code == 503
 
+    # Default API context still requires transaction row locks. Only the observer opts out.
+    with engine.begin() as conn:
+        conn.execute(text("SET TRANSACTION READ ONLY"))
+        with pytest.raises(DBAPIError) as locked, conn.begin_nested():
+            followups.context(conn, run, owner, "machine")
+        assert locked.value.orig.sqlstate == "25006"
+
+    # A concurrent edit commits between the observer's first DB read and its body check.
+    # That tick remains coherent; the following tick removes the obsolete scope.
+    real_context = followups.context
+    commits = []
+
+    def concurrent_body_edit(conn, run_id, account, layer, *, lock_rows=True):
+        assert lock_rows is False
+        assert conn.exec_driver_sql("SHOW transaction_read_only").scalar_one() == "on"
+        assert conn.exec_driver_sql("SHOW transaction_isolation").scalar_one() == "repeatable read"
+        assert conn.execute(text("SELECT current_user")).scalar_one() == role
+        if not commits:
+            with engine.begin() as writer:
+                writer.execute(text("""
+                    UPDATE vision_research_stages
+                    SET result=jsonb_set(result,'{items,0,text}',to_jsonb(CAST(:body AS text)))
+                    WHERE run_id=:run AND name='explanation'
+                """), {"run": run, "body": "新的合成机稿正文"})
+            commits.append(True)
+        context = real_context(conn, run_id, account, layer, lock_rows=lock_rows)
+        assert context["key"] == body
+        return context
+
+    with monkeypatch.context() as concurrent:
+        concurrent.setattr(followups, "context", concurrent_body_edit)
+        assert observe() == 1
+        assert commits
+    assert observe() == 0
+    after_edit = json.loads(export.read_text())["actors"][actor]
+    assert after_edit["epoch"] == grant["epoch"] and not after_edit["scopes"]
+
     file(private, approved.name, {"owners": {}})
     assert observe() == 0
     assert json.loads(export.read_text())["actors"] == {}
     assert len(posted) == 1
+    select_engine.dispose()
+    with engine.begin() as conn:
+        conn.exec_driver_sql(f"DROP OWNED BY {role}")
+        conn.exec_driver_sql(f"DROP ROLE {role}")
