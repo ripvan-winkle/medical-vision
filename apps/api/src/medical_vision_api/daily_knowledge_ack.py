@@ -45,12 +45,13 @@ class DailyKnowledgeAck:
 
     def wait_for_write(self, binding):
         deadline = time.monotonic() + ACK_WAIT_SECONDS
-        while not self.permits(binding, write=True):
+        while time.monotonic() < deadline:
+            if self.permits(binding, write=True):
+                return time.monotonic() < deadline
             remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                return False
-            time.sleep(min(remaining, ACK_POLL_SECONDS))
-        return True
+            if remaining > 0:
+                time.sleep(min(remaining, ACK_POLL_SECONDS))
+        return False
 
     def _allows_scope(self, snapshot, binding, now):
         if snapshot["schema"] != SCHEMA:
@@ -67,24 +68,39 @@ class DailyKnowledgeAck:
             )
         )
 
-    def _confirmed(self, source, ack, revision, binding, *, write, now):
+    def _matches_confirmation(self, source, ack, revision):
         profile = self.profile
         if type(revision) is not int or revision <= 0:
             return False
         issued = revision // 1_000_000_000
         read_until = issued + profile.read_ttl_seconds
-        write_until = issued + profile.write_ttl_seconds
-        if not issued <= now < (write_until if write else read_until):
-            return False
-        if not self._allows_scope(source, binding, now):
-            return False
         projected = {actor: {**entry, "expires_at": min(entry["expires_at"], read_until)}
                      for actor, entry in source["actors"].items()}
         return ack == {
             "protocol": ACK_PROTOCOL, "stream": profile.stream, "revision_ns": revision, "issued_at": issued,
             "source_sha256": digest(source), "installed_sha256": digest({"schema": SCHEMA, "actors": projected}),
-            "read_lease_ceiling": read_until, "write_fresh_until": write_until,
+            "read_lease_ceiling": read_until, "write_fresh_until": issued + profile.write_ttl_seconds,
         }
+
+    def _confirmed(self, source, ack, revision, binding, *, write, now):
+        if type(revision) is not int or revision <= 0:
+            return False
+        lifetime = self.profile.write_ttl_seconds if write else self.profile.read_ttl_seconds
+        issued = revision // 1_000_000_000
+        return (issued <= now < issued + lifetime and self._allows_scope(source, binding, now)
+                and self._matches_confirmation(source, ack, revision))
+
+    def renewal_due(self, actors, now_ns):
+        """Keep an unacknowledged frame in flight or an exact ACK available for dispatch."""
+        revision = self.profile.source_file.stat().st_mtime_ns
+        try:
+            confirmation = json.loads(self.private_read(self.profile.confirmation_file))
+        except (OSError, ValueError):
+            confirmation = None
+        if (self._matches_confirmation({"schema": SCHEMA, "actors": actors}, confirmation, revision)
+                and confirmation["issued_at"] <= now_ns // 1_000_000_000 < confirmation["write_fresh_until"]):
+            return False
+        return now_ns - revision >= int(ACK_WAIT_SECONDS * 1_000_000_000)
 
     def permits(self, binding, *, write):
         try:
@@ -115,8 +131,7 @@ def observe_approved_scopes(conn, services, *, now=None):
 
     grants = services.grants
 
-    def observe():
-        observed_at = int(time.time()) if now is None else now
+    def observe(observed_at):
         issued = grants.daily.read()["actors"]
         if not issued:
             return {}
@@ -133,7 +148,8 @@ def observe_approved_scopes(conn, services, *, now=None):
             actor_id = services.vision_knowledge.actor(owner)
             actor = issued.get(actor_id)
             account = grants.knowledge_approval(owner)
-            if (not actor or not account or actor["enabled"] is not True or actor["epoch"] != account["approval_epoch"]):
+            if (not actor or not account or account["expires_at"] <= observed_at
+                    or actor["enabled"] is not True or actor["epoch"] != account["approval_epoch"]):
                 continue
             if not conn.execute(text("""
                 SELECT EXISTS(SELECT 1 FROM vision_users WHERE id=:owner AND disabled_at IS NULL)
@@ -166,9 +182,19 @@ def observe_approved_scopes(conn, services, *, now=None):
 
     def replace(actors):
         nonlocal scope_count
-        observed = observe()
+        current_time_ns = time.time_ns() if now is None else int(now * 1_000_000_000)
+        observed = observe(current_time_ns // 1_000_000_000)
         scope_count = sum(len(actor["scopes"]) for actor in observed.values())
         if actors == observed:
+            return False
+        # Only extending an unchanged grant may wait. Removals, new scopes and
+        # any earlier published expiry take precedence over a pending ACK.
+        pure_renewal = actors.keys() == observed.keys() and all(
+            observed[actor]["expires_at"] >= entry["expires_at"]
+            and observed[actor] == {**entry, "expires_at": observed[actor]["expires_at"]}
+            for actor, entry in actors.items()
+        )
+        if pure_renewal and not grants.ack.renewal_due(actors, current_time_ns):
             return False
         actors.clear()
         actors.update(observed)

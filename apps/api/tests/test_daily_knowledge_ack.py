@@ -6,6 +6,8 @@ import json
 import os
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -51,7 +53,6 @@ def test_confirmed_scope_is_required_before_dispatch(ctx, tmp_path, monkeypatch)
         return stage(name, row, prior, **kwargs)
 
     monkeypatch.setattr(research, "run_stage", fixture_cv)
-    monkeypatch.setattr(publisher, "ACK_WAIT_SECONDS", 0.02)
     run = uuid.UUID(create_approved_run(user))
     base = f"/api/research-runs/{run}"
     grant = {"epoch": str(uuid.uuid4()), "expires_at": int(time.time()) + 900}
@@ -86,9 +87,9 @@ def test_confirmed_scope_is_required_before_dispatch(ctx, tmp_path, monkeypatch)
     services = load_invitation(config, production=True, knowledge_transport=httpx.MockTransport(transport))
     user.app.state.generation_services = services
 
-    def send():
+    def send(path=base):
         ident = str(uuid.uuid4())
-        answer = user.post(base + "/followups", json={
+        answer = user.post(path + "/followups", json={
             "base": "machine", "question": "什么是气胸？", "mode": "knowledge",
         }, headers={"Idempotency-Key": ident}).raise_for_status()
         assert answer.status_code == 202
@@ -128,23 +129,37 @@ def test_confirmed_scope_is_required_before_dispatch(ctx, tmp_path, monkeypatch)
             "read_lease_ceiling": issued + 60, "write_fresh_until": issued + 12,
         }
 
-    ident = send()
+    with monkeypatch.context() as fast:
+        fast.setattr(publisher, "ACK_WAIT_SECONDS", 0.02)
+        ident = send()
     body = user.get(base + "/followups").raise_for_status().json()["body_key"]
     receipt = user.get(f"{base}/followup-receipts/{ident}?base=machine&body_key={body}").raise_for_status().json()
     assert receipt["status"] == "failed" and not posted
     assert observe() == 1
+    initial = confirmation()
+    assert observe(now=initial["revision_ns"] / 10**9 + 3.999) == 1
+    assert confirmation() == initial
+    assert observe(now=initial["revision_ns"] / 10**9 + 4.001) == 1
     old = confirmation()
+    assert old["revision_ns"] > initial["revision_ns"] and old["source_sha256"] != initial["source_sha256"]
+    file(projection, ack.name, initial)  # Delayed ACK for the superseded source.
+    with monkeypatch.context() as fast:
+        fast.setattr(publisher, "ACK_WAIT_SECONDS", 0.02)
+        send()
+    assert not posted
     file(projection, "ack.json", {**old, "installed_sha256": "f" * 64})
-    send()
-    assert not posted
-    file(projection, "ack.json", {**old, "write_fresh_until": old["issued_at"] - 1})
-    send()
-    assert not posted
-    past = export.stat().st_mtime_ns - 15_000_000_000
-    os.utime(export, ns=(past, past))
-    file(projection, "ack.json", confirmation())
-    send()
-    assert not posted
+    with monkeypatch.context() as fast:
+        fast.setattr(publisher, "ACK_WAIT_SECONDS", 0.02)
+        send()
+        assert not posted
+        file(projection, "ack.json", {**old, "write_fresh_until": old["issued_at"] - 1})
+        send()
+        assert not posted
+        past = export.stat().st_mtime_ns - 15_000_000_000
+        os.utime(export, ns=(past, past))
+        file(projection, "ack.json", confirmation())
+        send()
+        assert not posted
     os.utime(export, ns=(old["revision_ns"], old["revision_ns"]))
     file(projection, "ack.json", old)
     send()
@@ -152,10 +167,15 @@ def test_confirmed_scope_is_required_before_dispatch(ctx, tmp_path, monkeypatch)
 
     actor = services.vision_knowledge.actor(owner)
     before = json.loads(export.read_text())["actors"][actor]["scopes"][0]["scope_epoch"]
-    assert observe(now=int(time.time()) + 3) == 1
+    assert observe(now=old["write_fresh_until"] - 0.001) == 1
+    assert confirmation() == old
+    assert observe(now=old["write_fresh_until"]) == 1
+    assert confirmation()["source_sha256"] != old["source_sha256"]
     assert json.loads(export.read_text())["actors"][actor]["scopes"][0]["scope_epoch"] == before
     # Re-observation cannot reuse the earlier ACK even for the same scope.
-    send()
+    with monkeypatch.context() as fast:
+        fast.setattr(publisher, "ACK_WAIT_SECONDS", 0.02)
+        send()
     assert len(posted) == 1
     file(projection, ack.name, confirmation())
     user.app.state.knowledge_submission_enabled = False
@@ -204,7 +224,83 @@ def test_confirmed_scope_is_required_before_dispatch(ctx, tmp_path, monkeypatch)
     assert observe() == 0
     assert json.loads(export.read_text())["actors"] == {}
     assert len(posted) == 1
+
+    # Exercise the ordinary first question on a newly created empty Run. The
+    # production background dispatch waits while a separate SELECT-only process
+    # observes the committed turn and a simulated delayed transport confirms it.
+    file(private, approved.name, {"owners": {str(owner): grant}})
+    user.app.state.knowledge_submission_enabled = True
+    fresh = f"/api/research-runs/{create_approved_run(user)}"
+    assert user.get(fresh + "/followups").raise_for_status().json()["items"] == []
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        pending = worker.submit(send, fresh)
+        starts = time.monotonic()
+        while observe() == 0:
+            assert not pending.done() and time.monotonic() - starts < 2.0
+            time.sleep(0.025)
+        frame = confirmation()
+        delivery = time.monotonic() + 1.2
+        while time.monotonic() < delivery:
+            assert observe() == 1 and confirmation() == frame
+            assert len(posted) == 1
+            time.sleep(0.05)
+        file(projection, ack.name, frame)
+        pending.result(timeout=4)
+    assert len(posted) == 2
+
+    # A real earlier account cutoff changes effective authorization even
+    # though a valid ACK still exists for the previous scope.
+    file(private, approved.name, {"owners": {str(owner): {**grant, "expires_at": int(time.time()) + 30}}})
+    assert observe() == 0
+    assert confirmation()["source_sha256"] != frame["source_sha256"]
+    assert not json.loads(export.read_text())["actors"][actor]["scopes"]
+    with monkeypatch.context() as fast:
+        fast.setattr(publisher, "ACK_WAIT_SECONDS", 0.02)
+        denied = user.post(fresh + "/followups", json={
+            "base": "machine", "question": "什么是胸腔积液？", "mode": "knowledge",
+        }, headers={"Idempotency-Key": str(uuid.uuid4())})
+    assert denied.status_code == 403 and len(posted) == 2
     select_engine.dispose()
     with engine.begin() as conn:
         conn.exec_driver_sql(f"DROP OWNED BY {role}")
         conn.exec_driver_sql(f"DROP ROLE {role}")
+
+@pytest.mark.parametrize(("completion", "expected"), [(3.999, True), (4.0, False), (4.005, False)])
+def test_write_ack_absolute_wait_deadline(monkeypatch, completion, expected):
+    clock = SimpleNamespace(now=0.0)
+    calls = []
+    ack = publisher.DailyKnowledgeAck(SimpleNamespace(source_file=None), None)
+
+    def permits(binding, *, write):
+        assert binding == {} and write is True
+        calls.append(clock.now)
+        # A private read or digest check may run across the deadline.
+        clock.now = completion
+        return True
+
+    monkeypatch.setattr(ack, "permits", permits)
+    monkeypatch.setattr(publisher, "time", SimpleNamespace(monotonic=lambda: clock.now))
+    assert ack.wait_for_write({}) is expected
+    assert calls == [0.0]
+
+
+def test_write_ack_never_polls_after_a_sleep_overshoot(monkeypatch):
+    clock = SimpleNamespace(now=0.0)
+    ack = publisher.DailyKnowledgeAck(SimpleNamespace(source_file=None), None)
+    calls = []
+
+    def permits(binding, *, write):
+        calls.append(clock.now)
+        return clock.now >= 4.005
+
+    def sleep(seconds):
+        assert 0 < seconds <= publisher.ACK_POLL_SECONDS
+        clock.now = round(clock.now + seconds, 9)
+        if clock.now == publisher.ACK_WAIT_SECONDS:
+            clock.now += 0.007
+
+    monkeypatch.setattr(ack, "permits", permits)
+    monkeypatch.setattr(publisher, "time", SimpleNamespace(monotonic=lambda: clock.now, sleep=sleep))
+    assert not ack.wait_for_write({})
+    assert clock.now == pytest.approx(4.007)
+    assert all(t < 4.0 for t in calls)
