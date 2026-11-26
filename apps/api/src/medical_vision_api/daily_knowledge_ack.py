@@ -13,6 +13,8 @@ from .daily_knowledge_grants import SCHEMA, DailyKnowledgeGrants
 
 ACK_PROTOCOL = "vision-grant-sync-v1-ack"
 READ_VIEW_SCHEMA = "vision-grant-confirmed-read-v1"
+# A source may use all 32 KiB. Its bounded ACK and JSON envelope need room too.
+READ_VIEW_MAX_BYTES = 40_960
 ACK_WAIT_SECONDS = 4.0
 ACK_POLL_SECONDS = 0.05
 
@@ -94,7 +96,7 @@ class DailyKnowledgeAck:
                 return False
             if not write and self.profile.read_view_file is not None:
                 # The publisher commits both objects in one rename, after real SSH acknowledgement.
-                pair = json.loads(self.private_read(self.profile.read_view_file))
+                pair = json.loads(self.private_read(self.profile.read_view_file, max_bytes=READ_VIEW_MAX_BYTES))
                 if set(pair) != {"schema", "source", "ack"} or pair["schema"] != READ_VIEW_SCHEMA:
                     return False
                 ack = pair["ack"]

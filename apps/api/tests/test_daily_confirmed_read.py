@@ -66,6 +66,14 @@ def test_last_confirmed_view_only_for_read_and_requires_current_scope(tmp_path, 
     put(confirmation, new["ack"])
     assert guard.permits(binding, write=True)
 
+    # The publisher can produce more than 32 KiB once the ACK wraps a valid authority.
+    encoded = m.canonical(new)
+    for size in (33_012, m.READ_VIEW_MAX_BYTES, m.READ_VIEW_MAX_BYTES + 1):
+        read_view.write_bytes(encoded.ljust(size))
+        assert guard.permits(binding, write=False) == (size <= m.READ_VIEW_MAX_BYTES)
+        assert guard.permits(binding, write=True)
+    put(read_view, new)
+
     for invalid in ({**new, "source": first}, {**new, "ack": {**new["ack"], "installed_sha256": "0"*64}}):
         put(read_view, invalid)
         assert not guard.permits(binding, write=False)

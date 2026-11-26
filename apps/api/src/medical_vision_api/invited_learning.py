@@ -73,7 +73,7 @@ class ApprovedKnowledgeOwners(PrivateSettings):
 
 
 
-def private_read(path: Path):
+def private_read(path: Path, *, max_bytes: int = 32768):
     if not path.is_absolute():
         raise ValueError
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -81,8 +81,8 @@ def private_read(path: Path):
         info = os.fstat(config.fileno())
         if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
             raise ValueError
-        payload = config.read(32769)
-        if len(payload) > 32768:
+        payload = config.read(max_bytes + 1)
+        if len(payload) > max_bytes:
             raise ValueError
     return payload
 
