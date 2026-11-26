@@ -656,24 +656,33 @@ export function Followups({
       );
       if (controller.signal.aborted) return;
       if (result.operation_id !== operation || result.turn.operation_id !== operation) throw Error("binding");
-      const merge = (value: RecordPage): RecordPage => ({
-        ...value, items: value.items.map(turn => turn.id === result.turn.id ? {
-          ...turn, ...result.turn, receipt_recheck_at: result.turn.receipt_recheck_at,
-          receipt_unconfirmed: result.turn.receipt_unconfirmed,
-        } : turn),
-      });
+      const mergeTurns = (turns: Turn[]) => turns.map(turn => turn.id === result.turn.id ? {
+        ...turn, ...result.turn, receipt_recheck_at: result.turn.receipt_recheck_at,
+        receipt_unconfirmed: result.turn.receipt_unconfirmed,
+      } : turn);
+      const merge = (value: RecordPage): RecordPage => ({ ...value, items: mergeTurns(value.items) });
+      const sameConversation = targetRun === runId && targetBase === base && bodyKey === current?.value?.body_key;
+      const currentTurn = sameConversation && items.some(turn => turn.id === result.turn.id);
+      const recordedTurn = recordTurns.some(turn => turn.id === result.turn.id);
+      if (sameConversation) {
+        if ((result.status === "succeeded" || result.status === "failed") && readMarker(markerKey)?.key === operation) {
+          writeMarker(markerKey, null);
+        }
+        setState(previous => previous?.scope === scope && previous.value
+          ? { ...previous, value: { ...previous.value, items: mergeTurns(previous.value.items) } } : previous);
+      }
       setRecordPage(previous => previous?.scope === recordScope && previous.value
         ? { ...previous, value: merge(previous.value) } : previous);
       setOlderPages(previous => previous?.scope === recordScope
         ? { ...previous, pages: previous.pages.map(merge) } : previous);
-      if (result.status === "succeeded" && targetRun === runId && bodyKey === current?.value?.body_key) {
+      if (result.status === "succeeded" && sameConversation) {
         setQuestion(previous => previous.trim() === originalQuestion ? "" : previous);
       }
       setNotice(result.status === "awaiting_receipt" || result.status === "pending"
         ? result.turn.receipt_unconfirmed ? "暂时无法确认原操作是否已受理，可以稍后查看同一回执。"
           : "原操作尚未返回终态，可以稍后再次查回执。"
         : recoverFailed && result.status === "failed" ? "原操作回执尚未通过核对，原失败记录已保留。" : "");
-      refreshConversation();
+      if (!currentTurn && !recordedTurn) refreshConversation();
     } catch (error) {
       if (controller.signal.aborted) return;
       if (error instanceof Error && error.message === "401") onIdentityFailure("401");

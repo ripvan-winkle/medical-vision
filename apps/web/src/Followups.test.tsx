@@ -1058,3 +1058,45 @@ it("uses required production knowledge without a direct Qwen control", async () 
   fireEvent.click(screen.getByRole("button", { name: "发送问题" }));
   expect(send).toHaveBeenCalledWith(expect.objectContaining({ mode: "knowledge" }));
 });
+
+it("clears a settled knowledge marker and updates the receipt without reloading the conversation", async () => {
+  const { MemoryRouter } = await import("react-router");
+  const binding = { run_id: "run-1", base: "machine", body_key: "machine:key", label: "机器原稿" };
+  const original = {
+    ...binding, id: "old-turn", operation_id: "old-operation", question: "原续问",
+    status: "awaiting_receipt", requested_mode: "knowledge", vision_knowledge: true, answer: null,
+  };
+  const failed = { ...original, status: "failed", error_code: "receipt_not_found" };
+  const storageKey = "vision-followup:standalone:run-1:machine";
+  let conversationReads = 0;
+  let posts = 0;
+  vi.stubGlobal("fetch", vi.fn((url: string, options?: RequestInit) => {
+    if (options?.method === "POST") posts++;
+    if (url.includes("/followup-receipts/old-operation?")) return json({
+      operation_id: original.operation_id, status: failed.status, turn: failed,
+    });
+    if (url.endsWith("/followup-modes")) return json({
+      run_id: "run-1", composer: "five-label-v1", vision_knowledge: true, knowledge_required: true,
+      modes: { qwen: "ready", knowledge: "ready" },
+    });
+    if (url.endsWith("/record-followups")) return json({ record_id: "record", items: [original], next_cursor: null });
+    if (url.endsWith("/revisions")) return json({ items: [], next_cursor: null });
+    if (url.includes("/followups?")) conversationReads++;
+    return json({ ...binding, items: [] });
+  }));
+  sessionStorage.setItem(storageKey, JSON.stringify({
+    key: original.operation_id, question: original.question, mode: "knowledge", visionKnowledge: true,
+  }));
+  render(<MemoryRouter><Followups {...props} recordId="record" /></MemoryRouter>);
+  await screen.findByText(original.question);
+  await screen.findByRole("button", { name: "恢复上次未确认的问题" });
+  const input = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "输入问题" });
+  fireEvent.change(input, { target: { value: "保留的新草稿" } });
+  const readsBeforeCheck = conversationReads;
+  fireEvent.click(screen.getAllByRole("button", { name: "查看原操作回执" }).at(-1)!);
+  await waitFor(() => expect(screen.queryByRole("button", { name: "恢复上次未确认的问题" })).toBeNull());
+  expect(sessionStorage.getItem(storageKey)).toBeNull();
+  expect(input.value).toBe("保留的新草稿");
+  expect(conversationReads).toBe(readsBeforeCheck);
+  expect(posts).toBe(0);
+});
