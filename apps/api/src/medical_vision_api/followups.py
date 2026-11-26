@@ -547,7 +547,7 @@ def list_turns(run_id: uuid.UUID, request: Request, base: str = "machine", histo
 
 def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expected_key=None,
            reference=None, quotes=(), mode="local", services=None, generation_contract=None, parent=None,
-           knowledge_submission_enabled=True):
+           knowledge_submission_enabled=True, knowledge_followup_required=False):
     scope = context(conn, run_id, user["id"], base)
     if expected_key is not None and expected_key != scope["key"]:
         raise HTTPException(409, "正文已变化，请重新选择")
@@ -610,6 +610,8 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
         if prior["fingerprint"] != fingerprint:
             raise HTTPException(409, "操作标识与请求不一致")
         return scope, prior["id"], False, None, question
+    if knowledge_followup_required and mode != "knowledge":
+        raise HTTPException(422, "生产追问须使用知识增强")
     if mode == "knowledge" and not knowledge_submission_enabled:
         raise HTTPException(503, "知识增强未启用")
     outbound_question = question
@@ -689,6 +691,8 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
     ):
         raise HTTPException(409, "该问题不能重试")
     rag = bool(mode == "knowledge" and services and services.vision_knowledge)
+    if knowledge_followup_required and mode == "knowledge" and not rag:
+        raise HTTPException(503, "知识增强未配置")
     if parent is not None and not rag:
         raise HTTPException(422, "只可沿获准的知识增强轮次续问")
     pending = conn.execute(
@@ -919,6 +923,7 @@ def execute(
                 conn, user, run_id, base, question, operation_id, retry_id, expected_key, reference, quotes,
                 mode, services, generation_contract, parent,
                 knowledge_submission_enabled=getattr(request.app.state, "knowledge_submission_enabled", True),
+                knowledge_followup_required=getattr(request.app.state, "knowledge_followup_required", False),
             )
         generation = scope.get("generation") or {}
         if created and vision_knowledge.MARKER in generation:
@@ -1222,9 +1227,11 @@ def followup_modes(run_id: uuid.UUID, request: Request):
     except SQLAlchemyError as exc:
         raise HTTPException(503, "追问模式暂不可用") from exc
     modes = {}
+    required = getattr(request.app.state, "knowledge_followup_required", False)
     new_knowledge = vision_knowledge.scoped_client(services, owner, run_id)
     for mode in ("qwen", "knowledge"):
-        if mode == "knowledge" and not getattr(request.app.state, "knowledge_submission_enabled", True):
+        if mode == "knowledge" and (not getattr(request.app.state, "knowledge_submission_enabled", True)
+                                    or required and not (services and services.vision_knowledge)):
             modes[mode] = "not_configured"
         elif mode == "knowledge" and services and services.vision_knowledge:
             if not targeted:
@@ -1249,6 +1256,7 @@ def followup_modes(run_id: uuid.UUID, request: Request):
     pilot = request.app.state.e3_pilot
     e3_enabled = owner in keys.owners if keys else pilot and str(owner) in pilot.actors
     return {"run_id": str(run_id), "modes": modes,
+            **({"knowledge_required": True} if required else {}),
             **({"composer": FIVE_LABEL_CONTRACT} if targeted else {}),
             **({"invited_learning": True} if services and services.private_learning_only else {}),
             **({"vision_knowledge": True} if targeted and services.vision_knowledge else {}),

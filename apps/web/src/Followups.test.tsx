@@ -1033,3 +1033,28 @@ it("rechecks the same uncertain receipt once without resubmitting the question",
     vi.useRealTimers();
   }
 });
+
+it("uses required production knowledge without a direct Qwen control", async () => {
+  const { MemoryRouter } = await import("react-router");
+  const binding = { run_id: "run-1", base: "machine", body_key: "machine:key", label: "机器原稿" };
+  const send = vi.fn();
+  vi.stubGlobal("fetch", vi.fn((url: string, options?: RequestInit) => {
+    if (options?.method === "POST") {
+      send(JSON.parse(String(options.body)));
+      return json({ ...binding, items: [] });
+    }
+    if (url.endsWith("/followup-modes")) return json({
+      run_id: "run-1", composer: "five-label-v1", vision_knowledge: true, knowledge_required: true,
+      modes: { qwen: "ready", knowledge: "ready" },
+    });
+    if (url.endsWith("/record-followups")) return json({ record_id: "record", items: [], next_cursor: null });
+    if (url.endsWith("/revisions")) return json({ items: [], next_cursor: null });
+    return json({ ...binding, items: [] });
+  }));
+  render(<MemoryRouter><Followups {...props} recordId="record" /></MemoryRouter>);
+  await screen.findByText("知识增强可用");
+  expect(screen.queryByRole("button", { name: "知识增强" })).toBeNull();
+  fireEvent.change(screen.getByRole("textbox", { name: "输入问题" }), { target: { value: "E1 肺不张是什么意思？" } });
+  fireEvent.click(screen.getByRole("button", { name: "发送问题" }));
+  expect(send).toHaveBeenCalledWith(expect.objectContaining({ mode: "knowledge" }));
+});

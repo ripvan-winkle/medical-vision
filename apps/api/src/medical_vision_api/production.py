@@ -65,10 +65,11 @@ def create_production_app():
     followup_path = os.environ.get(PRODUCTION_CONFIG_KEY)
     generation = load_invitation(Path(followup_path), production=True) if followup_path else None
     app = create_app(Settings.from_env(), generation_services=generation)
-    knowledge_submission = os.environ.get("VISION_KNOWLEDGE_SUBMISSION_ENABLED", "0")
+    knowledge_submission = os.environ.get("VISION_KNOWLEDGE_SUBMISSION_ENABLED", "1")
     if knowledge_submission not in {"0", "1"}:
         raise ValueError("Invalid knowledge submission configuration")
     app.state.knowledge_submission_enabled = knowledge_submission == "1"
+    app.state.knowledge_followup_required = True
     if mode == "1":
         base = os.environ.get("VISION_EXPLAINER_BASE_URL", "")
         model = os.environ.get("VISION_EXPLAINER_MODEL", "")

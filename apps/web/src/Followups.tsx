@@ -189,7 +189,7 @@ export function Followups({
   const [mode, setMode] = useState<GenerationMode | null>(null);
   const [parentTurn, setParentTurn] = useState<{ scope: string; operation: string; question: string }>();
   const [knowledgeOpen, setKnowledgeOpen] = useState(false);
-  const [modeProfile, setModeProfile] = useState<{ scope: string; value?: Partial<Record<GenerationMode, ModeStatus>>; failed?: boolean; e3?: boolean; visionKnowledge?: boolean; invited?: boolean }>();
+  const [modeProfile, setModeProfile] = useState<{ scope: string; value?: Partial<Record<GenerationMode, ModeStatus>>; failed?: boolean; e3?: boolean; visionKnowledge?: boolean; invited?: boolean; knowledgeRequired?: boolean }>();
   const [modeRefresh, setModeRefresh] = useState(0);
   const recordScope = JSON.stringify([owner, epoch, recordId, runId]);
   const profile = modeProfile?.scope === recordScope ? modeProfile : undefined;
@@ -198,7 +198,8 @@ export function Followups({
   const fiveLabel = fiveLabelScope === composerCapability;
   const invitedLearning = profile?.invited === true && fiveLabel;
   const qwenAvailable = profile?.value?.qwen === "ready" || profile?.value?.qwen === "isolated";
-  const plannedMode = mode ?? (fiveLabel && (!invitedLearning || qwenAvailable) ? "qwen" : "local");
+  const knowledgeRequired = profile?.knowledgeRequired === true;
+  const plannedMode = knowledgeRequired ? "knowledge" : mode ?? (fiveLabel && (!invitedLearning || qwenAvailable) ? "qwen" : "local");
   const normalizedQuestion = question.normalize("NFKC").toUpperCase();
   const sizeQuestion = /多大|大小|直径|尺寸|长径|多少(?:毫米|厘米)|多(?:长|宽)/.test(normalizedQuestion)
     && !/分数|读数|模型响应|原值|概率/.test(normalizedQuestion);
@@ -211,7 +212,7 @@ export function Followups({
     (plannedMode === "qwen" || plannedMode === "knowledge" && profile?.visionKnowledge);
   const localSizeQuestion = sizeQuestion && (imageMeasurement || !remoteSize);
   const localClinical = invitedLearning && /确诊|诊断|治疗|用药|手术|患病概率|患病率|(?:我|患者|病人).{0,10}(?:是不是|是否|得了|有气胸)|(?:这|该|本)(?:张|图|片).*气胸/.test(normalizedQuestion);
-  const selectedMode = localClinical || localSizeQuestion && !invitedLearning ? "local" : plannedMode;
+  const selectedMode = !knowledgeRequired && (localClinical || localSizeQuestion && !invitedLearning) ? "local" : plannedMode;
   const [quotes, setQuotes] = useState<QuoteRequest[]>([]);
   const [quoteDetail, setQuoteDetail] = useState<{ status: "loading" | "failed" | "ready"; value?: QuoteDetail } | null>(null);
   const quoteRequest = useRef<AbortController | null>(null);
@@ -301,7 +302,7 @@ export function Followups({
   useEffect(() => {
     if (!active || !ready || !recordId || !conversationOpen) return;
     const controller = new AbortController();
-    void request<{ run_id: string; modes: Record<"qwen" | "knowledge", ModeStatus>; e3_pilot?: boolean; composer?: string; vision_knowledge?: boolean; invited_learning?: boolean }>(
+    void request<{ run_id: string; modes: Record<"qwen" | "knowledge", ModeStatus>; e3_pilot?: boolean; composer?: string; vision_knowledge?: boolean; invited_learning?: boolean; knowledge_required?: boolean }>(
       `/api/research-runs/${runId}/followup-modes`, { signal: controller.signal },
     ).then(response => {
       if (controller.signal.aborted) return;
@@ -310,7 +311,8 @@ export function Followups({
         !statuses.includes(response.modes?.qwen)) throw Error("scope");
       if (response.composer === "five-label-v1") setFiveLabelScope(composerCapability);
       setModeProfile({ scope: recordScope, value: response.modes, e3: response.e3_pilot === true,
-        visionKnowledge: response.vision_knowledge === true, invited: response.invited_learning === true });
+        visionKnowledge: response.vision_knowledge === true, invited: response.invited_learning === true,
+        knowledgeRequired: response.knowledge_required === true });
     }).catch(error => {
       if (controller.signal.aborted) return;
       if (error instanceof Error && error.message === "401") onIdentityFailure("401");
@@ -901,7 +903,7 @@ export function Followups({
     : knowledgeStatus === "isolated" ? "知识增强可用（隔离测试）"
     : knowledgeStatus === "ready" ? "知识增强可用" : "正在核对知识增强状态";
   const returnToLocal = !showGeneration && plannedMode !== "local";
-  const modeControls = recordId && (fiveLabel ? <Tooltip
+  const modeControls = recordId && !knowledgeRequired && (fiveLabel ? <Tooltip
     trigger={["hover", "focus"]}
     title={invitedLearning
       ? "开启后检索知识库，关闭后优先使用 Qwen。仅发送五项公开学习问题的规范化表述。"
@@ -957,15 +959,15 @@ export function Followups({
     </p>}
     {modeNotice && !localClinical && !(localSizeQuestion && plannedMode !== "local") && !localAvailability.length &&
       <p className="followup-mode-notice" role="status">{modeNotice}</p>}
-    {fiveLabel && selectedMode !== "local" && !modeReady &&
+    {!knowledgeRequired && fiveLabel && selectedMode !== "local" && !modeReady &&
       <Button type="link" size="small" className="followup-local-fallback" onClick={() => setMode("local")}>
         改用本机回答
       </Button>}
     {fiveLabel && plannedMode === "local" && (!invitedLearning || qwenAvailable) && <Button type="link" size="small" onClick={() => setMode("qwen")}>
       查看 Qwen 可用状态
     </Button>}
-    {localClinical && plannedMode !== "local" && <p className="followup-mode-notice" role="status">本轮使用本机资料。</p>}
-    {localSizeQuestion && !invitedLearning && !localClinical && plannedMode !== "local" && <p className="followup-mode-notice" role="status">
+    {!knowledgeRequired && localClinical && plannedMode !== "local" && <p className="followup-mode-notice" role="status">本轮使用本机资料。</p>}
+    {!knowledgeRequired && localSizeQuestion && !invitedLearning && !localClinical && plannedMode !== "local" && <p className="followup-mode-notice" role="status">
       本轮尺寸问题由本机资料与规则核对。
     </p>}
     <Input.TextArea
@@ -984,7 +986,7 @@ export function Followups({
       }}
     />
     <div className="followup-composer-toolbar">
-      {modeControls && <div className="generation-mode-controls">
+      {(knowledgeRequired || modeControls) && <div className="generation-mode-controls">
         {modeControls}
         <span id="knowledge-capability" role="status">{knowledgeNotice}</span>
         {profile?.failed && <Button size="small" onClick={() => {
@@ -997,7 +999,7 @@ export function Followups({
           aria-label="发送问题" disabled={sendDisabled} />
       </Tooltip>
     </div>
-    {!fiveLabel && <div id="followup-knowledge" className="followup-knowledge" aria-label="知识增强设置" hidden={!knowledgeOpen}>
+    {!knowledgeRequired && !fiveLabel && <div id="followup-knowledge" className="followup-knowledge" aria-label="知识增强设置" hidden={!knowledgeOpen}>
       {knowledgeAvailable ? <Button size="small" aria-pressed={plannedMode === "knowledge"}
         disabled={pending || busy === scope} onClick={() => setMode(plannedMode === "knowledge" ? "local" : "knowledge")}>
         使用通用知识增强

@@ -314,7 +314,8 @@ def test_production_factory_fails_closed_and_does_not_enable_external_by_default
     monkeypatch.setenv(CONFIG_KEY, "/unrelated-local-config")
     default = production.create_production_app().state
     assert default.explanation_service is None and default.generation_services is None
-    assert default.knowledge_submission_enabled is False
+    assert default.knowledge_submission_enabled is True
+    assert default.knowledge_followup_required is True
 
     qwen = tmp_path / "qwen.env"
     qwen.write_text(
@@ -332,8 +333,8 @@ def test_production_factory_fails_closed_and_does_not_enable_external_by_default
     assert enabled.generation_services.private_learning_only
     assert enabled.generation_services.configured("qwen")
     assert enabled.generation_services.vision_knowledge is None
-    monkeypatch.setenv("VISION_KNOWLEDGE_SUBMISSION_ENABLED", "1")
-    assert production.create_production_app().state.knowledge_submission_enabled is True
+    monkeypatch.setenv("VISION_KNOWLEDGE_SUBMISSION_ENABLED", "0")
+    assert production.create_production_app().state.knowledge_submission_enabled is False
     monkeypatch.setenv("VISION_KNOWLEDGE_SUBMISSION_ENABLED", "invalid")
     with pytest.raises(ValueError, match="Invalid knowledge submission configuration"):
         production.create_production_app()

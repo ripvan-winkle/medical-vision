@@ -1122,8 +1122,11 @@ def test_vision_knowledge_signed_receipt_and_explicit_parent(ctx, record_propert
             **({"parent_operation_id": parent} if parent else {}),
         })
 
+    ctx["app"].state.knowledge_followup_required = True
     mode = owner.get(root + "/followup-modes").json()
-    assert mode["vision_knowledge"] and mode["modes"]["knowledge"] == "isolated"
+    assert mode["knowledge_required"] and mode["vision_knowledge"] and mode["modes"]["knowledge"] == "isolated"
+    for alternate in ("local", "qwen"):
+        assert submit(root, first_wire["question"], str(uuid.uuid4()), mode=alternate).status_code == 422
     ctx["app"].state.knowledge_submission_enabled = False
     paused = owner.get(root + "/followup-modes").json()
     assert paused["modes"] == {**mode["modes"], "knowledge": "not_configured"}
