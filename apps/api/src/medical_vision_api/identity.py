@@ -352,6 +352,13 @@ def disable_user(user_id: uuid.UUID, request: Request) -> dict:
                 """), {"id": user_id}).scalar_one():
                     raise HTTPException(409, "至少保留一个可登录的管理员")
                 conn.execute(text("UPDATE vision_users SET disabled_at=now() WHERE id=:id"), {"id": user_id})
+            services = getattr(request.app.state, "generation_services", None)
+            daily = getattr(services.grants, "daily", None) if services else None
+            if daily and services.vision_knowledge:
+                try:
+                    daily.revoke(services.vision_knowledge.actor(user_id))
+                except (OSError, ValueError, TypeError, KeyError) as exc:
+                    raise HTTPException(503, "知识增强撤权未确认，请重新核对账号状态") from exc
             sessions = revoke_sessions(conn, user_id)
             return {"id": str(user_id), "state": "disabled", "changed": changed, "revoked_sessions": sessions}
     except SQLAlchemyError as exc:

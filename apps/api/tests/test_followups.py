@@ -2304,6 +2304,7 @@ def test_effusion_source_followups_do_not_get_classified_as_anatomy():
 def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_path, monkeypatch, production):
     import hmac
     import unicodedata
+    from datetime import UTC, datetime
 
     from medical_vision_api import followups, research_generation
     from medical_vision_api.invited_learning import load_invitation
@@ -2319,8 +2320,14 @@ def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_pa
     # The existing fixture generates private synthetic uploads. Substitute only the
     # sample identity lookup, so no actual image/model is needed for signed wire QA.
     eligible = True
-    monkeypatch.setattr(followups, "sample_for_body", lambda scope: {"sample_id": "fixture", "source_labels": []}
+    monkeypatch.setattr(followups, "sample_for_body", lambda scope: {"sample_id": "sample-2", "source_labels": []}
                         if eligible else None)
+    if production:
+        registered = followups.REGISTERED_SAMPLE_HASHES["sample-2"]
+        monkeypatch.setattr(followups, "sample_catalog", lambda: [{
+            "id": "sample-2", "input_sha256": registered[0], "sha256": registered[1],
+        }])
+        monkeypatch.setattr(followups, "approved_sample_bytes", lambda item: b"isolated sample fixture")
     closed = "能说说胸腔积液是怎么回事吗？"
     closed_second = "气胸这种术语指什么？"
     opened = "我需要知道气胸的症状"
@@ -2499,7 +2506,16 @@ def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_pa
     qwen_env.chmod(0o600)
     private_file("legacy-owners.json", {"owners": []})
     revoked = private_file("revoked.json", {"owners": []})
+    approval_config = {}
+    if production:
+        expires = int(datetime.now(UTC).timestamp()) + 3600
+        approved = private_file("daily-approved.json", {"owners": {
+            account: {"epoch": str(uuid.uuid4()), "expires_at": expires} for account in (owner, stranger_id)
+        }})
+        grants = private_file("daily-grants.json", {"schema": "vision-daily-grants-v1", "actors": {}})
+        approval_config = {"knowledge_approved_owners_file": str(approved), "knowledge_daily_grants_file": str(grants)}
     config = private_file("invitation.json", {
+        **approval_config,
         "qwen_env_file": str(qwen_env), "knowledge_client_file": str(keys), "scope_secret_file": str(scope_secret),
         "revoked_owners_file": str(revoked),
         **({"knowledge_base_url": "https://vision-knowledge.internal.test/"} if production else {}),

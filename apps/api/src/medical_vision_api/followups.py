@@ -29,6 +29,8 @@ from .followup_quotes import Quote, body_label, freeze_quotes, public_quotes, sc
 from .followup_stream import event, read_slot, subscribe
 from .identity import COOKIE, current, require_origin
 from .identity import digest as session_digest
+from .image_routes import approved_sample_bytes, sample_catalog
+from .invited_learning import ProductionAccess
 from .knowledge_retrieval import retrieve_by_label
 from .public_learning import (
     PUBLIC_TOPIC_ALIASES,
@@ -59,6 +61,7 @@ from .sample_followups import (
     sample_for_body,
     sample_questions,
 )
+from .sample_provenance import REGISTERED_SAMPLE_HASHES
 
 router = APIRouter(prefix="/api")
 
@@ -554,6 +557,29 @@ def list_turns(run_id: uuid.UUID, request: Request, base: str = "machine", histo
         raise HTTPException(503, "追问服务暂不可用") from exc
 
 
+def production_knowledge_approval(services, owner, run, base, scope):
+    client = services.vision_knowledge
+    if base != "machine" or not client:
+        return None
+    revision = client.body_revision(run, scope["key"])
+    approval = services.grants.knowledge_approval(owner, revision=revision)
+    sample = sample_for_body(scope) if approval is not None else None
+    if not sample:
+        return None
+    sample_id = sample["sample_id"]
+    try:
+        if not services.grants.daily.can_issue(services.vision_knowledge.actor(owner), approval):
+            return None
+        item = next((item for item in sample_catalog() if item["id"] == sample_id), None)
+        if not item or (item.get("input_sha256"), item.get("sha256")) != REGISTERED_SAMPLE_HASHES[sample_id]:
+            return None
+        approved_sample_bytes(item)
+    except (HTTPException, OSError, ValueError, TypeError, KeyError):
+        return None
+    return {"sample_id": sample_id, **approval}
+
+
+
 def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expected_key=None,
            reference=None, quotes=(), mode="local", services=None, generation_contract=None, parent=None,
            knowledge_submission_enabled=True, knowledge_followup_required=False):
@@ -625,6 +651,11 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
         raise HTTPException(422, "生产追问须使用知识增强")
     if mode == "knowledge" and not knowledge_submission_enabled:
         raise HTTPException(503, "知识增强未启用")
+    approval = None
+    if mode == "knowledge" and services and isinstance(services.grants, ProductionAccess):
+        approval = production_knowledge_approval(services, user["id"], run_id, base, scope)
+        if approval is None or quotes or not vision_knowledge.scoped_client(services, user["id"], run_id):
+            raise HTTPException(403, "当前账号或样例未获知识增强许可")
     outbound_question = question
     public_intent = None
     image_score = False
@@ -767,6 +798,8 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
                 conn, services, user["id"], owned_record(conn, run_id, user["id"]), run_id, scope["key"],
                 operation_id, outbound_question, labels, None,
             )
+            if approval is not None:
+                binding["daily_approval"] = {**approval, "dispatch_deadline": int(datetime.now(UTC).timestamp()) + 60}
             if public_intent:
                 intent = canonical_learning(question, labels, mode=mode)
                 binding["public_intent"] = intent[0] if intent else None
@@ -905,7 +938,9 @@ def execute(
         if created and vision_knowledge.MARKER in generation:
             background.add_task(
                 vision_knowledge.dispatch, request.app.state.engine, user["id"], run_id, turn_id, scope["key"],
-                operation_id, generation, services, knowledge_binding(request, user["id"], run_id, base, scope["key"]),
+                operation_id, generation, services,
+                knowledge_binding(request, user["id"], run_id, base, scope["key"]),
+                knowledge_submission_binding(request, user["id"], run_id, base),
             )
         elif created and scope["requested_mode"] != "local":
             background.add_task(
@@ -951,9 +986,66 @@ def knowledge_binding(request, owner, run, base, body_key):
             base != "machine" or not sample_for_body(scope) or not services.five_label_for(owner, run)
         ):
             return False
-        return scope["key"] == body_key and binding["scope"] == client.scope(owner, record, run, body_key)
+        if scope["key"] != body_key or binding["scope"] != client.scope(owner, record, run, body_key):
+            return False
+        if "daily_approval" not in binding or not binding.get("dispatched"):
+            return True
+        # Closed writes do not affect prior reads, but withdrawn or reissued scopes do.
+        try:
+            grants = services.grants
+            revision = binding["scope"]["body-revision"]
+            approval = binding["daily_approval"]
+            return grants.knowledge_approval(owner, revision=revision) == {
+                key: approval[key] for key in ("approval_epoch", "expires_at")
+            } and grants.daily.authorized(binding)
+        except (AttributeError, OSError, ValueError, TypeError, KeyError):
+            return False
 
     return still_bound
+
+
+def knowledge_submission_binding(request, owner, run, base):
+    services = request.app.state.generation_services
+
+    def authorized(conn, binding, _client):
+        if not getattr(request.app.state, "knowledge_submission_enabled", True):
+            return False
+        if not isinstance(services.grants, ProductionAccess):
+            return True
+        claim = binding.get("daily_approval")
+        if not isinstance(claim, dict) or type(claim.get("dispatch_deadline")) is not int:
+            return False
+        deadline = claim["dispatch_deadline"]
+        if datetime.now(UTC).timestamp() >= deadline:
+            return False
+        active = conn.execute(text("""
+            SELECT id FROM vision_users WHERE id=:owner
+              AND to_jsonb(vision_users)->>'disabled_at' IS NULL FOR SHARE
+        """), {"owner": owner}).scalar_one_or_none()
+        if active is None:
+            return False
+        try:
+            approval = production_knowledge_approval(services, owner, run, base, context(conn, run, owner, base))
+            if approval is None or claim != {**approval, "dispatch_deadline": deadline}:
+                return False
+            revision = binding["scope"]["body-revision"]
+            account_approval = {key: approval[key] for key in ("approval_epoch", "expires_at")}
+
+            def still_approved():
+                return (
+                    datetime.now(UTC).timestamp() < deadline
+                    and request.app.state.generation_services is services
+                    and getattr(request.app.state, "knowledge_submission_enabled", True)
+                    and services.grants.knowledge_approval(owner, revision=revision) == account_approval
+                )
+
+            binding["daily_scope_epoch"] = services.grants.daily.issue(binding["scope"], approval, still_approved)
+        except (HTTPException, OSError, ValueError, TypeError, KeyError):
+            return False
+        return still_approved()
+
+    return authorized
+
 
 
 def check_knowledge_revisit(conn, services, owner, run, binding, still_bound):
@@ -1292,10 +1384,12 @@ def followup_modes(run_id: uuid.UUID, request: Request):
         with request.app.state.engine.begin() as conn:
             owned_record(conn, run_id, owner)
             enrolled = bool(services and services.five_label_for(owner, run_id))
-            targeted = enrolled and (
-                not services.private_learning_only
-                or sample_for_body(context(conn, run_id, owner, "machine")) is not None
-            )
+            scope = context(conn, run_id, owner, "machine") if enrolled and services.private_learning_only else None
+            targeted = enrolled and (scope is None or sample_for_body(scope) is not None)
+            if targeted and isinstance(services.grants, ProductionAccess) and services.vision_knowledge:
+                knowledge_approved = production_knowledge_approval(services, owner, run_id, "machine", scope) is not None
+            else:
+                knowledge_approved = targeted
     except SQLAlchemyError as exc:
         raise HTTPException(503, "追问模式暂不可用") from exc
     modes = {}
@@ -1306,7 +1400,7 @@ def followup_modes(run_id: uuid.UUID, request: Request):
                                     or required and not (services and services.vision_knowledge)):
             modes[mode] = "not_configured"
         elif mode == "knowledge" and services and services.vision_knowledge:
-            if not targeted:
+            if not knowledge_approved:
                 modes[mode] = "approval_required" if services.private_learning_only else "not_configured"
             elif not new_knowledge or not (
                 services.grants.permits(str(owner), str(run_id), mode, "followup")

@@ -44,17 +44,23 @@ class KnowledgeClient:
     base_url: str | None = None
     tls_context: ssl.SSLContext | None = field(default=None, repr=False)
 
-    def scope(self, owner, record, run, body):
-        def opaque(kind, value):
-            digest = hmac.digest(self.keys.scope_secret, f"{PROTOCOL}/{kind}/{value}".encode(), "sha256")
-            return str(uuid.UUID(bytes=digest[:16], version=4))
+    def actor(self, owner):
+        return self._opaque("actor", owner)
 
+    def _opaque(self, kind, value):
+        digest = hmac.digest(self.keys.scope_secret, f"{PROTOCOL}/{kind}/{value}".encode(), "sha256")
+        return str(uuid.UUID(bytes=digest[:16], version=4))
+
+    def body_revision(self, run, body):
+        return hmac.digest(self.keys.scope_secret, f"{PROTOCOL}/revision/{run}/{body}".encode(), "sha256").hex()
+
+    def scope(self, owner, record, run, body):
         return {
-            "actor": opaque("actor", owner),
-            "record": opaque("record", record),
-            "run": opaque("run", run),
-            "conversation": opaque("conversation", f"{owner}/{record}"),
-            "body-revision": hmac.digest(self.keys.scope_secret, f"{PROTOCOL}/revision/{run}/{body}".encode(), "sha256").hex(),
+            "actor": self.actor(owner),
+            "record": self._opaque("record", record),
+            "run": self._opaque("run", run),
+            "conversation": self._opaque("conversation", f"{owner}/{record}"),
+            "body-revision": self.body_revision(run, body),
         }
 
     def opaque_operation(self, scope, operation):
@@ -560,7 +566,7 @@ def settle(conn, turn, generation, outcome, error):
     })
 
 
-def dispatch(engine, owner, run, turn, body, operation, generation, services, still_bound):
+def dispatch(engine, owner, run, turn, body, operation, generation, services, still_bound, submission_bound=None):
     client = scoped_client(services, owner, run)
     binding = generation[MARKER]
     with engine.begin() as conn:
@@ -577,6 +583,9 @@ def dispatch(engine, owner, run, turn, body, operation, generation, services, st
         if not client or not still_bound(conn, binding, client):
             settle(conn, turn, generation, None, "source_changed")
             return
+        if submission_bound is not None and not submission_bound(conn, binding, client):
+            settle(conn, turn, generation, None, "not_authorized")
+            return
         parent = (binding.get("local_parent_operation_id") if binding.get("opaque_operation")
                   else binding["payload"].get("parent_operation_id"))
         if parent and (
@@ -591,8 +600,9 @@ def dispatch(engine, owner, run, turn, body, operation, generation, services, st
                 )):
             settle(conn, turn, generation, None, "not_authorized")
             return
+        binding = {**binding, "dispatched": True}
         generation = {
-            **generation, MARKER: {**binding, "dispatched": True},
+            **generation, MARKER: binding,
             "origin": "isolated" if client.transport is not None else "external", "executed_mode": "knowledge",
         }
         conn.execute(text("""

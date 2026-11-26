@@ -5,13 +5,16 @@ import re
 import shlex
 import ssl
 import stat
+import time
 from pathlib import Path
+from typing import Annotated
 from urllib.parse import urlsplit
 from uuid import UUID
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
+from .daily_knowledge_grants import DailyKnowledgeGrants
 from .e3_pilot_transport import QueryKeys
 from .explainer import ExplainerConfig, ExplainerError
 from .research_generation import GenerationServices, QwenAdapter
@@ -48,10 +51,24 @@ class Invitation(PrivateSettings):
 class ProductionInvitation(Invitation):
     knowledge_base_url: str | None = None
     knowledge_ca_file: Path | None = None
+    knowledge_approved_owners_file: Path | None = None
+    knowledge_daily_grants_file: Path | None = None
 
 
 class RevokedOwners(PrivateSettings):
     owners: set[UUID] = Field(default_factory=set)
+
+
+class KnowledgeOwnerApproval(PrivateSettings):
+    epoch: UUID
+    expires_at: int = Field(strict=True, gt=0)
+    withdrawn_revisions: set[Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]] = Field(default_factory=set)
+
+
+class ApprovedKnowledgeOwners(PrivateSettings):
+    # A new grant uses a new epoch. Existing receipts keep their original binding.
+    owners: dict[UUID, KnowledgeOwnerApproval]
+
 
 
 def private_read(path: Path):
@@ -123,6 +140,30 @@ class InvitedAccess:
         )
 
 
+class ProductionAccess(InvitedAccess):
+    def __init__(self, revoked_path, approved_path, grants):
+        super().__init__(revoked_path)
+        self.approved_path = approved_path
+        self.daily = grants
+
+    def knowledge_approval(self, owner, *, revision=None):
+        if self.approved_path is None or self.daily is None or not self.allows(owner):
+            return None
+        try:
+            approval = private_settings(self.approved_path, ApprovedKnowledgeOwners).owners.get(UUID(str(owner)))
+            if approval is None or approval.expires_at <= int(time.time()) or revision in approval.withdrawn_revisions:
+                return None
+            return {"approval_epoch": str(approval.epoch), "expires_at": approval.expires_at}
+        except (OSError, ValueError, TypeError):
+            return None
+
+    def permits(self, owner, run, mode, purpose, digest=None, *, consume=False):
+        if mode == "knowledge" and purpose == "followup":
+            return self.knowledge_approval(owner) is not None
+        return super().permits(owner, run, mode, purpose, digest, consume=consume)
+
+
+
 def load_invitation(path: Path, *, production=False, qwen_transport=None, knowledge_transport=None):
     try:
         settings = private_settings(path, ProductionInvitation if production else Invitation)
@@ -159,8 +200,20 @@ def load_invitation(path: Path, *, production=False, qwen_transport=None, knowle
             knowledge = KnowledgeClient(keys, knowledge_transport, base_url=base_url, tls_context=tls_context)
         if not qwen and not knowledge:
             raise ValueError
+        grants = InvitedAccess(settings.revoked_owners_file)
+        if isinstance(settings, ProductionInvitation):
+            approved = settings.knowledge_approved_owners_file
+            path = settings.knowledge_daily_grants_file
+            if (approved is None) != (path is None):
+                raise ValueError
+            daily = None
+            if approved is not None:
+                private_settings(approved, ApprovedKnowledgeOwners)
+                daily = DailyKnowledgeGrants(path, private_read)
+                daily.read()
+            grants = ProductionAccess(settings.revoked_owners_file, approved, daily)
         return GenerationServices(
-            InvitedAccess(settings.revoked_owners_file), qwen=qwen, vision_knowledge=knowledge,
+            grants, qwen=qwen, vision_knowledge=knowledge,
             five_label_followups=True, private_learning_only=True,
         )
     except (OSError, ValueError, TypeError, ExplainerError):
