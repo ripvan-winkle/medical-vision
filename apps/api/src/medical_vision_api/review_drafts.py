@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
+from .daily_knowledge_access import visible_summary
 from .identity import current, require_origin
 from .run_contract import evidence_items
 
@@ -279,6 +280,9 @@ def get_draft(run_id: uuid.UUID, request: Request, include_saved_coverage: bool 
                 draft["base_revision_number"]=numbers.get(str(draft["base_revision_id"]))
             elif draft:
                 draft.pop("continuation_source_id",None)
+            for entry in (draft, saved_draft):
+                if entry:
+                    entry["content"] = visible_summary(conn, request.app.state.generation_services, user["id"], entry["content"])
             return {
                 "base": base,
                 "draft": draft,
@@ -419,11 +423,11 @@ def put_draft(
                 revision = prior["revision"] if prior else 0
                 if body.summary is not None:
                     from .summary_sources import validate_summary
-                    validate_summary(conn, user["id"], run_id, body.summary)
+                    validate_summary(conn, user["id"], run_id, body.summary, request.app.state.generation_services)
                     if body.summary:
                         content["summary"] = body.summary
                 elif prior and prior["content"].get("summary"):
-                    content["summary"] = prior["content"]["summary"]
+                    content.update(visible_summary(conn, request.app.state.generation_services, user["id"], {"summary": prior["content"]["summary"]}))
                 if (
                     body.base_revision_id
                     and not conn.execute(

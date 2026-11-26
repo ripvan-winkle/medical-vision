@@ -8,6 +8,7 @@ from fastapi.responses import Response
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
+from .daily_knowledge_access import summary_readable
 from .identity import current
 from .image_routes import private_file
 from .result_overview import saved_reading_matches
@@ -202,6 +203,8 @@ def snapshot(
             revision = owned_revision(conn, run_id, revision_id, user["id"])
             attempt = attempt_row(conn, run_id, revision_id, attempt_id)
             verify_binding(revision, attempt, run_id)
+            if not summary_readable(conn, request.app.state.generation_services, user["id"], revision["content"].get("summary", [])):
+                raise HTTPException(403, "报告包含已撤权的知识内容")
             binding = {
                 "recordId": str(revision["record_id"]),
                 "runId": str(run_id),

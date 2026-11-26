@@ -18,6 +18,7 @@ import httpx
 from fastapi import HTTPException
 from sqlalchemy import text
 
+from .daily_knowledge_access import dependencies_readable
 from .explainer import ExplainerConfig, ExplainerError, validate_url
 from .followup_intent import mass_size_requested
 from .followup_stream import wake_subscribers, write_preview
@@ -824,7 +825,9 @@ def generated_followup(engine, run, owner, turn, base, body_key, session_hash, m
     invited = bool(services and services.private_learning_only)
 
     def bound_scope(conn):
-        if not active_generation_session(conn, owner, session_hash):
+        if not active_generation_session(conn, owner, session_hash) or not dependencies_readable(
+            conn, services, owner, generation, ()
+        ):
             return None
         try:
             scope = context(conn, run, owner, base)

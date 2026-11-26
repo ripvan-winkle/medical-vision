@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
+from .daily_knowledge_access import source_readable, summary_readable
 from .followup_knowledge import FOLLOWUP_KNOWLEDGE_IDS
 from .followups import context
 from .identity import current, require_origin
@@ -44,7 +45,7 @@ class PersonalRecord(BaseModel):
     text: str = Field(min_length=1, max_length=8192)
 
 
-def validate_summary(conn, owner, run_id, values):
+def validate_summary(conn, owner, run_id, values, services=None):
     if not isinstance(values, list) or len(values) > 100:
         raise HTTPException(422, "摘要清单无效")
     seen = set()
@@ -74,6 +75,8 @@ def validate_summary(conn, owner, run_id, values):
         ).scalar_one_or_none()
         if row is None or canonical(row) != canonical(value):
             raise HTTPException(422, "摘要来源不可用或已改变")
+    if not summary_readable(conn, services, owner, values):
+        raise HTTPException(404, "摘要来源不可用或已撤权")
     return values
 
 
@@ -88,6 +91,8 @@ def resolve_source(run_id: uuid.UUID, body: SourceRequest, request: Request):
             scope = context(conn, run_id, user["id"], body.base)
             if body.body_key is not None and body.body_key != scope["key"]:
                 raise HTTPException(409, "正文已变化，请重新选择来源")
+            if body.turn_id and not source_readable(conn, request.app.state.generation_services, user["id"], body.turn_id):
+                raise HTTPException(404, "摘要来源不可用或已撤权")
             if body.kind == "knowledge_answer":
                 if (
                     body.base != "machine" or not body.body_key or not body.turn_id or not body.knowledge_origin

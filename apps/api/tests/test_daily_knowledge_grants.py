@@ -13,6 +13,7 @@ from pathlib import Path
 import httpx
 import pytest
 from PIL import Image
+from sqlalchemy import text
 from test_followups import ORIGIN, ctx  # noqa: F401
 
 from medical_vision_api import followups, research, sample_learning
@@ -261,6 +262,53 @@ def test_production_daily_unpinned_owned_sample_and_readback(ctx, tmp_path, monk
             lock_process.stdin.close()
             worker.shutdown()
 
+    # Give the generic answer summary fixture a valid local E reference so the test can
+    # exercise a previously saved snapshot with daily provenance.
+    with engine.begin() as conn:
+        assert followups.recent_public_context(conn, uuid.UUID(owner), uuid.UUID(run), services=services)
+        conn.execute(text("""
+            UPDATE vision_followup_turns SET answer=jsonb_set(answer,'{references}','["E3"]')
+            WHERE id=:id
+        """), {"id": uuid.UUID(turn)})
+    summary_request = {"base": "machine", "kind": "answer", "turn_id": turn}
+    saved_source = user.post(base + "/summary-sources", json=summary_request).raise_for_status().json()["source"]
+    draft = user.get(base + "/draft").raise_for_status().json()
+    draft_request = {
+        "base": draft["base"], "expected_revision": 0, "base_revision_id": None,
+        "items": {f"E{i}": {"text": None, "opinion": "未复核", "reason": ""} for i in range(1, 6)},
+        "note": "", "summary": [saved_source],
+    }
+    user.put(base + "/draft", json=draft_request,
+             headers={"Idempotency-Key": str(uuid.uuid4())}).raise_for_status()
+    assert answer in user.get(base + "/draft").text
+    head = user.get(base + "/revision-head").raise_for_status().json()
+    formal = {"base_revision_id": None, "source_digest": head["source_digest"],
+              "items": draft_request["items"], "note": "日常摘要授权测试", "summary": [saved_source]}
+    saved_revision = user.post(base + "/revisions", json=formal,
+                               headers={"Idempotency-Key": str(uuid.uuid4())}).raise_for_status().json()
+    revision_url = base + "/revisions/" + saved_revision["revision"]["id"]
+    attempt = user.get(revision_url + "/report/attempts").raise_for_status().json()["items"][0]["id"]
+    report_url = f"{revision_url}/report/attempts/{attempt}/snapshot"
+    assert answer in user.get(report_url).raise_for_status().text
+    quote = {
+        "run_id": run, "base": "machine", "kind": "answer", "reference": turn,
+        "body_sha256": hashlib.sha256(answer.encode()).hexdigest(), "start": 0, "end": len(answer), "text": answer,
+    }
+    with engine.begin() as conn:
+        from medical_vision_api.followup_quotes import Quote, freeze_quotes
+
+        conn_owner, conn_run = uuid.UUID(owner), uuid.UUID(run)
+        record = followups.owned_record(conn, conn_run, conn_owner)
+        assert freeze_quotes(conn, conn_owner, record, [Quote.model_validate(quote)], followups.context, services)
+    quote_request = {"base": "machine", "question": "请说明引用内容", "quotes": [quote]}
+    quoted_turn = user.post(base + "/followups", json=quote_request,
+                            headers={"Idempotency-Key": str(uuid.uuid4())}).raise_for_status().json()["id"]
+    quote_url = f"{base}/followups/{quoted_turn}/quotes/0"
+    assert answer in user.get(quote_url).raise_for_status().text
+    user.app.state.followup_streaming = True
+    events_url = f"{base}/followup-events/{old_evidence[0][2]}?base=machine&body_key={key}"
+    assert '"status":"succeeded"' in user.get(events_url).raise_for_status().text
+
     # Explicit isolated withdrawal: first withdraw the local authority, then the reader's exact scope.
     frozen_scope, frozen_epoch, _ = next(iter(operations.values()))
     initial = {"epoch": epoch, "expires_at": expiry}
@@ -268,6 +316,24 @@ def test_production_daily_unpinned_owned_sample_and_readback(ctx, tmp_path, monk
         owner: {**initial, "withdrawn_revisions": [frozen_scope["body-revision"]]},
     }})
     services.grants.daily.withdraw(frozen_scope)
+    for endpoint in ("/followups", "/record-followups"):
+        view = user.get(base + endpoint).raise_for_status()
+        assert answer not in view.text
+        assert not any(item.get("answer") for item in view.json()["items"] if item.get("vision_knowledge"))
+
+    assert user.get(revision_url).status_code == 403
+    assert user.get(report_url).status_code == 403
+    assert answer not in user.get(base + "/revision-head").raise_for_status().text
+    assert user.get(quote_url).status_code == 404
+    assert user.post(base + "/followups", json=quote_request,
+                     headers={"Idempotency-Key": str(uuid.uuid4())}).status_code == 404
+    assert user.post(base + "/summary-sources", json=summary_request).status_code == 404
+    assert user.get(base + "/draft").raise_for_status().json()["draft"]["content"]["summary"] == []
+    assert '"status":"unavailable"' in user.get(events_url).raise_for_status().text
+    with engine.begin() as conn:
+        assert not followups.recent_public_context(conn, uuid.UUID(owner), uuid.UUID(run), services=services)
+        assert conn.execute(text("SELECT answer->>'text' FROM vision_followup_turns WHERE id=:id"),
+                            {"id": uuid.UUID(turn)}).scalar_one() == answer
     assert mode(user, run) == "approval_required"
     assert send(user, run, "什么是气胸？").status_code == 403
     assert user.get(old_evidence[0][0]).status_code == 403
@@ -275,6 +341,10 @@ def test_production_daily_unpinned_owned_sample_and_readback(ctx, tmp_path, monk
     assert len(seen) == 2
 
     file(directory, "approved.json", {"owners": {owner: initial}})
+    clarify = send(user, run, "刚才这段出自哪里？").raise_for_status().json()["id"]
+    clarified = next(item for item in user.get(base + "/followups").json()["items"] if item["id"] == clarify)
+    assert "请说明你想问的术语" in clarified["answer"]["text"]
+    assert len(seen) == 2
     assert send(user, run, "气胸是什么意思？").status_code == 202
     assert len(seen) == 3
     assert list(operations.values())[-1][1] != frozen_epoch

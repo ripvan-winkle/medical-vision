@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
+from .daily_knowledge_access import visible_summary
 from .identity import current, require_origin
 from .review_drafts import (
     canonical,
@@ -125,7 +126,7 @@ def create_draft(
                 raise HTTPException(409, "草稿已变化，请重新核对后选择")
             content = {
                 key: value
-                for key, value in source["content"].items()
+                for key, value in visible_summary(conn, request.app.state.generation_services, owner, source["content"]).items()
                 if key in {"items", "note", "summary"}
             }
             revision = conn.execute(

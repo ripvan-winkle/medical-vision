@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
+from .daily_knowledge_access import visible_summary
 from .identity import current, require_origin
 from .result_overview import result_overview, result_reading
 from .review_drafts import (
@@ -282,7 +283,7 @@ def revision_head(run_id: uuid.UUID, request: Request):
             )
             return {
                 "latest": summary(head),
-                "content": draft_fields(head["content"]) if head else None,
+                "content": visible_summary(conn, request.app.state.generation_services, user["id"], draft_fields(head["content"])) if head else None,
                 "check_status": check,
                 "source_digest": base,
                 "can_edit": True,
@@ -439,8 +440,8 @@ def save(
                 prior = head["content"] if head else initial_content(originals)
                 if body.summary is not None:
                     from .summary_sources import validate_summary
-                    validate_summary(conn, user["id"], run_id, body.summary)
-                content = effective_content(prior, body.items, body.note, body.summary)
+                    validate_summary(conn, user["id"], run_id, body.summary, request.app.state.generation_services)
+                content = effective_content(visible_summary(conn, request.app.state.generation_services, user["id"], prior), body.items, body.note, body.summary)
                 if body.reading_digest is not None and body.reading_digest != reading_digest:
                     status, receipt = 409, {"code": "stale_reading", "current_revision_id": str(head["id"]) if head else None}
                 elif content == draft_fields(prior):

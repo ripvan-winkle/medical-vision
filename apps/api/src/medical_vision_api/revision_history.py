@@ -7,6 +7,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from .cursors import decode_cursor, encode_cursor
+from .daily_knowledge_access import summary_readable
 from .identity import COOKIE, current
 from .result_overview import saved_reading_matches
 from .review_drafts import digest, is_current_run, owned_record
@@ -140,6 +141,8 @@ def detail(run_id: uuid.UUID, revision_id: uuid.UUID, request: Request):
                             if isinstance(item, dict) and isinstance(item.get("text"), str)
                         },
                     }
+            if not summary_readable(conn, request.app.state.generation_services, user["id"], row["content"].get("summary", [])):
+                raise HTTPException(403, "版本包含已撤权的知识内容")
             return {
                 "can_continue": not row["is_latest"] and is_current_run(conn,run_id,record,user["id"]),
                 "revision": {

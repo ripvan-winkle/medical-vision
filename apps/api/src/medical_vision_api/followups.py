@@ -18,6 +18,12 @@ from sqlalchemy.exc import SQLAlchemyError
 from . import draft_followup_bases, vision_knowledge
 from .comparison_followups import answer_comparison, comparison_references
 from .cursors import decode_cursor, encode_cursor
+from .daily_knowledge_access import (
+    daily_binding_readable,
+    dependencies_readable,
+    source_readable,
+    turn_readable,
+)
 from .followup_intent import LATERALITY_QUERY, mass_size_requested, size_intent
 from .followup_knowledge import (
     FOLLOWUP_KNOWLEDGE_IDS,
@@ -397,7 +403,7 @@ def read_knowledge_snapshot(
             scope = context(conn, run_id, user["id"], base)
             answer = conn.execute(
                 text(
-                    "SELECT answer FROM vision_followup_turns WHERE id=:id AND owner_id=:owner AND run_id=:run AND body_key=:key AND status='succeeded' AND NOT deleted AND superseded_by IS NULL"
+                    "SELECT run_id,body_key,answer,generation,quotes FROM vision_followup_turns WHERE id=:id AND owner_id=:owner AND run_id=:run AND body_key=:key AND status='succeeded' AND NOT deleted AND superseded_by IS NULL"
                 ),
                 {
                     "id": turn_id,
@@ -405,7 +411,10 @@ def read_knowledge_snapshot(
                     "run": run_id,
                     "key": scope["key"],
                 },
-            ).scalar_one_or_none()
+            ).mappings().first()
+            if not answer or not turn_readable(conn, request.app.state.generation_services, user["id"], answer):
+                raise HTTPException(404, "引用不存在或无权访问")
+            answer = answer["answer"]
         if not isinstance(answer, dict):
             raise HTTPException(404, "引用不存在或无权访问")
         found = [
@@ -439,18 +448,20 @@ def read_generation_citation(
             if scope["key"] != body_key:
                 raise HTTPException(409, "正文身份已变化")
             row = conn.execute(text("""
-                SELECT answer,generation,operation_id FROM vision_followup_turns
+                SELECT run_id,body_key,answer,generation,quotes,operation_id FROM vision_followup_turns
                 WHERE id=:turn AND run_id=:run AND owner_id=:owner AND body_key=:key
                 AND requested_mode='knowledge' AND status='succeeded' AND NOT deleted
                 AND superseded_by IS NULL
             """), {"turn": turn_id, "run": run_id, "owner": owner, "key": body_key}).mappings().first()
+            if row and not turn_readable(conn, services, owner, row):
+                raise HTTPException(403, "本轮原文暂不可用或已撤权")
         if not row or (row["generation"] or {}).get("contract") != FIVE_LABEL_CONTRACT:
             raise HTTPException(404, "引用不存在或无权访问")
         if binding := row["generation"].get(vision_knowledge.MARKER):
             frozen = next((item for item in row["answer"]["literature"] if item["id"] == citation_id), None)
             if not frozen:
                 raise HTTPException(404, "引用不存在或无权访问")
-            still_bound = knowledge_binding(request, owner, run_id, base, body_key)
+            still_bound = knowledge_binding(request, owner, run_id, base, body_key, row["generation"])
             with request.app.state.engine.connect() as conn:
                 client = check_knowledge_revisit(conn, services, owner, run_id, binding, still_bound)
             proof = next((item for item in row["generation"]["receipt"]["citations"]
@@ -537,7 +548,7 @@ def list_turns(run_id: uuid.UUID, request: Request, base: str = "machine", histo
             rows = (
                 conn.execute(
                     text(
-                        "SELECT id,operation_id,question,status,answer,error_code,created_at,quotes,requested_mode,generation FROM vision_followup_turns WHERE owner_id=:owner AND run_id=:run AND body_key=:key AND NOT deleted AND superseded_by IS NULL ORDER BY created_at,id"
+                        "SELECT id,run_id,body_key,operation_id,question,status,answer,error_code,created_at,quotes,requested_mode,generation FROM vision_followup_turns WHERE owner_id=:owner AND run_id=:run AND body_key=:key AND NOT deleted AND superseded_by IS NULL ORDER BY created_at,id"
                     ),
                     {"owner": user["id"], "run": run_id, "key": scope["key"]},
                 )
@@ -551,7 +562,10 @@ def list_turns(run_id: uuid.UUID, request: Request, base: str = "machine", histo
                 "label": scope["label"],
                 "read_only": history_view or scope.get("read_only", False),
                 "sample_questions": sample_questions(scope),
-                "items": [view_turn(x) for x in rows],
+                "items": [
+                    view_turn(row) for row in rows
+                    if turn_readable(conn, request.app.state.generation_services, user["id"], row)
+                ],
             }
     except SQLAlchemyError as exc:
         raise HTTPException(503, "追问服务暂不可用") from exc
@@ -674,7 +688,7 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
         eligible_source = base == "machine" and sample_for_body(scope) and not quotes
         if eligible_source:
             labels = ordered_references(question, aliases=PUBLIC_TOPIC_ALIASES)
-            previous = recent_public_context(conn, user["id"], run_id) if public_context_required(question) else {}
+            previous = recent_public_context(conn, user["id"], run_id, services=services) if public_context_required(question) else {}
             image_score = mode == "qwen" and public_image_score_question(question, labels)
             public_intent = image_score or complete_public_question(
                 question, labels, mode=mode, previous_labels=previous.get("labels", ()),
@@ -683,7 +697,7 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
             parent = None
             if public_intent and effusion_location_question(public_intent[0], public_intent[1]):
                 reference = None
-            if public_intent and source_followup_question(question):
+            if public_intent:
                 previous_source_turn = previous.get("id")
         if public_intent is None:
             if not eligible_source:
@@ -727,35 +741,41 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
     frozen_quotes = []
     if retry_id is not None:
         frozen_quotes = original["quotes"]
+        if any(quote["kind"] == "answer" and not source_readable(conn, services, user["id"], quote["reference"])
+               for quote in frozen_quotes):
+            raise HTTPException(404, "引用来源不存在或无权访问")
     elif quotes:
         frozen_quotes = freeze_quotes(
-            conn, user["id"], owned_record(conn, run_id, user["id"]), quotes, context
+            conn, user["id"], owned_record(conn, run_id, user["id"]), quotes, context, services
         )
     latest = None
     if mode == "local":
         latest = conn.execute(text("""
-            SELECT focus, answer->'references' AS refs FROM vision_followup_turns
+            SELECT run_id,body_key,generation,quotes,focus,answer->'references' AS refs FROM vision_followup_turns
             WHERE owner_id=:owner AND run_id=:run AND body_key=:key AND status='succeeded'
               AND requested_mode='local' AND NOT deleted AND superseded_by IS NULL
             ORDER BY created_at DESC,id DESC LIMIT 1
         """), {"owner": user["id"], "run": run_id, "key": scope["key"]}).mappings().first()
+        if latest and not turn_readable(conn, services, user["id"], latest):
+            latest = None
     explicit_focus = reference or next((
         quote["reference"] for quote in frozen_quotes
         if quote["run_id"] == str(run_id) and quote["body_key"] == scope["key"] and quote["kind"] == "body"
     ), None)
     previous = explicit_focus or (latest["focus"] if latest else None)
     if mode == "local" and size_intent(question) == "image_measurement":
-        recent_focus = conn.execute(text("""
-            SELECT COALESCE(focus, CASE
+        prior_focus = conn.execute(text("""
+            SELECT run_id,body_key,generation,quotes,COALESCE(focus, CASE
                 WHEN generation->'receipt'->>'retrieval_status'='hit'
                   AND jsonb_array_length(generation->'vision_knowledge'->'payload'->'labels')=1
-                THEN generation->'vision_knowledge'->'payload'->'labels'->>0 END)
+                THEN generation->'vision_knowledge'->'payload'->'labels'->>0 END) AS focus
             FROM vision_followup_turns
             WHERE owner_id=:owner AND run_id=:run AND body_key=:key AND status='succeeded'
               AND NOT deleted AND superseded_by IS NULL
             ORDER BY created_at DESC,id DESC LIMIT 1
-        """), {"owner": user["id"], "run": run_id, "key": scope["key"]}).scalar_one_or_none()
-        labels = recent_public_context(conn, user["id"], run_id, body=scope["key"]).get("labels", []) if not recent_focus else []
+        """), {"owner": user["id"], "run": run_id, "key": scope["key"]}).mappings().first()
+        recent_focus = prior_focus["focus"] if prior_focus and turn_readable(conn, services, user["id"], prior_focus) else None
+        labels = recent_public_context(conn, user["id"], run_id, body=scope["key"], services=services).get("labels", []) if not recent_focus else []
         previous = explicit_focus or recent_focus or (labels[0] if len(labels) == 1 else None)
     generation = None
     if mode == "local":
@@ -773,7 +793,7 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
         if comparison and not laterality and not size_intent(question) and not wants_concepts:
             generation = {"comparison_references": comparison}
         if source_followup_question(question):
-            sources = recent_local_sources(conn, user["id"], run_id, scope["key"])
+            sources = recent_local_sources(conn, user["id"], run_id, scope["key"], services)
             named = set(ordered_references(question, aliases=PUBLIC_TOPIC_ALIASES))
             if named:
                 allowed = {"K" + label[1:] for label in named}
@@ -827,18 +847,24 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
                 )
         else:
             history = conn.execute(text("""
-                SELECT question,answer->>'text' AS answer FROM vision_followup_turns
+                SELECT id,run_id,body_key,generation,quotes,question,answer->>'text' AS answer FROM vision_followup_turns
                 WHERE owner_id=:owner AND run_id=:run AND body_key=:key AND status='succeeded'
                   AND requested_mode=:mode AND NOT deleted AND superseded_by IS NULL
                 ORDER BY created_at DESC,id DESC LIMIT 2
             """), {"owner": user["id"], "run": run_id, "key": scope["key"], "mode": mode}).mappings().all()
+            visible = [row for row in reversed(history) if turn_readable(conn, services, user["id"], row)]
             generation = {"payload": followup_payload(
-                services, mode, question, scope["evidence"], [dict(item) for item in reversed(history)],
+                services, mode, question, scope["evidence"],
+                [{key: row[key] for key in ("question", "answer")} for row in visible],
             )}
+            if visible:
+                generation["history_turns"] = [str(row["id"]) for row in visible]
     if mode != "local" and public_intent:
         generation["learning_policy"] = "public-sample-v1"
     if previous_source_turn is not None and generation is not None:
-        generation["previous_source_turn"] = str(previous_source_turn)
+        generation["daily_context_turn"] = str(previous_source_turn)
+        if source_followup_question(question):
+            generation["previous_source_turn"] = str(previous_source_turn)
     if local_only:
         generation = {**(generation or {}), "local_only": local_only}
     scope.update(requested_mode=mode, generation=generation)
@@ -871,20 +897,21 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
     return scope, turn_id, True, previous, question
 
 
-def recent_local_sources(conn, owner, run, body):
-    sources = conn.execute(text("""
-        SELECT answer->'knowledge_refs'
+def recent_local_sources(conn, owner, run, body, services):
+    row = conn.execute(text("""
+        SELECT run_id,body_key,generation,quotes,answer->'knowledge_refs' AS sources
         FROM vision_followup_turns
         WHERE owner_id=:owner AND run_id=:run AND body_key=:body AND status='succeeded'
           AND NOT deleted AND superseded_by IS NULL
         ORDER BY created_at DESC,id DESC LIMIT 1
-    """), {"owner": owner, "run": run, "body": body}).scalar_one_or_none()
+    """), {"owner": owner, "run": run, "body": body}).mappings().first()
+    sources = row["sources"] if row and turn_readable(conn, services, owner, row) else None
     return sources if isinstance(sources, list) else []
 
 
-def recent_public_context(conn, owner, run, *, body=None):
+def recent_public_context(conn, owner, run, *, body=None, services=None):
     row = conn.execute(text("""
-        SELECT turn.id, turn.generation
+        SELECT turn.id,turn.run_id,turn.body_key,turn.generation,turn.quotes
         FROM vision_followup_turns AS turn
         JOIN vision_research_runs AS source ON source.id=turn.run_id AND source.owner_id=turn.owner_id
         WHERE turn.owner_id=:owner AND source.record_id=:record AND turn.status='succeeded'
@@ -892,7 +919,7 @@ def recent_public_context(conn, owner, run, *, body=None):
           AND NOT turn.deleted AND turn.superseded_by IS NULL
         ORDER BY turn.created_at DESC,turn.id DESC LIMIT 1
     """), {"owner": owner, "record": owned_record(conn, run, owner), "run": run, "body": body}).mappings().first()
-    if not row:
+    if not row or not turn_readable(conn, services, owner, row):
         return {}
     generation = row["generation"] or {}
     if generation.get("learning_policy") != "public-sample-v1":
@@ -905,12 +932,13 @@ def recent_public_context(conn, owner, run, *, body=None):
 
 def five_label_generation(conn, user, run_id, scope, question, mode, reference, services):
     preceding = conn.execute(text("""
-        SELECT generation->'payload'
+        SELECT run_id,body_key,generation,quotes
         FROM vision_followup_turns
         WHERE owner_id=:owner AND run_id=:run AND body_key=:key AND status='succeeded'
           AND generation->>'contract'=:contract AND NOT deleted AND superseded_by IS NULL
         ORDER BY created_at DESC,id DESC LIMIT 1
-    """), {"owner": user["id"], "run": run_id, "key": scope["key"], "contract": FIVE_LABEL_CONTRACT}).scalar_one_or_none() or {}
+    """), {"owner": user["id"], "run": run_id, "key": scope["key"], "contract": FIVE_LABEL_CONTRACT}).mappings().first()
+    preceding = preceding["generation"].get("payload", {}) if preceding and turn_readable(conn, services, user["id"], preceding) else {}
     prior_refs = preceding.get("references", [item["reference"] for item in preceding.get("evidence", [])])
     return {"contract": FIVE_LABEL_CONTRACT, "payload": five_label_payload(
         services, mode, question, scope["evidence"], reference,
@@ -939,7 +967,7 @@ def execute(
             background.add_task(
                 vision_knowledge.dispatch, request.app.state.engine, user["id"], run_id, turn_id, scope["key"],
                 operation_id, generation, services,
-                knowledge_binding(request, user["id"], run_id, base, scope["key"]),
+                knowledge_binding(request, user["id"], run_id, base, scope["key"], generation),
                 knowledge_submission_binding(request, user["id"], run_id, base),
             )
         elif created and scope["requested_mode"] != "local":
@@ -969,7 +997,7 @@ def execute(
         raise HTTPException(503, "追问服务暂不可用") from exc
 
 
-def knowledge_binding(request, owner, run, base, body_key):
+def knowledge_binding(request, owner, run, base, body_key, generation=None):
     session_hash = session_digest(request.cookies[COOKIE])
     services = request.app.state.generation_services
 
@@ -988,18 +1016,9 @@ def knowledge_binding(request, owner, run, base, body_key):
             return False
         if scope["key"] != body_key or binding["scope"] != client.scope(owner, record, run, body_key):
             return False
-        if "daily_approval" not in binding or not binding.get("dispatched"):
-            return True
-        # Closed writes do not affect prior reads, but withdrawn or reissued scopes do.
-        try:
-            grants = services.grants
-            revision = binding["scope"]["body-revision"]
-            approval = binding["daily_approval"]
-            return grants.knowledge_approval(owner, revision=revision) == {
-                key: approval[key] for key in ("approval_epoch", "expires_at")
-            } and grants.daily.authorized(binding)
-        except (AttributeError, OSError, ValueError, TypeError, KeyError):
-            return False
+        return daily_binding_readable(services, owner, run, body_key, binding) and dependencies_readable(
+            conn, services, owner, generation or {}, ()
+        )
 
     return still_bound
 
@@ -1079,7 +1098,9 @@ def read_followup_receipt(
             binding = ((row["generation"] or {}).get(vision_knowledge.MARKER) if row else None)
             if not binding:
                 raise HTTPException(404, "操作不存在或无权访问")
-            still_bound = knowledge_binding(request, owner, run_id, base, body_key)
+            if not turn_readable(conn, services, owner, row):
+                raise HTTPException(403, "本轮知识权限已撤销或正文已变化")
+            still_bound = knowledge_binding(request, owner, run_id, base, body_key, row["generation"])
             client = check_knowledge_revisit(conn, services, owner, run_id, binding, still_bound)
             recovering = False
             if recover_failed:
@@ -1130,7 +1151,7 @@ async def followup_events(run_id: uuid.UUID, operation_id: uuid.UUID, request: R
                 if scope["key"] != body_key:
                     raise HTTPException(409, "正文身份已变化")
                 row = conn.execute(text("""
-                    SELECT status, generation FROM vision_followup_turns
+                    SELECT run_id,body_key,status,generation,quotes FROM vision_followup_turns
                     WHERE operation_id=:op AND owner_id=:owner AND run_id=:run AND body_key=:body
                       AND NOT deleted AND superseded_by IS NULL
                 """), {"op": operation_id, "owner": owner, "run": run_id, "body": body_key}).mappings().first()
@@ -1138,8 +1159,10 @@ async def followup_events(run_id: uuid.UUID, operation_id: uuid.UUID, request: R
                     raise HTTPException(404, "操作不存在或无权访问")
                 generation = row["generation"] or {}
                 services = request.app.state.generation_services
+                if not turn_readable(conn, services, owner, row):
+                    raise HTTPException(403, "本轮知识权限已撤销或正文已变化")
                 if binding := generation.get(vision_knowledge.MARKER):
-                    still_bound = knowledge_binding(request, owner, run_id, base, body_key)
+                    still_bound = knowledge_binding(request, owner, run_id, base, body_key, row["generation"])
                     client = check_knowledge_revisit(conn, services, owner, run_id, binding, still_bound)
                 elif generation.get("stream_preview") and (not services or not services.five_label_for(owner, run_id)):
                     raise HTTPException(403, "当前账号没有查看生成进度的许可")
@@ -1330,8 +1353,12 @@ def record_turns(run_id: uuid.UUID, request: Request, cursor: str | None = None)
                 (a.created_at,a.id)<(CAST(:after_time AS timestamptz),CAST(:after_id AS uuid)))
               ORDER BY a.created_at DESC,a.id DESC LIMIT 21
             """), {"record": record, "owner": owner, "after_time": after_time, "after_id": after_id}).mappings().all()
+            readable = {row["id"] for row in rows[:20]
+                        if turn_readable(conn, request.app.state.generation_services, owner, row)}
         items = []
         for row in rows[:20]:
+            if row["id"] not in readable:
+                continue
             view = view_turn(row)
             if row["source"] == "e3":
                 try:
@@ -1365,10 +1392,11 @@ def read_quote(run_id: uuid.UUID, turn_id: uuid.UUID, index: int, request: Reque
     try:
         with request.app.state.engine.begin() as conn:
             record = str(owned_record(conn, run_id, owner))
-            quotes = conn.execute(text("""
-                SELECT quotes FROM vision_followup_turns
+            row = conn.execute(text("""
+                SELECT run_id,body_key,generation,quotes FROM vision_followup_turns
                 WHERE id=:turn AND run_id=:run AND owner_id=:owner AND NOT deleted
-            """), {"turn": turn_id, "run": run_id, "owner": owner}).scalar_one_or_none()
+            """), {"turn": turn_id, "run": run_id, "owner": owner}).mappings().first()
+            quotes = row["quotes"] if row and turn_readable(conn, request.app.state.generation_services, owner, row) else None
             if not quotes or not 0 <= index < len(quotes) or quotes[index]["record_id"] != record:
                 raise HTTPException(404, "引用不存在或无权访问")
             return {"quote": quotes[index]}

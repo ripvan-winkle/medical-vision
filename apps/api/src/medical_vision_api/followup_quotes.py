@@ -8,6 +8,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 
+from .daily_knowledge_access import source_readable
 from .review_drafts import owned_record
 
 
@@ -42,7 +43,7 @@ def public_quotes(quotes):
     return [{key: value for key, value in quote.items() if key != "body"} for quote in quotes]
 
 
-def freeze_quotes(conn, owner, record, quotes, context):
+def freeze_quotes(conn, owner, record, quotes, context, services=None):
     frozen = []
     for quote in quotes:
         try:
@@ -78,7 +79,8 @@ def freeze_quotes(conn, owner, record, quotes, context):
                 LEFT JOIN vision_revisions v ON v.run_id=:run AND v.owner_id=:owner
                   AND v.id::text=split_part(a.body_key, ':', 2)
             """), {"id": turn_id, "owner": owner, "run": run_id}).mappings().first()
-            if not row or scope_base(row["body_key"]) != quote.base:
+            if (not row or scope_base(row["body_key"]) != quote.base
+                    or not source_readable(conn, services, owner, turn_id)):
                 raise HTTPException(404, "引用来源不存在或无权访问")
             body, key = row["body"], row["body_key"]
             label = body_label(key, row["number"])
