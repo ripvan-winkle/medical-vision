@@ -222,6 +222,11 @@ def load_invitation(path: Path, *, production=False, qwen_transport=None, knowle
                     path, profile.source_file, profile.confirmation_file,
                 }) != 3 or profile.write_ttl_seconds > profile.read_ttl_seconds:
                     raise ValueError
+                if profile.read_view_file is not None and (
+                    not profile.read_view_file.is_absolute()
+                    or profile.read_view_file in (path, profile.source_file, profile.confirmation_file)
+                ):
+                    raise ValueError
                 ack = DailyKnowledgeAck(profile, private_read)
                 ack.export.read()
             grants = ProductionAccess(settings.revoked_owners_file, approved, daily, ack,

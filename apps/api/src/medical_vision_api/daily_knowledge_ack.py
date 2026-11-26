@@ -12,6 +12,7 @@ from sqlalchemy import text
 from .daily_knowledge_grants import SCHEMA, DailyKnowledgeGrants
 
 ACK_PROTOCOL = "vision-grant-sync-v1-ack"
+READ_VIEW_SCHEMA = "vision-grant-confirmed-read-v1"
 ACK_WAIT_SECONDS = 4.0
 ACK_POLL_SECONDS = 0.05
 
@@ -20,6 +21,7 @@ class DailyAckProfile(BaseModel):
     model_config = ConfigDict(extra="forbid")
     source_file: Path
     confirmation_file: Path
+    read_view_file: Path | None = None
     stream: str = Field(pattern=r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
     read_ttl_seconds: int = Field(strict=True, ge=15, le=60)
     write_ttl_seconds: int = Field(strict=True, ge=2, le=12)
@@ -48,39 +50,60 @@ class DailyKnowledgeAck:
             time.sleep(min(remaining, ACK_POLL_SECONDS))
         return True
 
+    def _allows_scope(self, snapshot, binding, now):
+        if snapshot["schema"] != SCHEMA:
+            return False
+        scope = binding["scope"]
+        approval = binding["daily_approval"]
+        actor = snapshot["actors"].get(scope["actor"])
+        return bool(
+            actor and actor["enabled"] is True and actor["epoch"] == approval["approval_epoch"]
+            and actor["expires_at"] > now and any(
+                item["scope_epoch"] == binding["daily_scope_epoch"] and item["sample_id"] == approval["sample_id"]
+                and all(item[key] == scope[key.replace("_", "-")] for key in ("record", "run", "conversation", "body_revision"))
+                for item in actor["scopes"]
+            )
+        )
+
+    def _confirmed(self, source, ack, revision, binding, *, write, now):
+        profile = self.profile
+        if type(revision) is not int or revision <= 0:
+            return False
+        issued = revision // 1_000_000_000
+        read_until = issued + profile.read_ttl_seconds
+        write_until = issued + profile.write_ttl_seconds
+        if not issued <= now < (write_until if write else read_until):
+            return False
+        if not self._allows_scope(source, binding, now):
+            return False
+        projected = {actor: {**entry, "expires_at": min(entry["expires_at"], read_until)}
+                     for actor, entry in source["actors"].items()}
+        return ack == {
+            "protocol": ACK_PROTOCOL, "stream": profile.stream, "revision_ns": revision, "issued_at": issued,
+            "source_sha256": digest(source), "installed_sha256": digest({"schema": SCHEMA, "actors": projected}),
+            "read_lease_ceiling": read_until, "write_fresh_until": write_until,
+        }
+
     def permits(self, binding, *, write):
         try:
             source_path = self.profile.source_file
             revision = source_path.stat().st_mtime_ns
-            data = self.export.read()
-            profile = self.profile
-            issued = revision // 1_000_000_000
-            read_until = issued + profile.read_ttl_seconds
-            write_until = issued + profile.write_ttl_seconds
+            current = self.export.read()
             now = time.time()
-            if not issued <= now < (write_until if write else read_until):
+            if not self._allows_scope(current, binding, now):
                 return False
-            projected = {actor: {**entry, "expires_at": min(entry["expires_at"], read_until)}
-                         for actor, entry in data["actors"].items()}
-            scope = binding["scope"]
-            approval = binding["daily_approval"]
-            actor = projected.get(scope["actor"])
-            if (not actor or actor["enabled"] is not True or actor["epoch"] != approval["approval_epoch"]
-                    or actor["expires_at"] <= now):
-                return False
-            if not any(
-                item["scope_epoch"] == binding["daily_scope_epoch"] and item["sample_id"] == approval["sample_id"]
-                and all(item[key] == scope[key.replace("_", "-")] for key in ("record", "run", "conversation", "body_revision"))
-                for item in actor["scopes"]
-            ):
-                return False
-            ack = json.loads(self.private_read(profile.confirmation_file))
-            return source_path.stat().st_mtime_ns == revision and ack == {
-                "protocol": ACK_PROTOCOL, "stream": profile.stream, "revision_ns": revision, "issued_at": issued,
-                "source_sha256": digest(data), "installed_sha256": digest({"schema": SCHEMA, "actors": projected}),
-                "read_lease_ceiling": read_until, "write_fresh_until": write_until,
-            }
-        except (OSError, TypeError, ValueError, KeyError):
+            if not write and self.profile.read_view_file is not None:
+                # The publisher commits both objects in one rename, after real SSH acknowledgement.
+                pair = json.loads(self.private_read(self.profile.read_view_file))
+                if set(pair) != {"schema", "source", "ack"} or pair["schema"] != READ_VIEW_SCHEMA:
+                    return False
+                ack = pair["ack"]
+                return self._confirmed(pair["source"], ack, ack["revision_ns"], binding, write=False, now=now)
+            ack = json.loads(self.private_read(self.profile.confirmation_file))
+            return source_path.stat().st_mtime_ns == revision and self._confirmed(
+                current, ack, revision, binding, write=write, now=now,
+            )
+        except (AttributeError, OSError, TypeError, ValueError, KeyError):
             return False
 
 
