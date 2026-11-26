@@ -23,6 +23,7 @@ def daily_binding_readable(services, owner, run, body_key, binding):
                 key: approval[key] for key in ("approval_epoch", "expires_at")
             }
             and grants.daily.authorized(binding)
+            and (grants.ack is None or grants.ack.permits(binding, write=False))
         )
     except (AttributeError, OSError, ValueError, TypeError, KeyError):
         return False

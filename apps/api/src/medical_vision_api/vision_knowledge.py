@@ -568,7 +568,7 @@ def settle(conn, turn, generation, outcome, error):
 
 def dispatch(engine, owner, run, turn, body, operation, generation, services, still_bound, submission_bound=None):
     client = scoped_client(services, owner, run)
-    binding = generation[MARKER]
+    binding = dict(generation[MARKER])
     with engine.begin() as conn:
         # Serialize duplicate background starters across application workers.
         row = conn.execute(text("""

@@ -573,7 +573,7 @@ def list_turns(run_id: uuid.UUID, request: Request, base: str = "machine", histo
 
 def production_knowledge_approval(services, owner, run, base, scope):
     client = services.vision_knowledge
-    if base != "machine" or not client:
+    if base != "machine" or not client or not services.grants.daily_write_ready:
         return None
     revision = client.body_revision(run, scope["key"])
     approval = services.grants.knowledge_approval(owner, revision=revision)
@@ -1059,9 +1059,13 @@ def knowledge_submission_binding(request, owner, run, base):
                 )
 
             binding["daily_scope_epoch"] = services.grants.daily.issue(binding["scope"], approval, still_approved)
+            if services.grants.ack and not services.grants.ack.wait_for_write(binding):
+                return False
         except (HTTPException, OSError, ValueError, TypeError, KeyError):
             return False
-        return still_approved()
+        return still_approved() and (
+            not services.grants.ack or services.grants.ack.permits(binding, write=True)
+        )
 
     return authorized
 

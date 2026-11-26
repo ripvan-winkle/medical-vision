@@ -14,6 +14,7 @@ from uuid import UUID
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
+from .daily_knowledge_ack import DailyAckProfile, DailyKnowledgeAck
 from .daily_knowledge_grants import DailyKnowledgeGrants
 from .e3_pilot_transport import QueryKeys
 from .explainer import ExplainerConfig, ExplainerError
@@ -53,6 +54,7 @@ class ProductionInvitation(Invitation):
     knowledge_ca_file: Path | None = None
     knowledge_approved_owners_file: Path | None = None
     knowledge_daily_grants_file: Path | None = None
+    knowledge_daily_ack: DailyAckProfile | None = None
 
 
 class RevokedOwners(PrivateSettings):
@@ -141,10 +143,12 @@ class InvitedAccess:
 
 
 class ProductionAccess(InvitedAccess):
-    def __init__(self, revoked_path, approved_path, grants):
+    def __init__(self, revoked_path, approved_path, grants, ack=None, *, fixture_without_ack=False):
         super().__init__(revoked_path)
         self.approved_path = approved_path
         self.daily = grants
+        self.ack = ack
+        self.daily_write_ready = ack is not None or fixture_without_ack
 
     def knowledge_approval(self, owner, *, revision=None):
         if self.approved_path is None or self.daily is None or not self.allows(owner):
@@ -211,7 +215,17 @@ def load_invitation(path: Path, *, production=False, qwen_transport=None, knowle
                 private_settings(approved, ApprovedKnowledgeOwners)
                 daily = DailyKnowledgeGrants(path, private_read)
                 daily.read()
-            grants = ProductionAccess(settings.revoked_owners_file, approved, daily)
+            profile = settings.knowledge_daily_ack
+            ack = None
+            if profile is not None:
+                if daily is None or not knowledge or profile.source_file.name != "daily-grants.json" or len({
+                    path, profile.source_file, profile.confirmation_file,
+                }) != 3 or profile.write_ttl_seconds > profile.read_ttl_seconds:
+                    raise ValueError
+                ack = DailyKnowledgeAck(profile, private_read)
+                ack.export.read()
+            grants = ProductionAccess(settings.revoked_owners_file, approved, daily, ack,
+                                      fixture_without_ack=knowledge_transport is not None)
         return GenerationServices(
             grants, qwen=qwen, vision_knowledge=knowledge,
             five_label_followups=True, private_learning_only=True,
