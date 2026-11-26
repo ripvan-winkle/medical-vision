@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { Drawer, Empty, Tooltip } from "antd";
-import { ArrowUpOutlined, BookOutlined, CopyOutlined, LoadingOutlined, ThunderboltOutlined } from "@ant-design/icons";
+import { ArrowUpOutlined, BookOutlined, LoadingOutlined } from "@ant-design/icons";
 import { Link } from "react-router";
 import { useDraftMemory } from "./DraftMemory";
 import { SummaryButton } from "./SummaryButton";
 import { summaryItemLabel } from "./SummaryList";
 import { request } from "./identity";
-import { Alert, Button, Disclosure, Input, Select, SurfaceCard, Tag } from "./ui-contract/components";
+import { Alert, Button, Disclosure, Input, Select, SurfaceCard } from "./ui-contract/components";
 import "./followups.css";
 import { FollowupSources } from "./FollowupSources";
 import { canonicalLabels } from "./Review";
-import { E3Pilot, E3PilotMessage, type PilotTurn } from "./E3Pilot";
+import { E3PilotMessage, type PilotTurn } from "./E3Pilot";
 import { GenerationSources, generationErrors, generationModeLabels, type GenerationEvidence,
   type GenerationMode, type GenerationOrigin, type Literature, type ModeStatus } from "./GenerationSources";
 import { GroundedFollowups } from "./GroundedFollowups";
@@ -35,7 +35,7 @@ type Turn = {
   requested_mode?: GenerationMode;
   generation_contract?: "five-label-v1";
   vision_knowledge?: boolean;
-  can_continue?: boolean;
+  previous_source_turn?: string;
   can_recover_receipt?: boolean;
   receipt_recheck_at?: string;
   receipt_unconfirmed?: boolean;
@@ -67,25 +67,6 @@ function canSummarizeAnswer(turn: Turn) {
       ));
 }
 
-function CopyAnswerButton({ answer }: { answer: string }) {
-  const [status, setStatus] = useState("");
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(answer);
-      setStatus("已复制回答");
-    } catch {
-      setStatus("复制失败，请选中回答正文复制");
-    }
-  }
-
-  return <span className="followup-copy-answer">
-    <Tooltip title="复制回答">
-      <Button type="text" size="small" icon={<CopyOutlined />} aria-label="复制回答" onClick={() => void copy()} />
-    </Tooltip>
-    <span role="status">{status}</span>
-  </span>;
-}
-
 type Response = { run_id: string; base: string; label: string; body_key: string; read_only?: boolean; sample_questions?: string[]; items: Turn[] };
 type Bases = {
   run_id: string;
@@ -95,7 +76,6 @@ type Bases = {
 type RecordPage = { record_id: string; items: Turn[]; next_cursor: string | null };
 type Marker = { key: string; question: string; mode?: GenerationMode; reference?: string; quotes?: QuoteRequest[];
   generationContract?: "five-label-v1";
-  parent?: string;
   visionKnowledge?: boolean;
 };
 type QuoteDetail = FrozenQuote & { body: string };
@@ -119,11 +99,27 @@ function writeMarker(k: string, m: Marker | null) {
     return false;
   }
 }
+function readUnconfirmedMarkers(key: string): Marker[] {
+  try {
+    const value: unknown = JSON.parse(sessionStorage.getItem(`${key}:unconfirmed`) ?? "[]");
+    return Array.isArray(value) ? value.filter((marker): marker is Marker =>
+      typeof marker?.key === "string" && typeof marker?.question === "string" && marker.visionKnowledge === true) : [];
+  } catch {
+    return [];
+  }
+}
+function saveUnconfirmedMarkers(key: string, markers: Marker[]) {
+  try {
+    sessionStorage.setItem(`${key}:unconfirmed`, JSON.stringify(markers));
+    return true;
+  } catch {
+    return false;
+  }
+}
 export function Followups({
   runId,
   ready,
   recordId,
-  isE3PilotSample = false,
   incomingQuote,
   onQuoteReceived,
   onEvidence,
@@ -143,7 +139,6 @@ export function Followups({
   runId: string;
   ready: boolean;
   recordId?: string;
-  isE3PilotSample?: boolean;
   incomingQuote?: QuoteRequest | null;
   onQuoteReceived?: () => void;
   onEvidence: (r: string) => void;
@@ -187,9 +182,7 @@ export function Followups({
     [busy, setBusy] = useState<string | null>(null),
     [notice, setNotice] = useState("");
   const [mode, setMode] = useState<GenerationMode | null>(null);
-  const [parentTurn, setParentTurn] = useState<{ scope: string; operation: string; question: string }>();
-  const [knowledgeOpen, setKnowledgeOpen] = useState(false);
-  const [modeProfile, setModeProfile] = useState<{ scope: string; value?: Partial<Record<GenerationMode, ModeStatus>>; failed?: boolean; e3?: boolean; visionKnowledge?: boolean; invited?: boolean; knowledgeRequired?: boolean; events?: boolean }>();
+  const [modeProfile, setModeProfile] = useState<{ scope: string; value?: Partial<Record<GenerationMode, ModeStatus>>; failed?: boolean; visionKnowledge?: boolean; invited?: boolean; events?: boolean }>();
   const [modeRefresh, setModeRefresh] = useState(0);
   const recordScope = JSON.stringify([owner, epoch, recordId, runId]);
   const profile = modeProfile?.scope === recordScope ? modeProfile : undefined;
@@ -198,8 +191,7 @@ export function Followups({
   const fiveLabel = fiveLabelScope === composerCapability;
   const invitedLearning = profile?.invited === true && fiveLabel;
   const qwenAvailable = profile?.value?.qwen === "ready" || profile?.value?.qwen === "isolated";
-  const knowledgeRequired = profile?.knowledgeRequired === true;
-  const plannedMode = knowledgeRequired ? "knowledge" : mode ?? (fiveLabel && (!invitedLearning || qwenAvailable) ? "qwen" : "local");
+  const plannedMode = mode ?? (qwenAvailable || fiveLabel ? "qwen" : "local");
   const normalizedQuestion = question.normalize("NFKC").toUpperCase();
   const sizeQuestion = /多大|大小|直径|尺寸|长径|多少(?:毫米|厘米)|多(?:长|宽)/.test(normalizedQuestion)
     && !/分数|读数|模型响应|原值|概率/.test(normalizedQuestion);
@@ -212,7 +204,7 @@ export function Followups({
     (plannedMode === "qwen" || plannedMode === "knowledge" && profile?.visionKnowledge);
   const localSizeQuestion = sizeQuestion && (imageMeasurement || !remoteSize);
   const localClinical = invitedLearning && /确诊|诊断|治疗|用药|手术|患病概率|患病率|(?:我|患者|病人).{0,10}(?:是不是|是否|得了|有气胸)|(?:这|该|本)(?:张|图|片).*气胸/.test(normalizedQuestion);
-  const selectedMode = !knowledgeRequired && (localClinical || localSizeQuestion && !invitedLearning) ? "local" : plannedMode;
+  const selectedMode = (localClinical || localSizeQuestion && (imageMeasurement || !invitedLearning)) ? "local" : plannedMode;
   const [quotes, setQuotes] = useState<QuoteRequest[]>([]);
   const [quoteDetail, setQuoteDetail] = useState<{ status: "loading" | "failed" | "ready"; value?: QuoteDetail } | null>(null);
   const quoteRequest = useRef<AbortController | null>(null);
@@ -302,7 +294,7 @@ export function Followups({
   useEffect(() => {
     if (!active || !ready || !recordId || !conversationOpen) return;
     const controller = new AbortController();
-    void request<{ run_id: string; modes: Record<"qwen" | "knowledge", ModeStatus>; e3_pilot?: boolean; composer?: string; vision_knowledge?: boolean; invited_learning?: boolean; knowledge_required?: boolean; followup_events?: boolean }>(
+    void request<{ run_id: string; modes: Record<"qwen" | "knowledge", ModeStatus>; composer?: string; vision_knowledge?: boolean; invited_learning?: boolean; followup_events?: boolean }>(
       `/api/research-runs/${runId}/followup-modes`, { signal: controller.signal },
     ).then(response => {
       if (controller.signal.aborted) return;
@@ -310,20 +302,18 @@ export function Followups({
       if (response.run_id !== runId || !statuses.includes(response.modes?.knowledge) ||
         !statuses.includes(response.modes?.qwen)) throw Error("scope");
       if (response.composer === "five-label-v1") setFiveLabelScope(composerCapability);
-      setModeProfile({ scope: recordScope, value: response.modes, e3: response.e3_pilot === true,
+      setModeProfile({ scope: recordScope, value: response.modes,
         visionKnowledge: response.vision_knowledge === true, invited: response.invited_learning === true,
-        knowledgeRequired: response.knowledge_required === true,
-
         events: response.followup_events === true });
     }).catch(error => {
       if (controller.signal.aborted) return;
       if (error instanceof Error && error.message === "401") onIdentityFailure("401");
       else setModeProfile(previous => previous?.scope === recordScope
-        ? { ...previous, value: { qwen: previous.value?.qwen }, e3: false, failed: true }
+        ? { ...previous, value: { qwen: previous.value?.qwen }, failed: true }
         : { scope: recordScope, failed: true });
     });
     return () => controller.abort();
-  }, [active, ready, recordId, runId, recordScope, composerCapability, conversationOpen, reload, modeRefresh, onIdentityFailure]);
+  }, [active, ready, recordId, runId, recordScope, composerCapability, conversationOpen, recordRefresh, reload, modeRefresh, onIdentityFailure]);
   async function readOlder() {
     if (!olderCursor || recordAction.current) return;
     const controller = new AbortController();
@@ -517,7 +507,6 @@ export function Followups({
         const accepted = marker && value.items.find(x => x.operation_id === marker.key);
         if (marker && accepted) {
           if (!marker.visionKnowledge || accepted.status !== "pending") writeMarker(markerKey, null);
-          setParentTurn(previous => previous?.operation === marker.parent ? undefined : previous);
           if (!marker.visionKnowledge || accepted.status === "succeeded") {
             setQuestion(previous => previous.trim() === marker.question ? "" : previous);
             setQuotes(previous => JSON.stringify(previous) === JSON.stringify(marker.quotes ?? []) ? [] : previous);
@@ -615,13 +604,17 @@ export function Followups({
   }, [streamEnabled, active, conversationOpen, streamOperation, streamBody, base, runId, scope, refreshConversation]);
   const visibleSend = active && sending?.scope === scope &&
     !visibleTurns.some(turn => turn.operation_id === sending.id) ? sending : null;
+  // The current body can acknowledge a turn before the record timeline lists it.
+  const visibleProgress = visibleSend ?? (activeStreamTurn && !visibleTurns.some(
+    turn => turn.operation_id === activeStreamTurn.operation_id,
+  ) ? { id: activeStreamTurn.operation_id, question: activeStreamTurn.question, acknowledged: true } : null);
   const conversationScroll = useRef<HTMLDivElement>(null);
   const followNewest = useRef(true);
   const newestTurn = visibleTurns.at(-1);
   useEffect(() => {
     const viewport = conversationScroll.current;
     if (conversationOpen && viewport && followNewest.current) viewport.scrollTop = viewport.scrollHeight;
-  }, [conversationOpen, newestTurn?.id, newestTurn?.status, visibleSend?.id]);
+  }, [conversationOpen, newestTurn?.id, newestTurn?.status, visibleProgress?.id, streamPreview?.text]);
   const completedCompactTurn = compact && conversationOpen && current?.status === "ready"
     ? visibleTurns.find(turn => turn.operation_id === compactSubmission && turn.status !== "pending")
     : undefined;
@@ -713,14 +706,10 @@ export function Followups({
     }
   }
   const modeStatus = profile?.value?.[plannedMode];
-  const knowledgeScope = JSON.stringify([owner, runId, current?.value?.body_key]);
-  const awaitingKnowledge = selectedMode === "knowledge" &&
-    items.some(turn => turn.status === "awaiting_receipt");
   const recheckTurn = items.find(turn => turn.status === "awaiting_receipt" && turn.receipt_recheck_at);
   const recheckOperation = recheckTurn?.operation_id;
   const recheckAt = recheckTurn?.receipt_recheck_at;
   const automaticRecheck = useRef<string | undefined>(undefined);
-  const parent = selectedMode === "knowledge" && parentTurn?.scope === knowledgeScope ? parentTurn : undefined;
   async function checkReceipt(
     operation: string, targetRun: string, targetBase: string, bodyKey: string, originalQuestion: string, recoverFailed = false,
   ) {
@@ -746,8 +735,9 @@ export function Followups({
       const currentTurn = sameConversation && items.some(turn => turn.id === result.turn.id);
       const recordedTurn = recordTurns.some(turn => turn.id === result.turn.id);
       if (sameConversation) {
-        if ((result.status === "succeeded" || result.status === "failed") && readMarker(markerKey)?.key === operation) {
-          writeMarker(markerKey, null);
+        if (result.status === "succeeded" || result.status === "failed") {
+          if (readMarker(markerKey)?.key === operation) writeMarker(markerKey, null);
+          saveUnconfirmedMarkers(markerKey, readUnconfirmedMarkers(markerKey).filter(marker => marker.key !== operation));
         }
         setState(previous => previous?.scope === scope && previous.value
           ? { ...previous, value: { ...previous.value, items: mergeTurns(previous.value.items) } } : previous);
@@ -817,29 +807,29 @@ export function Followups({
     setQuestion(marker.question);
     setMode(marker.mode ?? "local");
     setQuotes(marker.quotes ?? []);
-    setParentTurn(marker.parent ? { scope: knowledgeScope, operation: marker.parent, question: "原知识轮次" } : undefined);
     setNotice("");
   }
   function send() {
     const q = question.trim();
     const bodyKey = current?.value?.body_key;
     if (readOnly || (!modeReady && !readMarker(markerKey)) || !bodyKey || !q || q.length > 500 ||
-      visibleSend || pending || awaitingKnowledge || busy === scope) return;
-    const saved = readMarker(markerKey);
+      visibleSend || pending || busy === scope) return;
+    let saved = readMarker(markerKey);
+    const unconfirmed = readUnconfirmedMarkers(markerKey);
+    const matching = [saved, ...unconfirmed].find(marker => marker?.visionKnowledge && marker.question === q);
+    if (matching) {
+      void checkReceipt(matching.key, runId, base, bodyKey, matching.question);
+      return;
+    }
     if (saved?.visionKnowledge) {
-      void checkReceipt(saved.key, runId, base, bodyKey, saved.question);
-      return;
+      if (!modeReady) return;
+      if (!saveUnconfirmedMarkers(markerKey, [...unconfirmed.filter(marker => marker.key !== saved?.key), saved])) {
+        setNotice("浏览器无法保存旧操作标识，当前输入已保留。");
+        return;
+      }
+      saved = null;
     }
-    const namedReferences = new Set(q.normalize("NFKC").toUpperCase().match(/E[1-5](?!\d)/g) ?? []);
-    for (const [reference, label] of Object.entries(canonicalLabels)) {
-      if (q.includes(label)) namedReferences.add(reference);
-    }
-    const comparesItems = selectedMode === "local" && namedReferences.size === 2 && (!activeReference || namedReferences.has(activeReference));
-    if (!fiveLabel && !saved && activeReference && !comparesItems && namedReferences.size && (namedReferences.size !== 1 || !namedReferences.has(activeReference))) {
-      setNotice(`当前依据项是 ${activeReference}，请先切换依据项或修改问题。`);
-      return;
-    }
-    const reference = activeReference;
+    const reference = saved?.reference ?? (quotes.length ? activeReference : null);
     if (saved && ((saved.reference ?? null) !== reference || saved.question !== q || (saved.mode ?? "local") !== selectedMode || JSON.stringify(saved.quotes ?? []) !== JSON.stringify(quotes))) {
       setNotice("上一操作回执未确认，请先用原问题确认。");
       return;
@@ -847,7 +837,6 @@ export function Followups({
     const marker: Marker = saved ?? {
       key: crypto.randomUUID(), question: q, reference: reference ?? undefined, quotes, mode: selectedMode,
       generationContract: fiveLabel && selectedMode !== "local" ? "five-label-v1" : undefined,
-      parent: parent?.operation,
       visionKnowledge: selectedMode === "knowledge" && profile?.visionKnowledge || undefined,
     };
     if (!writeMarker(markerKey, marker)) {
@@ -864,7 +853,6 @@ export function Followups({
       ...(marker.quotes?.length ? { quotes: marker.quotes } : {}),
       ...(marker.mode && marker.mode !== "local" ? { mode: marker.mode } : {}),
       ...(marker.generationContract ? { generation_contract: marker.generationContract } : {}),
-      ...(marker.parent ? { parent_operation_id: marker.parent } : {}),
     }, marker.key);
   }
   function openEvidence(turn: Turn, reference: string) {
@@ -950,44 +938,7 @@ export function Followups({
     }));
     if (!controller.signal.aborted) setLiteratureSource({ scope, entries });
   }
-  async function remove(id: string) {
-    if (action.current) return;
-    const c = new AbortController();
-    action.current = c;
-    setBusy(scope);
-    try {
-      await request(`${root}/${id}?base=${encodeURIComponent(base)}`, {
-        method: "DELETE",
-        signal: c.signal,
-      });
-      if (!c.signal.aborted) {
-        setOlderPages(previous => previous?.scope === recordScope ? {
-          scope: recordScope, pages: previous.pages.map(page => ({ ...page, items: page.items.filter(turn => turn.id !== id) })),
-        } : previous);
-        setRecordPage(previous => previous?.scope === recordScope && previous.value ? {
-          ...previous, value: { ...previous.value, items: previous.value.items.filter(turn => turn.id !== id) },
-        } : previous);
-        setReload(x => x + 1);
-      }
-    } catch (e) {
-      if (!c.signal.aborted) {
-        if (e instanceof Error && e.message === "401") onIdentityFailure("401");
-        else setNotice("删除失败，请重新读取。");
-      }
-    } finally {
-      if (action.current === c) {
-        action.current = null;
-        setBusy(null);
-      }
-    }
-  }
-  if (!ready)
-    return (
-      <SurfaceCard title="证据追问">
-        <p>原稿或证据尚未就绪，暂不能追问。</p>
-      </SurfaceCard>
-    );
-  const showGeneration = qwenAvailable;
+
   const knowledgeStatus = profile?.value?.knowledge;
   const knowledgeAvailable = knowledgeStatus === "ready" || knowledgeStatus === "isolated";
   const knowledgeNotice = profile?.failed ? "暂时无法读取知识增强状态"
@@ -995,8 +946,7 @@ export function Followups({
     : knowledgeStatus === "approval_required" ? "本次记录未获知识增强许可"
     : knowledgeStatus === "isolated" ? "知识增强可用（隔离测试）"
     : knowledgeStatus === "ready" ? "知识增强可用" : "正在核对知识增强状态";
-  const returnToLocal = !showGeneration && plannedMode !== "local";
-  const modeControls = recordId && !knowledgeRequired && (fiveLabel ? <Tooltip
+  const modeControls = recordId && <Tooltip
     trigger={["hover", "focus"]}
     title={invitedLearning
       ? "开启后检索知识库，关闭后优先使用 Qwen。仅发送五项公开学习问题的规范化表述。"
@@ -1005,44 +955,37 @@ export function Followups({
       icon={<BookOutlined aria-hidden="true" />}
       aria-describedby="knowledge-capability"
       aria-pressed={plannedMode === "knowledge"} disabled={pending || busy === scope || (!knowledgeAvailable && plannedMode !== "knowledge")}
-      onClick={() => setMode(plannedMode === "knowledge" ? (invitedLearning && !qwenAvailable ? "local" : "qwen") : "knowledge")}>
+      onClick={() => setMode(plannedMode === "knowledge" ? (qwenAvailable || fiveLabel ? "qwen" : "local") : "knowledge")}>
       知识增强
     </Button>
-  </Tooltip> : <>
-    {showGeneration && <Button type="text" size="small" className="followup-mode-button" icon={<ThunderboltOutlined aria-hidden="true" />}
-      aria-label="使用生成服务" aria-pressed={plannedMode !== "local"} disabled={pending || busy === scope}
-      onClick={() => setMode(plannedMode === "local" ? "qwen" : "local")}>使用生成服务</Button>}
-    <Button type="text" size="small" className="followup-mode-button" icon={<BookOutlined aria-hidden="true" />}
-      aria-expanded={knowledgeOpen} aria-controls="followup-knowledge"
-      aria-describedby="knowledge-capability" disabled={!knowledgeAvailable && !(isE3PilotSample && profile?.e3)}
-      onClick={() => setKnowledgeOpen(value => !value)}>知识增强</Button>
-    {returnToLocal && <Button type="text" size="small" className="followup-mode-button"
-      disabled={pending || busy === scope} onClick={() => setMode("local")}>返回本机规则</Button>}
-  </>);
-  const sendDisabled = !current?.value?.body_key || readOnly || !question.trim() || Boolean(visibleSend) || pending || awaitingKnowledge ||
+  </Tooltip>;
+  const sendDisabled = !current?.value?.body_key || readOnly || !question.trim() || Boolean(visibleSend) || pending ||
     busy === scope || (!modeReady && !readMarker(markerKey));
   const composer = <form className="followups-composer" onSubmit={event => { event.preventDefault(); send(); }}>
-    <div className="followup-context-tags" role="group" aria-label="提问上下文">
-      {Object.entries(canonicalLabels).map(([reference, label]) => <Button key={reference} size="small"
-        type={activeReference === reference ? "primary" : "default"} aria-pressed={activeReference === reference}
-        onClick={() => {
-          clearOverviewQuestion?.();
-          setOwnReference(value => value === reference ? null : reference);
-          setNotice("");
-        }}>{reference} {label}</Button>)}
-    </div>
+    <details className="followups-suggestions">
+      <summary>快捷提问</summary>
+      {Object.entries(canonicalLabels).map(([reference, label]) => <div key={reference}>
+        <Button size="small" onClick={() => setQuestion(`${reference} ${label}`)}>{reference} {label}</Button>
+        <Button size="small" type="text" aria-label={`问 ${reference} 分数`}
+          onClick={() => setQuestion(`本图 ${reference} 的分数和模型来源是什么？`)}>问分数</Button>
+        <Button size="small" type="text" aria-label={`问 ${reference} 含义`}
+          onClick={() => setQuestion(`${label}是什么意思？`)}>问含义</Button>
+      </div>)}
+    </details>
     {!!quotes.length && <div className="followup-quote-tags" aria-label="已引用文字">
       {quotes.map((quote, index) => <span className="followup-quote-tag" key={`${quote.run_id}:${quote.reference}:${quote.start}:${quote.end}:${quote.body_sha256}`}>
         <span>{quote.text}</span><Button type="text" size="small" aria-label={`移除引用 ${index + 1}`}
           onClick={() => setQuotes(items => items.filter((_, position) => index !== position))}>×</Button>
       </span>)}
     </div>}
-    {parent && <div className="followup-quote-tags" aria-label="续问所用轮次">
-      <span className="followup-quote-tag"><span>续问 · {parent.question}</span>
-        <Button type="text" size="small" aria-label="移除续问轮次" onClick={() => setParentTurn(undefined)}>×</Button>
-      </span>
-    </div>}
     {unresolved && <Button onClick={() => restoreUnresolved(unresolved)}>恢复上次未确认的问题</Button>}
+    {current?.value?.body_key && readUnconfirmedMarkers(markerKey)
+      .filter(marker => marker.key !== unresolved?.key && !items.some(turn => turn.operation_id === marker.key))
+      .map(marker => <div key={marker.key} className="followup-unconfirmed">
+        <span>回执未确认 · {marker.question}</span>
+        <Button size="small" type="link" disabled={busy === scope}
+          onClick={() => void checkReceipt(marker.key, runId, base, current.value!.body_key, marker.question)}>查看原操作回执</Button>
+      </div>)}
     {unresolved?.visionKnowledge && current?.value?.body_key && <Button
       disabled={busy === scope} onClick={() => void checkReceipt(unresolved.key, runId, base, current.value!.body_key, unresolved.question)}>
       查看原操作回执
@@ -1052,15 +995,8 @@ export function Followups({
     </p>}
     {modeNotice && !localClinical && !(localSizeQuestion && plannedMode !== "local") && !localAvailability.length &&
       <p className="followup-mode-notice" role="status">{modeNotice}</p>}
-    {!knowledgeRequired && fiveLabel && selectedMode !== "local" && !modeReady &&
-      <Button type="link" size="small" className="followup-local-fallback" onClick={() => setMode("local")}>
-        改用本机回答
-      </Button>}
-    {fiveLabel && plannedMode === "local" && (!invitedLearning || qwenAvailable) && <Button type="link" size="small" onClick={() => setMode("qwen")}>
-      查看 Qwen 可用状态
-    </Button>}
-    {!knowledgeRequired && localClinical && plannedMode !== "local" && <p className="followup-mode-notice" role="status">本轮使用本机资料。</p>}
-    {!knowledgeRequired && localSizeQuestion && !invitedLearning && !localClinical && plannedMode !== "local" && <p className="followup-mode-notice" role="status">
+    {localClinical && plannedMode !== "local" && <p className="followup-mode-notice" role="status">本轮使用本机资料。</p>}
+    {localSizeQuestion && (imageMeasurement || !invitedLearning) && !localClinical && plannedMode !== "local" && <p className="followup-mode-notice" role="status">
       本轮尺寸问题由本机资料与规则核对。
     </p>}
     <Input.TextArea
@@ -1079,7 +1015,7 @@ export function Followups({
       }}
     />
     <div className="followup-composer-toolbar">
-      {(knowledgeRequired || modeControls) && <div className="generation-mode-controls">
+      {modeControls && <div className="generation-mode-controls">
         {modeControls}
         <span id="knowledge-capability" role="status">{knowledgeNotice}</span>
         {profile?.failed && <Button size="small" onClick={() => {
@@ -1093,34 +1029,8 @@ export function Followups({
           aria-label="发送问题" disabled={sendDisabled} />
       </Tooltip>
     </div>
-    {!knowledgeRequired && !fiveLabel && <div id="followup-knowledge" className="followup-knowledge" aria-label="知识增强设置" hidden={!knowledgeOpen}>
-      {knowledgeAvailable ? <Button size="small" aria-pressed={plannedMode === "knowledge"}
-        disabled={pending || busy === scope} onClick={() => setMode(plannedMode === "knowledge" ? "local" : "knowledge")}>
-        使用通用知识增强
-      </Button> : <p>{knowledgeStatus === "approval_required" ? "当前账号或运行没有通用知识增强许可。"
-        : knowledgeStatus === "not_configured" ? "通用检索服务尚未配置。"
-        : "暂未核实通用知识服务状态。"}{isE3PilotSample && profile?.e3
-        ? "暂时可用下方固定问题或本机规则。"
-        : "暂时可用本机规则。"} </p>}
-      {isE3PilotSample && profile?.e3 && current?.value?.body_key && <E3Pilot
-        key={`e3-pilot:${scope}:${current.value.body_key}`} runId={runId} base={base}
-        bodyKey={current.value.body_key} readOnly={Boolean(readOnly)} refresh={reload}
-        onRefresh={refreshConversation} onIdentityFailure={onIdentityFailure} />}
-      {isE3PilotSample && profile?.value && !profile.e3 && <p>此样例的 E3 固定问题需要专用许可。</p>}
-    </div>}
   </form>;
   const questionEntry = <>
-    {activeReference && <div className="followups-suggestions" aria-label="建议问题（选择后可修改）">
-      {[
-        `${activeReference} 的分数和来源是什么？`,
-        `${activeReference} 的${canonicalLabels[activeReference]}是什么意思？`,
-        `${activeReference} 和样例原标注如何对照？`,
-      ].map(text => (
-        <button type="button" className="followup-suggestion" key={text} disabled={pending} onClick={() => setQuestion(text)}>
-          <Tag>{text}</Tag>
-        </button>
-      ))}
-    </div>}
     {notice && <p role="alert">{notice}</p>}
     {composer}
   </>;
@@ -1131,7 +1041,7 @@ export function Followups({
       runId={runId}
       base={base}
       bodyKey={current.value.body_key}
-      reference={activeReference ?? (compact ? null : "E1")}
+      reference={activeReference ?? "E1"}
       onReferenceChange={reference => {
         clearOverviewQuestion?.();
         setOwnReference(reference);
@@ -1208,7 +1118,7 @@ export function Followups({
           <div className="followups-layout">
           {!compact && <aside className="followups-basis-panel">
             {basisLabel}
-            {sources}
+            {sources && <Disclosure label="本图资料">{sources}</Disclosure>}
             {savedRecords.length > 0 && <section className="followup-retained" aria-label="已保留的研究记录">
               <h3>已保留的研究记录</h3>
               <ul>
@@ -1228,9 +1138,6 @@ export function Followups({
             </section>}
           </aside>}
           <div className="followups-conversation-panel">
-          <div className="followups-conversation-toolbar">
-          <Button size="small" onClick={refreshConversation}>重新读取会话</Button>
-          </div>
           <div className="followups-conversation-messages" ref={compact ? undefined : conversationScroll}
             role={compact ? undefined : "region"} aria-label={compact ? undefined : "对话记录"}
             tabIndex={compact ? undefined : 0}
@@ -1238,7 +1145,8 @@ export function Followups({
               const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
               followNewest.current = scrollHeight - scrollTop - clientHeight < 24;
             }}>
-          {conversationOpen && recordId && recordTimeline?.error && <p role="alert">影像对话读取失败，可重新读取。</p>}
+          {conversationOpen && recordId && recordTimeline?.error && <p role="alert">影像对话读取失败。
+            <Button size="small" onClick={refreshConversation}>重试读取对话</Button></p>}
           {conversationOpen && recordId && !recordTimeline && <p role="status">正在读取影像对话…</p>}
           {conversationOpen && recordId && olderCursor &&
             <Button disabled={loadingOlder} onClick={() => void readOlder()}>查看更早对话</Button>}
@@ -1316,55 +1224,52 @@ export function Followups({
                       : "处理失败"}，问题已保留。{turn.error_code === "receipt_not_found" && sameBody && !readOnly
                         && "可以继续提交新问题。"}</p>
                     {(recordId || !readOnly) && <>
-                    {!turn.vision_knowledge && <Button
-                      disabled={busy === scope || pending}
+                    <Button aria-label="重试"
+                      disabled={busy === scope || pending || Boolean(visibleSend) || Boolean(unresolved) || (turn.vision_knowledge && (!sameBody || Boolean(readOnly)))}
                       onClick={() => {
+                        if (turn.vision_knowledge) {
+                          if (!sameBody || readOnly || !turn.body_key) return;
+                          const marker: Marker = { key: crypto.randomUUID(), question: turn.question, mode: "knowledge",
+                            generationContract: "five-label-v1", visionKnowledge: true };
+                          if (!writeMarker(markerKey, marker)) return;
+                          void perform(turnRoot, { base: turnBase, body_key: turn.body_key,
+                            question: turn.question, mode: "knowledge", generation_contract: "five-label-v1" }, marker.key);
+                          return;
+                        }
                         const key = retryKeys.current.get(turn.id) ?? crypto.randomUUID();
                         retryKeys.current.set(turn.id, key);
                         void perform(`${turnRoot}/${turn.id}/retry`, { base: turnBase, body_key: turn.body_key ?? current?.value?.body_key }, key);
                       }}
                     >
-                      重试此问题
-                    </Button>}
-                    {sameBody && !readOnly && <Button
-                      disabled={busy === scope}
-                      onClick={() => void remove(turn.id)}
-                    >
-                      删除失败问题
-                    </Button>}
+                      重试
+                    </Button>
                     </>}
                   </>
                 )}
-                {generatedTurn && sameBody && !readOnly &&
-                  (turn.status === "failed" || turn.status === "awaiting_receipt" || answer?.zero_hits) &&
-                  !answer?.knowledge_refs?.length && <Button type="link" size="small"
-                    onClick={() => {
-                      setMode("local");
-                      clearOverviewQuestion?.();
-                      setParentTurn(undefined);
-                      setQuestion(turn.question);
-                    }}>用本机资料继续</Button>}
+                {turn.previous_source_turn && (() => {
+                  const previous = visibleTurns.find(item => item.id === turn.previous_source_turn);
+                  if (!previous) return <p>暂无法回看上条回答的文献。</p>;
+                  if (!previous.answer?.literature?.length) return <p>上条回答未附文献。</p>;
+                  return <div aria-label="上条回答的文献">
+                    {previous.answer.literature.map(citation => <Button key={citation.id} type="link" aria-haspopup="dialog"
+                      onClick={event => void openLiterature(previous, [citation], event.currentTarget)}>
+                      {citation.title} · {citation.location}
+                    </Button>)}
+                  </div>;
+                })()}
                 {answer && (
                   <>
                     {!!answer.concepts?.length && <p className="followup-turn-source">通用术语</p>}
                     <p className="followup-message-answer research-sentence-text"
                       data-quote-reference={turn.id}
                       data-quote-kind="answer" data-quote-base={turnBase} data-quote-run={turnRun}>{answer.text}</p>
-                    <CopyAnswerButton answer={answer.text} />
                     {generatedTurn && <GenerationSources evidence={answer.evidence ?? []}
                       evidenceTitle={answer.concepts?.length ? "本图数值" : undefined}
                       onEvidence={reference => openEvidence(turn, reference)} />}
-                    {generatedTurn && (Boolean(answer.literature?.length) || answer.zero_hits) &&
-                      <Button color="primary" variant="text" aria-haspopup="dialog"
-                        onClick={event => void openLiterature(turn, answer.literature ?? [], event.currentTarget)}>
-                        查看知识增强原文
-                      </Button>}
-                    {sameBody && !readOnly && turn.can_continue && knowledgeAvailable && <Button type="link" size="small"
-                      onClick={() => {
-                        setMode("knowledge");
-                        setParentTurn({ scope: knowledgeScope, operation: turn.operation_id, question: turn.question });
-                        document.getElementById("followup-question")?.focus();
-                      }}>沿此轮续问</Button>}
+                    {answer.literature?.map(citation => <Button key={citation.id} color="primary" variant="text"
+                      aria-haspopup="dialog" onClick={event => void openLiterature(turn, [citation], event.currentTarget)}>
+                      {citation.title} · {citation.location}
+                    </Button>)}
                     {sameBody && !generatedTurn && canSummarizeAnswer(turn) && <SummaryButton runId={runId} base={base} bodyKey={current?.value?.body_key} kind="answer" turnId={turn.id} onIdentityFailure={onIdentityFailure} />}
                     {(answer.references?.length || answer.sample_source) && <div className="followup-next">
                     {!generatedTurn && turn.source !== "legacy" && (answer.references ?? [])
@@ -1397,16 +1302,16 @@ export function Followups({
               </article>
               );
             })}
-            {visibleSend && <article className="followup-turn">
-              <p className="followup-message-question">{visibleSend.question}</p>
-              {streamPreview?.scope === scope && streamPreview.operation === visibleSend.id && streamPreview.text &&
+            {visibleProgress && <article className="followup-turn">
+              <p className="followup-message-question">{visibleProgress.question}</p>
+              {streamPreview?.scope === scope && streamPreview.operation === visibleProgress.id && streamPreview.text &&
                 <p className="followup-message-answer followup-stream-text" aria-label="正在生成的回答">{streamPreview.text}</p>}
               <p role="status" className="followup-progress"><LoadingOutlined aria-hidden="true" />
-                {visibleSend.acknowledged ? "问题已提交，正在读取处理状态…" : "正在提交问题…"}
+                {visibleProgress.acknowledged ? "问题已提交，正在读取处理状态…" : "正在提交问题…"}
               </p>
             </article>}
           </div>}
-          {compact && sources && (readOnly ? sources : <Disclosure label="查看追问依据">{sources}</Disclosure>)}
+          {compact && sources && (readOnly ? sources : <Disclosure label="本图资料">{sources}</Disclosure>)}
           {!compact && !readOnly && !draftBase && conversationOpen && current?.value?.body_key && (
             <GroundedFollowups
               key={`${scope}:${current.value.body_key}`}

@@ -19,36 +19,10 @@
   overflow-wrap: anywhere;
 }
 .followup-turn > p { margin: 4px 0 8px; }
-.followups-suggestions {
-  display: flex;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 16px;
-}
-.followup-suggestion {
-  max-width: 100%;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-md);
-  background: transparent;
-  font: inherit;
-  text-align: start;
-  cursor: pointer;
-}
-.followup-suggestion .ant-tag {
-  display: block;
-  margin: 0;
-  padding: 4px 10px;
-  border-radius: inherit;
-  white-space: normal;
-}
-.followup-suggestion:not(:disabled):is(:hover, :focus-visible) .ant-tag {
-  color: var(--color-primary);
-  border-color: var(--color-primary-border);
-  background: var(--color-primary-soft);
-}
-.followup-suggestion:disabled { cursor: not-allowed; opacity: 0.6; }
+.followups-suggestions summary { cursor: pointer; }
+.followups-suggestions > div { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.followup-image-scores > div { display: flex; justify-content: space-between; gap: var(--space-2); }
+.followup-image-scores dd { margin: 0; }
 .followups-composer {
   display: grid;
   gap: var(--space-2);
@@ -74,7 +48,6 @@
   color: var(--color-text-muted);
 }
 .followup-stream-text { white-space: pre-wrap; }
-.followup-local-fallback { justify-self: start; }
 .followup-mode-notice { margin: 0; color: var(--color-text-muted); font-size: 12px; }
 .followups-composer .followup-mode-button.ant-btn[aria-pressed="true"]:not(:disabled) {
   color: var(--color-primary);
@@ -189,8 +162,6 @@
   flex-wrap: wrap;
   gap: var(--space-1);
 }
-.followups-conversation-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
-.followups-conversation-toolbar > .ant-btn { margin-inline-start: auto; }
 .followups-full .followups-conversation-panel {
   display: flex;
   flex-direction: column;
@@ -203,11 +174,10 @@
   overscroll-behavior-y: contain;
   scrollbar-gutter: stable;
 }
-.followups-full :is(.followups-conversation-toolbar, .followups-conversation-entry) {
+.followups-full .followups-conversation-entry {
   flex: 0 0 auto;
 }
 .followups-full .followups-conversation-entry { margin-top: var(--space-2); }
-.followups-full .followups-suggestions { justify-content: flex-start; margin-bottom: var(--space-2); }
 .followups .followup-turn {
   display: flex;
   flex-wrap: wrap;
@@ -234,14 +204,7 @@
   border-radius: var(--radius-lg);
   padding: 10px 12px;
 }
-.followup-copy-answer {
-  display: inline-flex;
-  align-items: center;
-  align-self: center;
-  color: var(--color-text-muted);
-  font-size: 12px;
-}
-.followup-copy-answer > span:not(:empty) { margin-inline-start: var(--space-1); }
+
 
 @media (max-width: 960px) {
   .followups-full .followups-layout { grid-template-columns: minmax(0, 1fr); }
@@ -258,7 +221,6 @@
   align-items: baseline;
   gap: var(--space-1);
 }
-.followup-context-tags { display: flex; flex-wrap: wrap; gap: var(--space-1); padding: var(--space-1) var(--space-2); }
 .followup-knowledge { padding: var(--space-2); border-top: 1px solid var(--color-border); }
 .followup-message-time { color: var(--color-text-muted); font-size: 12px; }
 .followup-retained { padding-block: var(--space-2); overflow-wrap: anywhere; }

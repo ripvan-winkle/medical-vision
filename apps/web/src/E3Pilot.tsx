@@ -26,16 +26,11 @@ export type PilotTurn = {
   evidence: { score: number };
   answer?: { text: string | null; literature: Citation[]; parent_literature?: Citation[] };
 };
-type Trail = { run_id: string; body_key: string; read_only: boolean; items: PilotTurn[] };
 type Actions = {
   onIdentityFailure: (reason: "401" | "503") => void;
   onRefresh: () => void;
 };
 
-const questions = {
-  definition: "胸腔积液中的液体积在哪里？",
-  source: "上轮定义出自哪一段？",
-};
 const unavailable: Record<string, string> = {
   ACCESS_CHANGED: "当前资料已撤权。",
   EVIDENCE_CHANGED: "原文或资料版本已变化。",
@@ -47,114 +42,6 @@ const unavailable: Record<string, string> = {
 
 function pilotRoot(run: string) {
   return `/api/research-runs/${run}/e3-pilot`;
-}
-
-export function E3Pilot({ runId, base, bodyKey, readOnly, refresh, onRefresh, onIdentityFailure }: Actions & {
-  runId: string;
-  base: string;
-  bodyKey: string;
-  readOnly: boolean;
-  refresh: number;
-}) {
-  const root = pilotRoot(runId);
-  const [trail, setTrail] = useState<Trail | null>();
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState("");
-  const pending = useRef<AbortController | null>(null);
-  const staged = useRef<string | null>(null);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void request<Trail>(`${root}?${new URLSearchParams({ base, body_key: bodyKey })}`, {
-      signal: controller.signal,
-    }).then(value => {
-      if (!controller.signal.aborted && value.run_id === runId && value.body_key === bodyKey) {
-        if (value.items.some(item => item.operation_id === staged.current)) staged.current = null;
-        setTrail(value);
-      }
-    }).catch((error: unknown) => {
-      if (!controller.signal.aborted) {
-        setTrail(null);
-        if (error instanceof Error && error.message === "401") onIdentityFailure("401");
-      }
-    });
-    return () => controller.abort();
-  }, [root, base, bodyKey, runId, refresh, onIdentityFailure]);
-  useEffect(() => () => pending.current?.abort(), []);
-
-  async function send(intent: "definition" | "source", parent?: string) {
-    if (pending.current || staged.current) return;
-    const controller = new AbortController();
-    pending.current = controller;
-    const operation = crypto.randomUUID();
-    staged.current = operation;
-    setBusy(true);
-    setNotice("");
-    try {
-      const turn = await request<PilotTurn>(root, {
-        method: "POST", headers: { "Idempotency-Key": operation }, signal: controller.signal,
-        body: JSON.stringify({ base, body_key: bodyKey, intent, parent_operation_id: parent }),
-      });
-      if (controller.signal.aborted) return;
-      if (turn.operation_id !== operation || turn.run_id !== runId || turn.body_key !== bodyKey) throw Error("scope");
-      setTrail(previous => previous && { ...previous, items: [...previous.items, turn] });
-      staged.current = null;
-    } catch (error) {
-      if (controller.signal.aborted) return;
-      if (error instanceof Error && error.message === "401") onIdentityFailure("401");
-      else setNotice("本轮未确认，可按原操作查回。");
-    } finally {
-      pending.current = null;
-      if (!controller.signal.aborted) {
-        setBusy(false);
-        onRefresh();
-      }
-    }
-  }
-  async function readReceipt() {
-    const operation = staged.current;
-    if (!operation || pending.current) return;
-    const controller = new AbortController();
-    pending.current = controller;
-    setBusy(true);
-    try {
-      await request(`${root}/${operation}/receipt`, { method: "POST", signal: controller.signal });
-      if (!controller.signal.aborted) {
-        staged.current = null;
-        setNotice("");
-      }
-    } catch (error) {
-      if (controller.signal.aborted) return;
-      if (error instanceof Error && error.message === "401") onIdentityFailure("401");
-      else {
-        setNotice(error instanceof Error && error.message === "404" ? "未查到已登记的回合，请确认后再发问。" : "暂时无法确认原回执。");
-        if (error instanceof Error && error.message === "404") staged.current = null;
-      }
-    } finally {
-      pending.current = null;
-      if (!controller.signal.aborted) {
-        setBusy(false);
-        onRefresh();
-      }
-    }
-  }
-
-  const writable = trail && !readOnly && !trail.read_only;
-  const prior = [...(trail?.items ?? [])].reverse().find(turn =>
-    turn.intent === "definition" && turn.answer?.literature.length);
-  const hasPending = trail?.items.some(turn => turn.status === "awaiting_receipt");
-  const disabled = !writable || busy || hasPending || !!staged.current;
-  return <div className="e3-pilot-panel">
-    <strong>E3 知识增强（固定问题）</strong>
-    <p>两条固定问题用于理解术语和核对出处，使用两份获准合成 PDF 的相关片段。胸片和私人复核内容留在 Vision。</p>
-    <Button disabled={disabled} onClick={() => void send("definition")}>{questions.definition}</Button>
-    <Button disabled={disabled || !prior}
-      onClick={() => prior && void send("source", prior.operation_id)}>{questions.source}</Button>
-    {!trail && <p role="status">{trail === null ? "当前正文的固定知识服务不可用。" : "正在核对本次许可…"}</p>}
-    {writable && !prior && <p>获得首问的引用后可核对出处。</p>}
-    {notice && <p role="status">{notice}</p>}
-    {staged.current && !busy && <Button onClick={() => void readReceipt()}>按原操作查回</Button>}
-  </div>;
 }
 
 export function E3PilotMessage({ turn, onEvidence, onIdentityFailure, onRefresh }: Actions & {

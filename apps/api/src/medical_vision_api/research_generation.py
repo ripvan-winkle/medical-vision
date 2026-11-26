@@ -651,7 +651,7 @@ def mixed_score_references(question):
     return set(refs)
 
 
-def validate_five_label_payload(services, mode, payload, *, natural=False):
+def validate_five_label_payload(services, mode, payload, *, natural=False, public_image_score=False):
     required = {"question", "references", "knowledge_scope"} if mode == "knowledge" else {"question", "evidence"}
     if set(payload) != required or not isinstance(payload["question"], str) or not 1 <= len(payload["question"]) <= 500:
         raise GenerationError("not_authorized")
@@ -679,7 +679,7 @@ def validate_five_label_payload(services, mode, payload, *, natural=False):
             if not re.fullmatch(r"E[1-5]", item["reference"]):
                 raise ValueError
             scores[int(item["reference"][-1]) - 1] = item["score"]
-        if (size or concepts or services.private_learning_only) and any(score is not None for score in scores):
+        if (size or concepts or services.private_learning_only and not public_image_score) and any(score is not None for score in scores):
             raise ValueError
         canonical = {item["reference"]: item for item in evidence_items(scores)}
         if evidence != [canonical[ref] for ref in refs]:
@@ -867,7 +867,14 @@ def generated_followup(engine, run, owner, turn, base, body_key, session_hash, m
                 raise GenerationError("not_authorized")
             if not eligible or not services.configured(mode):
                 raise GenerationError("not_configured")
-            evidence = validate_five_label_payload(services, mode, payload, natural=generation.get("public_natural", False))
+            public_image_score = generation.get("public_image_score") is True
+            evidence = validate_five_label_payload(services, mode, payload,
+                natural=generation.get("public_natural", False), public_image_score=public_image_score)
+            if public_image_score:
+                references = ordered_references(payload["question"])
+                expected = [item for item in wire_evidence(bound["evidence"]) if item["reference"] in references]
+                if mode != "qwen" or not invited or not expected or evidence != expected:
+                    raise GenerationError("not_authorized")
         elif eligible:
             raise GenerationError("not_authorized")
         else:
@@ -925,6 +932,8 @@ def generated_followup(engine, run, owner, turn, base, body_key, session_hash, m
             answer = concept_answer(data, payload, bound["evidence"])
         else:
             answer = followup_answer(services, mode, data, evidence)
+            if generation.get("public_image_score"):
+                answer["text"] += f" 分数来源为本次运行的模型输出（{bound['model']}）。"
         if five_label and mode == "knowledge":
             answer["evidence"] = []
     except Exception as exc:  # noqa: BLE001 - retain the question and sanitized status

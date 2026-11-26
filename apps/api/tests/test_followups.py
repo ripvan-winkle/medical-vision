@@ -11,6 +11,7 @@ from threading import Event
 
 import httpx
 import pytest
+from anyio.lowlevel import checkpoint
 from fastapi.testclient import TestClient
 from PIL import Image
 from sqlalchemy import create_engine, text
@@ -122,7 +123,7 @@ def test_disconnected_stream_keeps_its_slot_until_blocking_read_returns(monkeypa
             try:
                 assert await anyio.to_thread.run_sync(entered.wait, 3)
                 cancellation[0].cancel()
-                await anyio.sleep(0)
+                await checkpoint()
                 with read_slot(operation, digest("reader")) as second:
                     assert second
                     with read_slot(operation, digest("reader")) as excess:
@@ -140,8 +141,8 @@ def test_stream_events_reopen_on_the_same_owned_operation(ctx):
 
     from fastapi import Request
 
-    from medical_vision_api.followups import followup_events
     from medical_vision_api.followup_stream import write_preview
+    from medical_vision_api.followups import followup_events
     from medical_vision_api.identity import COOKIE
     from medical_vision_api.research_generation import GenerationServices, GrantBook
 
@@ -472,7 +473,7 @@ def test_v52_current_image_laterality_without_config_and_legacy_readback(ctx, mo
         assert result.status_code == 202, result.text
         history = client.get(root + "/record-followups").raise_for_status().json()["items"]
         turn = next(item for item in history if item["id"] == result.json()["id"])
-        assert turn["status"] == "succeeded" and turn["answer"]["text"].startswith(NO_EFFUSION_SIDE)
+        assert turn["status"] == "succeeded" and NO_EFFUSION_SIDE in turn["answer"]["text"]
         assert "分数" not in turn["answer"]["text"]
         assert turn["answer"]["references"] == ["E3"]
         assert not turn.get("executed_mode") and not turn.get("generation_origin") and not turn.get("requested_mode")
@@ -1255,7 +1256,7 @@ def test_scoped_qwen_term_turns_keep_their_order_and_never_dispatch_scores(ctx, 
 @pytest.mark.parametrize("receipt_case", ["existing", "missing", "late"])
 @pytest.mark.parametrize("base_url", [None, "https://vision-knowledge.internal.test:8443"],
                          ids=["loopback", "production-https"])
-def test_vision_knowledge_signed_receipt_and_explicit_parent(ctx, record_property, receipt_case, base_url):
+def test_vision_knowledge_signed_receipt_and_independent_queries(ctx, record_property, receipt_case, base_url):
     import hmac
     import time
     from dataclasses import replace
@@ -1277,7 +1278,7 @@ def test_vision_knowledge_signed_receipt_and_explicit_parent(ctx, record_propert
     root = f"/api/research-runs/{run}"
     first, child, empty, personal = [str(uuid.uuid4()) for _ in range(4)]
     first_wire = {"question": "学习时，E3 和 E4 分别指什么？", "labels": ["E3", "E4"]}
-    child_wire = {"question": "再解释首轮用到的第二项的位置。"}
+    child_wire = {"question": "气胸的典型征象是什么？", "labels": ["E4"]}
     empty_wire = {"question": "什么是合成材料未覆盖的术语？"}
     excerpt = "只在回点时返回的合成正文。"
 
@@ -1307,13 +1308,13 @@ def test_vision_knowledge_signed_receipt_and_explicit_parent(ctx, record_propert
     lose_receipt = Event()
 
     def result(operation):
-        hit, is_child = operation != empty, operation == child
+        hit = operation != empty
         answer = "合成检索回答。" if hit else "合成检索没有找到资料。"
         return {
-            "operation_id": operation, "parent_operation_id": first if is_child else None,
+            "operation_id": operation, "parent_operation_id": None,
             "state": "complete", "retrieval_status": "hit" if hit else "no_hit",
-            "retrieval_run_id": str(uuid.uuid4()), "retrieval_executed": not is_child,
-            "retrieval_source": "parent_recheck" if is_child else "milvus",
+            "retrieval_run_id": str(uuid.uuid4()), "retrieval_executed": True,
+            "retrieval_source": "milvus",
             "provider_admissions": int(hit), "response": answer,
             "citations": [expected_citation(operation, i) for i in (1, 2)] if hit else [],
             **({"answer_sha256": hashlib.sha256(answer.encode()).hexdigest()} if hit else {}),
@@ -1345,7 +1346,7 @@ def test_vision_knowledge_signed_receipt_and_explicit_parent(ctx, record_propert
             wire_log.append(wire)
             operation = wire["operation_id"]
             expected = {
-                first: first_wire, child: {**child_wire, "parent_operation_id": first}, empty: empty_wire,
+                first: first_wire, child: child_wire, empty: empty_wire,
             }[operation]
             assert wire == {"operation_id": operation, **expected}
             if operation == first:
@@ -1397,7 +1398,7 @@ def test_vision_knowledge_signed_receipt_and_explicit_parent(ctx, record_propert
     until = datetime.now(UTC) + timedelta(minutes=5)
     grants = [
         Grant(actor, run, "knowledge", "followup", digest, until) for digest in (
-            approval_digest(first_wire), approval_digest(child_wire, parent_digest=approval_digest(first_wire)),
+            approval_digest(first_wire), approval_digest(child_wire),
             approval_digest(empty_wire),
         )
     ]
@@ -1428,7 +1429,7 @@ def test_vision_knowledge_signed_receipt_and_explicit_parent(ctx, record_propert
     other = f"/api/research-runs/{other_run}"
     assert "composer" not in owner.get(other + "/followup-modes").json()
     assert submit(other, first_wire["question"], first).status_code == 403
-    assert submit(root, child_wire["question"], child, first).status_code == 409
+    assert submit(root, child_wire["question"], child, first).status_code == 422
     with ThreadPoolExecutor(max_workers=1) as executor:
         sent = executor.submit(submit, root, first_wire["question"], first)
         try:
@@ -1474,13 +1475,11 @@ def test_vision_knowledge_signed_receipt_and_explicit_parent(ctx, record_propert
                 assert checked.status_code == 403
             else:
                 assert checked.status_code == 200 and checked.json()["status"] == "awaiting_receipt"
-            assert submit(root, empty_wire["question"], empty).status_code == 409
         lookup = "missing"
         checked = owner.get(receipt, params=params)
         assert checked.status_code == 200 and checked.json()["status"] == "awaiting_receipt"
         assert checked.json()["turn"]["receipt_recheck_at"]
         assert owner.get(receipt, params=params).json() == checked.json()
-        assert submit(root, empty_wire["question"], empty).status_code == 409
         if receipt_case == "late":
             lookup = "unknown"
             pending = owner.get(receipt, params=params).json()["turn"]
@@ -1503,7 +1502,6 @@ def test_vision_knowledge_signed_receipt_and_explicit_parent(ctx, record_propert
         assert checked.status_code == 200 and checked.json()["status"] == "awaiting_receipt"
         assert checked.json()["turn"]["receipt_unconfirmed"] is True
         assert "receipt_recheck_at" not in checked.json()["turn"]
-        assert submit(root, empty_wire["question"], empty).status_code == 409
         lookup = "failed"
         checked = owner.get(receipt, params=params)
         assert checked.status_code == 200 and checked.json()["status"] == "failed"
@@ -1530,7 +1528,7 @@ def test_vision_knowledge_signed_receipt_and_explicit_parent(ctx, record_propert
         "items": {f"E{i}": {"text": None, "opinion": "未复核", "reason": ""} for i in range(1, 6)}, "note": "合成正文版本",
     }, headers={"Idempotency-Key": str(uuid.uuid4())})
     assert version.status_code == 201, version.text
-    assert submit(root, child_wire["question"], child, first, base=version.json()["revision"]["id"]).status_code == 409
+    assert submit(root, child_wire["question"], child, first, base=version.json()["revision"]["id"]).status_code == 422
     record = owner.get(root).json()["record_id"]
     rerun = owner.post(f"/api/image-records/{record}/runs", json={"expected_run_id": run},
                        headers={"Idempotency-Key": str(uuid.uuid4())}).raise_for_status().json()["id"]
@@ -1539,7 +1537,7 @@ def test_vision_knowledge_signed_receipt_and_explicit_parent(ctx, record_propert
     test_grants = [
         Grant(actor, extra, "knowledge", purpose, digest, until) for extra in (other_run, rerun)
         for purpose, digest in (
-            ("revisit", ""), ("followup", approval_digest(child_wire, parent_digest=approval_digest(first_wire))),
+            ("revisit", ""), ("followup", approval_digest(child_wire)),
         )
     ]
     ctx["app"].state.generation_services = replace(
@@ -1548,9 +1546,9 @@ def test_vision_knowledge_signed_receipt_and_explicit_parent(ctx, record_propert
     )
     for target in (other_run, rerun):
         response = submit(f"/api/research-runs/{target}", child_wire["question"], child, first)
-        assert response.status_code == 409, response.text
+        assert response.status_code == 422, response.text
     ctx["app"].state.generation_services = original_services
-    assert submit(root, child_wire["question"], child, first).status_code == 202
+    assert submit(root, child_wire["question"], child).status_code == 202
     assert submit(root, empty_wire["question"], empty).status_code == 202
     assert submit(root, "此问题含未授权私人信息", personal).status_code == 202
     items = owner.get(root + "/record-followups").json()["items"]
@@ -1559,8 +1557,8 @@ def test_vision_knowledge_signed_receipt_and_explicit_parent(ctx, record_propert
     assert history == items and all(item["run_id"] == run for item in history)
     assert owner.get(f"{other}/record-followups").json()["items"] == []
     assert items[0]["status"] == "failed" and items[0]["error_code"] == "not_authorized"
-    assert items[1]["answer"]["zero_hits"] and not items[1]["can_continue"]
-    assert items[-1]["can_continue"]
+    assert items[1]["answer"]["zero_hits"]
+    assert items[-1]["answer"]["literature"]
     assert not any("excerpt" in source for item in items if item["answer"] for source in item["answer"]["literature"])
     citations_root = f"{root}/followups/{row['id']}/literature"
     citation = f"{citations_root}/{expected_citation(first, 2)['citation_id']}"
@@ -1728,7 +1726,6 @@ def test_first_use_learning_in_one_record_with_scoped_qwen_and_signed_knowledge(
     source.pop("operation_id")
     source.pop("citation_id")
     source.update(label="E5", title="合成 E5 学习资料")
-    parent = None
     saved_citations = {}
     qwen_comparator, rag_case = ">", "approved"
     supported_excerpt = "A mass is defined as an opacity (solid or partly solid) measuring >3 cm"
@@ -1748,18 +1745,15 @@ def test_first_use_learning_in_one_record_with_scoped_qwen_and_signed_knowledge(
         return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {"content": json.dumps(answer)}}]})
 
     def fake_knowledge(request):
-        nonlocal parent
         assert request.headers["x-vision-actor"] != owner and request.headers["x-vision-run"] != run
         if request.method == "POST":
             payload = json.loads(request.content)
             operation = payload.pop("operation_id")
             threshold = payload["question"] == criterion
-            assert payload == (rag_size_wire | {"parent_operation_id": parent} if threshold else rag_wire)
-            if not threshold:
-                parent = operation
+            assert payload == (rag_size_wire if threshold else rag_wire)
             calls.append("knowledge-size" if threshold else "knowledge-definition")
             operation_receipt = {**receipt, "operation_id": operation, "parent_operation_id": payload.get("parent_operation_id"),
-                                 "retrieval_executed": not threshold, "retrieval_source": "parent_recheck" if threshold else "milvus"}
+                                 "retrieval_executed": True, "retrieval_source": "milvus"}
             if threshold and rag_case == "no_hit":
                 return httpx.Response(200, json={**operation_receipt, "citations": [], "retrieval_status": "no_hit",
                                                  "provider_admissions": 0, "response": "没有引文，但据说约 25 毫米。"})
@@ -1797,7 +1791,7 @@ def test_first_use_learning_in_one_record_with_scoped_qwen_and_signed_knowledge(
             Grant(owner, run, "knowledge", "revisit", "", until),
             *[Grant(owner, run, "qwen", "followup", payload_digest(qwen_size_wire), until) for _ in range(2)],
             *[Grant(owner, run, "knowledge", "followup",
-                    approval_digest(rag_size_wire, parent_digest=approval_digest(rag_wire)), until) for _ in range(5)],
+                    approval_digest(rag_size_wire), until) for _ in range(5)],
         ]),
         qwen=QwenAdapter(ExplainerConfig("https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen3.8-flash", "fixture"),
                          transport=httpx.MockTransport(fake_qwen)),
@@ -1813,7 +1807,6 @@ def test_first_use_learning_in_one_record_with_scoped_qwen_and_signed_knowledge(
     assert client.get(unrelated_root + "/followup-modes").json()["modes"] == {
         "qwen": "approval_required", "knowledge": "approval_required",
     }
-    assert request_turn(root, criterion, "knowledge").status_code == 409
     qwen = request_turn(root, definition, "qwen")
     closed_size = request_turn(root, criterion, "qwen")
     def measurement_after_online():
@@ -2346,7 +2339,6 @@ def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_pa
         "常见表现：这项原发性自发性气胸研究记录了胸痛、气短和咳嗽。 [来源1]\n\n"
         "气短原因：本轮获准资料没有解释气短的机制。"
     )
-    source_lesson = "出处：合成作者《合成气胸研究》，第 1 页，Results（研究结果）段。 [来源1]"
     location = "胸腔积液里的液体在身体的什么位置？"
     alternative_location = "胸膜腔积液的液体一般积在哪个部位？"
     generic_location = "胸腔积液时液体积在哪里？"
@@ -2358,7 +2350,6 @@ def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_pa
     location_answer = "液体积在肺与胸壁之间的胸膜腔里。"
     location_references = {"references": ["K3"]}
     location_passage = "The pleural space is the narrow space between the lining of the lungs and of the chest wall."
-    location_ops = set()
     qwen_lesson_wires = (
         qwen_symptom, {**qwen_second, "question": normalize("气胸有哪些症状？")},
         *({**qwen_second, "question": normalize(question)} for question in (compound, owner_compound, other_compound)),
@@ -2394,8 +2385,6 @@ def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_pa
     transport_requests = []
     qwen_fails = False
     symptom_variant = "气胸的常见症状包括胸痛、气短及咳嗽。"
-    hit_operation = None
-    partial_operation = None
 
     def qwen(request):
         transport_requests.append(("qwen", request.method))
@@ -2427,7 +2416,6 @@ def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_pa
         })
 
     def knowledge(request):
-        nonlocal hit_operation, partial_operation
         assert request.url.scheme == ("https" if production else "http")
         assert request.url.host == ("vision-knowledge.internal.test" if production else "127.0.0.1")
         transport_requests.append(("knowledge", request.method))
@@ -2447,26 +2435,9 @@ def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_pa
         operation = json.loads(request.content)
         operation_id = operation.pop("operation_id")
         assert operation_id not in (owner, first, second)
-        parent = operation.get("parent_operation_id")
-        location_turn = operation in location_rag or parent in location_ops
-        if location_turn:
-            if parent:
-                assert parent in location_ops
-                assert operation in [
-                    {"question": normalize(phrase), "labels": ["E3"], "parent_operation_id": parent}
-                    for phrase in (location_source, location_source_synonym)
-                ]
-                assert scope == citations[parent][2]
-            else:
-                assert operation in location_rag
-            location_ops.add(operation_id)
-        elif parent:
-            assert parent in (hit_operation, partial_operation)
-            assert operation["question"] in (normalize("一般在胸片上有哪些典型征象？"), normalize(symptoms_source))
-            if parent == partial_operation:
-                assert operation["question"] == normalize(symptoms_source)
-            assert operation["labels"] == ["E4"]
-        else:
+        assert "parent_operation_id" not in operation
+        location_turn = operation in location_rag
+        if not location_turn:
             assert operation in (rag_wire, {"question": "气胸常见有哪些表现", "labels": ["E4"]},
                                  {"question": normalize(mechanism), "labels": ["E4"]},
                                  {"question": normalize(compound), "labels": ["E4"]},
@@ -2474,26 +2445,22 @@ def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_pa
                                  {"question": "影像征象：" + normalize(comparison), "labels": ["E3", "E4"]})
         calls.append(("knowledge", operation))
         result = {
-            "operation_id": operation_id, "parent_operation_id": parent, "state": "complete",
+            "operation_id": operation_id, "parent_operation_id": None, "state": "complete",
             "retrieval_status": "no_hit", "retrieval_run_id": str(uuid.uuid4()), "retrieval_source": "milvus",
-            "retrieval_executed": not parent, "provider_admissions": 0, "response": "合成资料未命中。", "citations": [],
+            "retrieval_executed": True, "provider_admissions": 0, "response": "合成资料未命中。", "citations": [],
         }
         if operation["question"] == normalize(compound):
             result["response"] = "获准资料没有同时支持常见症状和气短机制，缺少可核对的气短机制依据。"
-        if parent:
-            result["retrieval_source"] = "parent_recheck"
-        if len(knowledge_scopes) == 2:
-            hit_operation = operation_id
-        if operation["question"] == normalize(owner_compound):
-            partial_operation = operation_id
-        if location_turn or operation_id in (hit_operation, partial_operation) or (parent and parent == partial_operation):
+        symptoms_match = operation["question"] == "气胸常见有哪些表现"
+        partial_match = operation["question"] == normalize(owner_compound)
+        if location_turn or symptoms_match or partial_match:
             formal = json.loads((Path(__file__).parent / "fixtures/vision-knowledge-v66-contract.json").read_bytes())
             source = dict(formal["response_examples"]["citation_get"])
             passage = source.pop("excerpt")
             source.pop("operation_id")
             source.pop("citation_id")
             source.update(label="E4", authors="合成作者", section="合成研究人群", edition="合成版次")
-            if partial_operation and partial_operation in (operation_id, parent):
+            if partial_match:
                 source.update(title="合成气胸研究", section="Results", page_start=1, page_end=1)
                 passage = "In this study of primary spontaneous pneumothorax, patients reported chest pain, dyspnea and cough."
             if location_turn:
@@ -2505,12 +2472,9 @@ def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_pa
             citations[operation_id] = (source, passage, scope)
             answer = "合成研究人群的公开资料描述。 [来源1]"
             if location_turn:
-                answer = ("出处是《合成胸膜解剖》第 1 页。 [来源1]" if parent else
-                          "液体积在肺与胸壁之间的胸膜腔。 [来源1]")
-            elif operation_id == partial_operation:
+                answer = "液体积在肺与胸壁之间的胸膜腔。 [来源1]"
+            elif partial_match:
                 answer = partial_lesson
-            elif parent and parent == partial_operation:
-                answer = source_lesson
             result.update(retrieval_status="hit", provider_admissions=1, response=answer,
                           answer_sha256=hashlib.sha256(answer.encode()).hexdigest(), citations=[source])
         return httpx.Response(200, json=result)
@@ -2675,16 +2639,13 @@ def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_pa
     assert stranger.get(citation_path, params=citation_params).status_code == 404
     signs = "一般在胸片上有哪些典型征象？"
     auto_source = submit(second_root, symptoms_source, "knowledge")
-    assert auto_source["knowledge_source"] == "parent_recheck"
+    assert auto_source["knowledge_source"] == "milvus" and auto_source["previous_source_turn"] == second_rag["id"]
     unrelated_source = submit(first_root, symptoms_source, "knowledge")
-    assert not unrelated_source.get("executed_mode") and unrelated_source["answer"]["references"] == ["K7"]
-    assert submit(first_root, signs, "knowledge", parent=second_rag["operation_id"]) == 409
-    private_image = submit(second_root, "这张胸片上有没有气胸的典型征象？", "knowledge",
-                           parent=second_rag["operation_id"])
+    assert unrelated_source["answer"]["zero_hits"] and unrelated_source["previous_source_turn"] == first_rag["id"]
+    assert submit(first_root, signs, "knowledge", parent=second_rag["operation_id"]) == 422
+    private_image = submit(second_root, "这张胸片上有没有气胸的典型征象？", "knowledge")
     assert not private_image.get("executed_mode")
-    continued = submit(second_root, signs, "knowledge", parent=second_rag["operation_id"])
-    assert continued["knowledge_source"] == "parent_recheck"
-    assert knowledge_scopes[1] == knowledge_scopes[2] == knowledge_scopes[3]
+    assert knowledge_scopes[1] == knowledge_scopes[2]
     assert knowledge_scopes[0][0] == knowledge_scopes[1][0]
     assert knowledge_scopes[0][1:] != knowledge_scopes[1][1:]
     for question, ref in ((comparison, "K9"), (mechanism, "K8")):
@@ -2709,7 +2670,7 @@ def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_pa
     assert ("knowledge", {"question": normalize(compound), "labels": ["E4"]}) in calls
     partial_rag = submit(stranger_root, owner_compound, "knowledge", who=stranger)
     assert partial_rag["question"] == owner_compound and partial_rag["answer"]["text"] == partial_lesson
-    assert not partial_rag["answer"]["zero_hits"] and partial_rag["can_continue"]
+    assert not partial_rag["answer"]["zero_hits"] and partial_rag["answer"]["literature"]
     assert partial_rag["executed_mode"] == "knowledge" and partial_rag["knowledge_source"] == "milvus"
     citation, = partial_rag["answer"]["literature"]
     assert citation["title"] == "合成气胸研究" and citation["location"] == "第 1 页 · Results"
@@ -2718,8 +2679,8 @@ def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_pa
     first_excerpt = stranger.get(first_path, params=params).raise_for_status().json()["citation"]["excerpt"]
     assert "chest pain, dyspnea and cough" in first_excerpt
     assert client.get(first_path, params=params).status_code == 404
-    source_rag = submit(stranger_root, symptoms_source, "knowledge", parent=partial_rag["operation_id"], who=stranger)
-    assert source_rag["answer"]["text"] == source_lesson and source_rag["knowledge_source"] == "parent_recheck"
+    source_rag = submit(stranger_root, symptoms_source, "knowledge", who=stranger)
+    assert source_rag["previous_source_turn"] == partial_rag["id"] and source_rag["knowledge_source"] == "milvus"
     next_citation, = source_rag["answer"]["literature"]
     assert next_citation["id"] != citation["id"] and next_citation["location"] == citation["location"]
     next_path = f"{stranger_root}/followups/{source_rag['id']}/literature/{next_citation['id']}"
@@ -2749,7 +2710,7 @@ def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_pa
         assert "无法判断个人症状的原因" in personal["answer"]["text"]
         assert personal["answer"]["references"] == [] and not personal.get("executed_mode")
         case = submit(stranger_root, "这张片的积液在哪一侧？", mode, who=stranger, reference="E3")
-        assert case["answer"]["text"].startswith(NO_EFFUSION_SIDE) and case["answer"]["references"] == ["E3"]
+        assert NO_EFFUSION_SIDE in case["answer"]["text"] and case["answer"]["references"] == ["E3"]
         assert not case.get("requested_mode") and not case.get("executed_mode") and not case.get("generation_origin")
         assert transport_requests == before_side
 
@@ -2767,8 +2728,8 @@ def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_pa
 
         before_side = transport_requests[:]
         terse = submit(stranger_root, "哪边？", mode, who=stranger, reference="E3",
-                       parent=teaching["operation_id"] if mode == "knowledge" else None)
-        assert terse["answer"]["text"].startswith(NO_EFFUSION_SIDE) and terse["answer"]["references"] == ["E3"]
+                       )
+        assert NO_EFFUSION_SIDE in terse["answer"]["text"] and terse["answer"]["references"] == ["E3"]
         assert not terse.get("requested_mode") and not terse.get("executed_mode") and not terse.get("generation_origin")
         assert transport_requests == before_side
 
@@ -2819,30 +2780,27 @@ def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_pa
 
     foreign_parent = second_rag["operation_id"]
     old_parent = partial_rag["operation_id"]
-    assert submit(stranger_root, location, "knowledge", parent=foreign_parent, who=stranger) == 409
-    assert submit(first_root, location, "knowledge", parent=foreign_parent) == 409
+    assert submit(stranger_root, location, "knowledge", parent=foreign_parent, who=stranger) == 422
+    assert submit(first_root, location, "knowledge", parent=foreign_parent) == 422
     revision = stranger.post(stranger_root + "/revisions", headers={"Idempotency-Key": str(uuid.uuid4())}, json={
         "base_revision_id": None,
         "source_digest": stranger.get(stranger_root + "/revision-head").json()["source_digest"],
         "items": {f"E{i}": {"text": None, "opinion": "未复核", "reason": ""} for i in range(1, 6)},
         "note": "新正文",
     }).raise_for_status().json()["revision"]["id"]
-    assert submit(stranger_root, location, "knowledge", parent=old_parent, who=stranger, base=revision) == 409
+    assert submit(stranger_root, location, "knowledge", parent=old_parent, who=stranger, base=revision) == 422
     assert calls == before_private
 
-    anatomy_rag = submit(stranger_root, location, "knowledge", parent=old_parent, who=stranger, reference="E4")
+    anatomy_rag = submit(stranger_root, location, "knowledge", who=stranger, reference="E4")
     assert anatomy_rag["executed_mode"] == "knowledge" and anatomy_rag["knowledge_source"] == "milvus"
     assert calls[-1] == ("knowledge", location_rag[0])
     assert "肺与胸壁之间的胸膜腔" in anatomy_rag["answer"]["text"]
     natural_rag = submit(stranger_root, alternative_location, "knowledge", who=stranger)
     assert natural_rag["knowledge_source"] == "milvus" and calls[-1] == ("knowledge", location_rag[1])
-    continuation = submit(stranger_root, location_source, "knowledge", who=stranger,
-                          parent=natural_rag["operation_id"])
-    assert continuation["knowledge_source"] == "parent_recheck" and calls[-1][1]["labels"] == ["E3"]
-    natural_source = submit(stranger_root, location_source_synonym, "knowledge", who=stranger,
-                            parent=natural_rag["operation_id"])
-    assert natural_source["knowledge_source"] == "parent_recheck"
-    assert calls[-1][1]["question"] == normalize(location_source_synonym)
+    continuation = submit(stranger_root, location_source, "knowledge", who=stranger)
+    assert continuation["knowledge_source"] == "milvus" and calls[-1][1] == location_rag[1]
+    natural_source = submit(stranger_root, location_source_synonym, "knowledge", who=stranger)
+    assert natural_source["knowledge_source"] == "milvus" and calls[-1][1] == location_rag[1]
     before_unapproved_source = list(calls)
     for question in (
         "这段位置说明出自哪篇、哪一段？附病历号ABC",
@@ -2850,10 +2808,9 @@ def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_pa
         "我的胸片出处在哪？",
         "这段位置说明出自哪篇、哪一段？甲乙丙",
     ):
-        blocked_source = submit(stranger_root, question, "knowledge", who=stranger,
-                                parent=natural_rag["operation_id"])
+        blocked_source = submit(stranger_root, question, "knowledge", who=stranger)
         assert not blocked_source.get("executed_mode")
-    assert submit(first_root, location_source, "knowledge", parent=natural_rag["operation_id"]) == 409
+    assert submit(first_root, location_source, "knowledge", parent=natural_rag["operation_id"]) == 422
     assert calls == before_unapproved_source
     for turn in (anatomy_rag, natural_rag, continuation, natural_source):
         citation, = turn["answer"]["literature"]
@@ -2928,7 +2885,7 @@ def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_pa
     assert "local_fallback" not in private_e2
     assert "涉及个人情况、当前影像或私有资料" in private_e2["answer"]["text"]
     unknown_e2 = submit(second_root, "想请教一下，心影增大与陌生编号的征象是一回事吗？", "qwen")
-    assert not unknown_e2.get("executed_mode") and "未能确认可外发的公开教学问法" in unknown_e2["answer"]["text"]
+    assert not unknown_e2.get("executed_mode") and "当前问题无法使用所选服务" in unknown_e2["answer"]["text"]
     assert calls == before_local
     qwen_fails = True
     failed = submit(second_root, closed_second, "qwen")
@@ -2968,3 +2925,144 @@ def test_invited_learning_canonical_wires_two_records_and_revocation(ctx, tmp_pa
     assert submit(first_root, opened, "local")["answer"]["references"] == ["K7"]
     assert ("knowledge", {"question": "影像征象：" + normalize(comparison), "labels": ["E3", "E4"]}) in calls
     assert ("knowledge", {"question": normalize(mechanism), "labels": ["E4"]}) in calls
+
+
+def test_image_chat_uses_current_score_and_two_independent_signed_queries(ctx, monkeypatch):
+    import hmac
+
+    from medical_vision_api import followups
+    from medical_vision_api.e3_pilot_transport import QueryKeys
+    from medical_vision_api.explainer import ExplainerConfig
+    from medical_vision_api.invited_learning import InvitedAccess
+    from medical_vision_api.research_generation import GenerationServices, QwenAdapter
+    from medical_vision_api.vision_knowledge import (
+        PREFIX,
+        PROTOCOL,
+        SCOPE_FIELDS,
+        KnowledgeClient,
+    )
+
+    monkeypatch.setattr(followups, "sample_for_body", lambda _: {"sample_id": "fixture", "source_labels": []})
+    score = 0.3687
+    original_context = followups.context
+
+    def score_context(*args):
+        result = original_context(*args)
+        result["evidence"] = [
+            {**item, "score": score} if item["reference"] == "E3" else item
+            for item in result["evidence"]
+        ]
+        return result
+
+    monkeypatch.setattr(followups, "context", score_context)
+    calls = []
+
+    def qwen(request):
+        payload = json.loads(json.loads(request.content)["messages"][1]["content"])
+        assert payload == {"question": "本图 E3 的模型分数是多少？", "evidence": [
+            {"reference": "E3", "label": "积液", "score": score},
+        ]}
+        calls.append(("qwen", request.method, None))
+        output = {"kind": "scores", "references": ["E3"], "literature": [],
+                  "text": f"E3 的模型分数为 {score:.4f}。"}
+        return httpx.Response(200, json={
+            "choices": [{"finish_reason": "stop", "message": {"content": json.dumps(output)}}],
+        })
+
+    citation_fixtures = {}
+
+    def knowledge(request):
+        scope = [request.headers[f"x-vision-{field}"] for field in SCOPE_FIELDS]
+        signed = "\n".join((PROTOCOL, request.method, request.url.path, *scope,
+            request.headers["x-vision-time"], hashlib.sha256(request.content).hexdigest()))
+        assert request.headers["x-vision-signature"] == hmac.digest(b"s" * 32, signed.encode(), "sha256").hex()
+        if request.method == "GET":
+            operation, citation_id = request.url.path.removeprefix(PREFIX + "/operations/").split("/citations/")
+            citation, excerpt = citation_fixtures[operation]
+            assert citation_id == citation["citation_id"]
+            calls.append(("knowledge", request.method, operation))
+            return httpx.Response(200, json={**citation, "operation_id": operation, "excerpt": excerpt})
+        assert request.url.path == PREFIX + "/queries"
+        payload = json.loads(request.content)
+        assert set(payload) == {"operation_id", "question", "labels"}
+        assert payload["labels"] == ["E3"]
+        assert payload["question"].rstrip("?？") == "胸腔积液是什么意思"
+        operation = payload["operation_id"]
+        index = len(calls)
+        calls.append(("knowledge", request.method, operation))
+        excerpt = f"资料 {index} 说明胸腔积液是胸膜腔内液体积聚。"
+        source = {
+            "title": f"合成资料 {index}", "edition": "r1", "filename": f"source-{index}.pdf",
+            "section": "术语", "label": "K3", "source_url": "https://example.org/terms",
+            "page_start": index, "page_end": index, "chunk_index": index,
+            "source_generation": str(uuid.UUID(int=index)), "source_revision": 1,
+            "excerpt_sha256": hashlib.sha256(excerpt.encode()).hexdigest(),
+            "authors": None, "license_url": None, "upstream_version": None,
+        }
+        canonical = json.dumps([operation, source], sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+        citation = {**source, "citation_id": hashlib.sha256(canonical.encode()).hexdigest()}
+        citation_fixtures[operation] = citation, excerpt
+        answer = "胸腔积液是胸膜腔内液体积聚。[来源1]"
+        return httpx.Response(200, json={
+            "operation_id": operation, "parent_operation_id": None, "state": "complete",
+            "retrieval_status": "hit", "retrieval_run_id": str(uuid.uuid4()), "retrieval_executed": True,
+            "retrieval_source": "milvus", "provider_admissions": 1, "response": answer,
+            "citations": [citation], "answer_sha256": hashlib.sha256(answer.encode()).hexdigest(),
+        })
+
+    ctx["app"].state.generation_services = GenerationServices(
+        InvitedAccess(None), five_label_followups=True, private_learning_only=True,
+        qwen=QwenAdapter(ExplainerConfig("https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen-test", "fixture"),
+                         transport=httpx.MockTransport(qwen)),
+        vision_knowledge=KnowledgeClient(QueryKeys("a"*32, b"s"*32, b"k"*32, frozenset(), 56503),
+                                         httpx.MockTransport(knowledge)),
+    )
+    root = f"/api/research-runs/{ctx['runs'][0]}"
+    client = ctx["a"]
+    for index, question in enumerate(("这张图的 E3 分数和来源是什么？", "那它是什么意思？", "刚才这段出自哪里？")):
+        response = client.post(root + "/followups", json={"base": "machine", "question": question,
+                               "mode": "qwen" if index == 0 else "knowledge"},
+                               headers={"Idempotency-Key": str(uuid.uuid4())})
+        assert response.status_code == 202, response.text
+    turns = client.get(root + "/followups").raise_for_status().json()["items"]
+    assert [turn["status"] for turn in turns] == ["succeeded"] * 3
+    assert f"{score:.4f}" in turns[0]["answer"]["text"]
+    assert turns[2]["previous_source_turn"] == turns[1]["id"]
+    assert [entry[:2] for entry in calls] == [("qwen", "POST"), ("knowledge", "POST"), ("knowledge", "POST")]
+    assert calls[1][2] != calls[2][2]
+    before_conflict = calls[:]
+    response = client.post(root + "/followups", json={"base": "machine",
+                           "question": "这些症状的出处在哪？", "mode": "knowledge"},
+                           headers={"Idempotency-Key": str(uuid.uuid4())})
+    assert response.status_code == 202
+    ambiguous = client.get(root + "/followups").json()["items"][-1]
+    assert not ambiguous.get("executed_mode")
+    assert "请说明你想问的术语" in ambiguous["answer"]["text"] and not ambiguous["answer"]["references"]
+    assert calls == before_conflict
+    for index, turn in enumerate(turns[1:], 1):
+        citation = turn["answer"]["literature"][0]
+        assert citation["title"] == f"合成资料 {index}"
+        result = client.get(f"{root}/followups/{turn['id']}/literature/{citation['id']}",
+                            params={"base": "machine", "body_key": client.get(root + "/followups").json()["body_key"]})
+        assert result.status_code == 200, result.text
+        assert result.json()["citation"]["excerpt"] == citation_fixtures[calls[index][2]][1]
+    assert [item[1] for item in calls] == ["POST", "POST", "POST", "GET", "GET"]
+    # A durable old receipt can be read by its ID while the composer sends a new question.
+    old_operation = turns[1]["operation_id"]
+    with ctx["engine"].begin() as connection:
+        connection.execute(text("""
+            UPDATE vision_followup_turns
+            SET status='pending', answer=NULL, finished_at=NULL,
+                generation=jsonb_set(generation, '{vision_knowledge,receipt_accepted}', 'true'::jsonb)
+            WHERE id=:id
+        """), {"id": turns[1]["id"]})
+    old = next(turn for turn in client.get(root + "/followups").json()["items"]
+               if turn["operation_id"] == old_operation)
+    assert old["status"] == "awaiting_receipt"
+    new_operation = str(uuid.uuid4())
+    response = client.post(root + "/followups", json={"base": "machine", "mode": "knowledge",
+                           "question": "胸腔积液是什么意思？"}, headers={"Idempotency-Key": new_operation})
+    assert response.status_code == 202
+    new = client.get(root + "/followups").json()["items"][-1]
+    assert new["status"] == "succeeded" and new["operation_id"] == new_operation
+    assert calls[-1][:2] == ("knowledge", "POST") and calls[-1][2] not in (calls[1][2], calls[2][2])

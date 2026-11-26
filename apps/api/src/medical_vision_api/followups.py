@@ -8,9 +8,9 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
+from anyio import to_thread
 from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Request
 from fastapi.responses import StreamingResponse
-from anyio import to_thread
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -33,11 +33,12 @@ from .knowledge_retrieval import retrieve_by_label
 from .public_learning import (
     PUBLIC_TOPIC_ALIASES,
     canonical_learning,
+    complete_public_question,
     effusion_location_question,
     private_or_case_question,
-    public_question,
+    public_context_required,
+    public_image_score_question,
     source_followup_question,
-    uses_previous_topic,
 )
 from .research_generation import (
     FIVE_LABEL_CONTRACT,
@@ -47,7 +48,7 @@ from .research_generation import (
     followup_payload,
     generated_followup,
     ordered_references,
-    term_question,
+    wire_evidence,
 )
 from .review_drafts import owned_base, owned_record
 from .revisions import source_snapshot
@@ -154,6 +155,7 @@ def source_bundle(scope, reference):
         "label": scope["label"],
         "reference": reference,
         "evidence": {**item, "model_version": scope["model"]},
+        "image_scores": scope["evidence"],
         "sample": {"status": "matched" if sample else "unavailable", "data": sample},
         "knowledge": retrieve_by_label(item["label"]),
     }
@@ -213,7 +215,6 @@ def view_turn(row):
         "status": "awaiting_receipt" if awaiting_receipt else row["status"],
         **({
             "vision_knowledge": True,
-            "can_continue": row["status"] == "succeeded" and not answer["zero_hits"],
             "knowledge_source": (generation.get("receipt") or {}).get("retrieval_source"),
             **({"receipt_recheck_at": binding["receipt_recheck_at"]}
                if awaiting_receipt and binding.get("receipt_recheck_at") else {}),
@@ -223,6 +224,7 @@ def view_turn(row):
             **({"receipt_recovery": generation["receipt_recovery"]} if generation.get("receipt_recovery") else {}),
         } if binding else {}),
         "answer": answer,
+        **({"previous_source_turn": generation["previous_source_turn"]} if generation.get("previous_source_turn") else {}),
         **({"generation_contract": FIVE_LABEL_CONTRACT} if five_label else {}),
         **({"local_fallback": generation["local_fallback"]} if answer and generation.get("local_fallback") else {}),
         "error_code": row["error_code"],
@@ -288,9 +290,12 @@ def generate(
             reason = {
                 "private": "本轮涉及个人情况、当前影像或私有资料。",
                 "source": "本轮使用本机正文、引用或非内置样例。",
-                "unclear": "本轮未能确认可外发的公开教学问法。",
+                "unclear": "当前问题无法使用所选服务，请明确公开教学主题。",
             }.get(local_reason, "")
-            value["text"] = reason + "以下使用 Vision 本机资料与规则。\n" + value["text"]
+            value["text"] = reason + "本轮由 Vision 本机资料与规则回答。\n" + value["text"]
+            if local_reason == "context":
+                value = {"text": "本轮由 Vision 本机规则处理。请说明你想问的术语，或贴出要核对的那句话。",
+                         "references": [], "focus": None}
         if not isinstance(value, dict) or set(value) not in (
             {"text", "references", "focus"},
             {"text", "references", "focus", "knowledge_refs"},
@@ -614,68 +619,48 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
         if prior["fingerprint"] != fingerprint:
             raise HTTPException(409, "操作标识与请求不一致")
         return scope, prior["id"], False, None, question
+    if parent is not None:
+        raise HTTPException(422, "请作为新问题提交，知识增强会重新检索")
     if knowledge_followup_required and mode != "knowledge":
         raise HTTPException(422, "生产追问须使用知识增强")
     if mode == "knowledge" and not knowledge_submission_enabled:
         raise HTTPException(503, "知识增强未启用")
     outbound_question = question
     public_intent = None
+    image_score = False
+    previous_source_turn = None
     local_only = None
     laterality = bool(LATERALITY_QUERY.search(question))
     if laterality:
+        if mode != "local":
+            local_only = "private"
         mode, parent = "local", None
     elif mode != "local" and services and services.private_learning_only:
         if not services.five_label_for(user["id"], run_id):
             raise HTTPException(403, "当前账号尚无外部学习服务许可")
         if retry_id is not None and (original["generation"] or {}).get("learning_policy") != "public-sample-v1":
             raise HTTPException(409, "请在当前输入框重新选择学习方式")
-        if mode == "knowledge" and parent is not None and base != "machine":
-            raise HTTPException(409, "续问只能绑定当前正文的知识轮次")
         eligible_source = base == "machine" and sample_for_body(scope) and not quotes
         if eligible_source:
             labels = ordered_references(question, aliases=PUBLIC_TOPIC_ALIASES)
-            parent_labels = []
-            if (
-                parent is None and mode == "knowledge" and uses_previous_topic(question)
-                and (not labels or (
-                    source_followup_question(question)
-                    and set(labels).issubset(recent_public_labels(conn, user["id"], run_id, scope["key"]))
-                ))
-            ):
-                parent = recent_knowledge_parent(conn, user["id"], run_id, scope["key"])
-            if parent is not None and mode == "knowledge":
-                parent_labels = conn.execute(text("""
-                    SELECT generation->'vision_knowledge'->'payload'->'labels'
-                    FROM vision_followup_turns WHERE owner_id=:owner AND run_id=:run AND body_key=:body
-                      AND operation_id=:parent AND status='succeeded' AND NOT deleted AND superseded_by IS NULL
-                """), {"owner": user["id"], "run": run_id, "body": scope["key"], "parent": parent}).scalar_one_or_none()
-                if not parent_labels:
-                    raise HTTPException(409, "续问只能绑定当前正文的知识轮次")
-            if not labels and re.fullmatch(r"(?:那[么麼]?)?多大才算[？?。！!]*", question.strip()):
-                labels = recent_public_labels(conn, user["id"], run_id, scope["key"])
-            if not labels and mode == "qwen" and re.match(r"\s*(?:那|这些|它们|两者)", question):
-                labels = recent_public_labels(conn, user["id"], run_id, scope["key"])
-            anatomy = effusion_location_question(question, labels)
-            if parent_labels and parent_labels != labels and anatomy:
-                independent = public_question(question, labels, mode=mode)
-                if independent:
-                    client = vision_knowledge.scoped_client(services, user["id"], run_id)
-                    record = owned_record(conn, run_id, user["id"])
-                    if not client or not services.grants.permits(str(user["id"]), str(run_id), "knowledge", "revisit"):
-                        raise HTTPException(409, "续问只能绑定当前正文的知识轮次")
-                    binding_scope = client.scope(user["id"], record, run_id, scope["key"])
-                    if vision_knowledge.approved_parent(conn, user["id"], run_id, scope["key"], parent, binding_scope) is None:
-                        raise HTTPException(409, "续问只能绑定当前正文的知识轮次")
-                    parent, parent_labels = None, []
-            public_intent = public_question(question, labels, mode=mode, inherited=parent_labels)
-            if public_intent and anatomy:
+            previous = recent_public_context(conn, user["id"], run_id) if public_context_required(question) else {}
+            image_score = mode == "qwen" and public_image_score_question(question, labels)
+            public_intent = image_score or complete_public_question(
+                question, labels, mode=mode, previous_labels=previous.get("labels", ()),
+                previous_question=previous.get("question"),
+            )
+            parent = None
+            if public_intent and effusion_location_question(public_intent[0], public_intent[1]):
                 reference = None
+            if public_intent and source_followup_question(question):
+                previous_source_turn = previous.get("id")
         if public_intent is None:
-            mode, parent = "local", None
             if not eligible_source:
                 local_only = "source"
             else:
-                local_only = "private" if private_or_case_question(question) else "unclear"
+                local_only = ("private" if private_or_case_question(question)
+                              else "context" if mode == "knowledge" and public_context_required(question) else "unclear")
+            mode, parent = "local", None
         else:
             outbound_question = public_intent[0]
     mass_size = mass_size_requested(outbound_question) or bool(
@@ -697,15 +682,14 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
     rag = bool(mode == "knowledge" and services and services.vision_knowledge)
     if knowledge_followup_required and mode == "knowledge" and not rag:
         raise HTTPException(503, "知识增强未配置")
-    if parent is not None and not rag:
-        raise HTTPException(422, "只可沿获准的知识增强轮次续问")
     pending = conn.execute(
         text(
             "SELECT EXISTS(SELECT 1 FROM vision_followup_turns WHERE owner_id=:owner AND run_id=:run "
             "AND body_key=:key AND status='pending' AND "
-            "(:rag OR NOT COALESCE((generation->'vision_knowledge'->>'dispatched')::boolean,false)))"
+            "NOT (COALESCE((generation->'vision_knowledge'->>'uncertain')::boolean,false) OR "
+            "COALESCE((generation->'vision_knowledge'->>'receipt_accepted')::boolean,false)))"
         ),
-        {"owner": user["id"], "run": run_id, "key": scope["key"], "rag": rag},
+        {"owner": user["id"], "run": run_id, "key": scope["key"]},
     ).scalar_one()
     if pending:
         raise HTTPException(409, "请等待当前问题完成")
@@ -740,7 +724,7 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
               AND NOT deleted AND superseded_by IS NULL
             ORDER BY created_at DESC,id DESC LIMIT 1
         """), {"owner": user["id"], "run": run_id, "key": scope["key"]}).scalar_one_or_none()
-        labels = recent_public_labels(conn, user["id"], run_id, scope["key"]) if not recent_focus else []
+        labels = recent_public_context(conn, user["id"], run_id, body=scope["key"]).get("labels", []) if not recent_focus else []
         previous = explicit_focus or recent_focus or (labels[0] if len(labels) == 1 else None)
     generation = None
     if mode == "local":
@@ -779,28 +763,20 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
             labels = public_intent[1] if public_intent else list(dict.fromkeys(
                 ([reference] if reference else []) + ordered_references(question)
             ))
-            if mass_size and not public_intent:
-                first = conn.execute(text("""
-                    SELECT operation_id, question FROM vision_followup_turns
-                    WHERE owner_id=:owner AND run_id=:run AND body_key=:key
-                      AND status='succeeded' AND NOT deleted AND superseded_by IS NULL
-                      AND (CAST(:parent AS uuid) IS NULL OR operation_id=:parent)
-                      AND generation->'vision_knowledge'->'payload'->'labels' = '["E5"]'::jsonb
-                      AND generation->'vision_knowledge'->'payload'->>'parent_operation_id' IS NULL
-                      AND answer->>'zero_hits'='false'
-                    ORDER BY created_at DESC,id DESC LIMIT 1
-                """), {"owner": user["id"], "run": run_id, "key": scope["key"], "parent": parent}).mappings().first()
-                if not first or not term_question(first["question"]) or size_intent(first["question"]):
-                    raise HTTPException(409, "请先在当前正文用知识增强询问肿块的定义")
-                parent = first["operation_id"]
             binding = vision_knowledge.prepare(
                 conn, services, user["id"], owned_record(conn, run_id, user["id"]), run_id, scope["key"],
-                operation_id, outbound_question, labels, parent,
+                operation_id, outbound_question, labels, None,
             )
             if public_intent:
                 intent = canonical_learning(question, labels, mode=mode)
                 binding["public_intent"] = intent[0] if intent else None
             generation = {"contract": FIVE_LABEL_CONTRACT, vision_knowledge.MARKER: binding}
+        elif image_score:
+            wanted = set(public_intent[1])
+            generation = {"contract": FIVE_LABEL_CONTRACT, "public_image_score": True, "payload": {
+                "question": outbound_question,
+                "evidence": [item for item in wire_evidence(scope["evidence"]) if item["reference"] in wanted],
+            }}
         elif public_intent and not mass_size:
             public_labels = set(public_intent[1])
             generation = {"contract": FIVE_LABEL_CONTRACT, "public_natural": True, "payload": {
@@ -828,6 +804,8 @@ def submit(conn, user, run_id, base, question, operation_id, retry_id=None, expe
             )}
     if mode != "local" and public_intent:
         generation["learning_policy"] = "public-sample-v1"
+    if previous_source_turn is not None and generation is not None:
+        generation["previous_source_turn"] = str(previous_source_turn)
     if local_only:
         generation = {**(generation or {}), "local_only": local_only}
     scope.update(requested_mode=mode, generation=generation)
@@ -871,31 +849,25 @@ def recent_local_sources(conn, owner, run, body):
     return sources if isinstance(sources, list) else []
 
 
-def recent_knowledge_parent(conn, owner, run, body):
-    latest = conn.execute(text("""
-        SELECT operation_id, generation, answer->>'zero_hits' AS zero_hits
-        FROM vision_followup_turns
-        WHERE owner_id=:owner AND run_id=:run AND body_key=:body AND status='succeeded'
-          AND NOT deleted AND superseded_by IS NULL
-        ORDER BY created_at DESC,id DESC LIMIT 1
-    """), {"owner": owner, "run": run, "body": body}).mappings().first()
-    if latest and latest["zero_hits"] == "false" and (latest["generation"] or {}).get("learning_policy") == "public-sample-v1":
-        return latest["operation_id"]
-    return None
-
-
-def recent_public_labels(conn, owner, run, body):
-    last = conn.execute(text("""
-        SELECT generation FROM vision_followup_turns
-        WHERE owner_id=:owner AND run_id=:run AND body_key=:body
-          AND status='succeeded' AND NOT deleted AND superseded_by IS NULL
-        ORDER BY created_at DESC,id DESC LIMIT 1
-    """), {"owner": owner, "run": run, "body": body}).scalar_one_or_none() or {}
-    if last.get("learning_policy") != "public-sample-v1":
-        return []
-    return (last.get(vision_knowledge.MARKER) or {}).get("payload", {}).get("labels", [
-        item["reference"] for item in (last.get("payload") or {}).get("evidence", [])
-    ])
+def recent_public_context(conn, owner, run, *, body=None):
+    row = conn.execute(text("""
+        SELECT turn.id, turn.generation
+        FROM vision_followup_turns AS turn
+        JOIN vision_research_runs AS source ON source.id=turn.run_id AND source.owner_id=turn.owner_id
+        WHERE turn.owner_id=:owner AND source.record_id=:record AND turn.status='succeeded'
+          AND (CAST(:body AS text) IS NULL OR (turn.run_id=:run AND turn.body_key=:body))
+          AND NOT turn.deleted AND turn.superseded_by IS NULL
+        ORDER BY turn.created_at DESC,turn.id DESC LIMIT 1
+    """), {"owner": owner, "record": owned_record(conn, run, owner), "run": run, "body": body}).mappings().first()
+    if not row:
+        return {}
+    generation = row["generation"] or {}
+    if generation.get("learning_policy") != "public-sample-v1":
+        return {}
+    payload = (generation.get(vision_knowledge.MARKER) or {}).get("payload") or generation.get("payload") or {}
+    return {"id": row["id"], "labels": payload.get("labels", [
+        item["reference"] for item in payload.get("evidence", [])
+    ]), "question": payload.get("question")}
 
 
 def five_label_generation(conn, user, run_id, scope, question, mode, reference, services):

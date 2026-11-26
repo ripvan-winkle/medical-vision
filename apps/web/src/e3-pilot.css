@@ -1,8 +1,4 @@
-.e3-pilot-panel .ant-btn {
-  block-size: var(--page-control-height);
-}
-
-.e3-pilot-panel .e3-pilot-citation.ant-btn {
+.e3-pilot-citation.ant-btn {
   block-size: auto;
   min-block-size: var(--page-control-height);
   max-inline-size: 100%;

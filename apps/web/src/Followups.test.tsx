@@ -85,9 +85,71 @@ it.each(["qwen", "knowledge"] as const)("acknowledges a slow %s send before the 
   await screen.findByText(mode === "qwen" ? "Qwen 正在处理，问题已保存…" : "知识增强正在处理，问题已保存…");
   expect(screen.queryByText("正在提交问题…")).toBeNull();
   status = "succeeded";
-  fireEvent.click(screen.getByRole("button", { name: "重新读取会话" }));
-  await screen.findByText("已完成的示例回答");
+  await screen.findByText("已完成的示例回答", {}, { timeout: 4000 });
   expect(screen.queryByText(/正在处理，问题已保存/)).toBeNull();
+  expect(mock.mock.calls.filter(([, options]) => options?.method === "POST")).toHaveLength(1);
+});
+
+it("renders new knowledge previews while the record timeline is behind the current body", async () => {
+  const { MemoryRouter } = await import("react-router");
+  const binding = { run_id: "run-1", base: "machine", body_key: "machine:key", label: "机器原稿" };
+  const question = "什么是胸腔积液？什么是气胸？";
+  const listeners: TestEvents[] = [];
+  let status: "idle" | "pending" | "succeeded" = "idle";
+  let recordHasTurn = false;
+  let operation: string | null = null;
+  class TestEvents {
+    onmessage: ((message: { data: string }) => void) | null = null;
+    close = vi.fn();
+    constructor(public url: string) { listeners.push(this); }
+    event(eventStatus: string, preview = "") {
+      this.onmessage?.({ data: JSON.stringify({ operation_id: operation, status: eventStatus, preview }) });
+    }
+  }
+  vi.stubGlobal("EventSource", TestEvents);
+  const mock = vi.fn(async (url: string, options?: RequestInit) => {
+    if (url.endsWith("/followup-modes")) return json({
+      run_id: "run-1", composer: "five-label-v1", vision_knowledge: true, followup_events: true,
+      modes: { qwen: "ready", knowledge: "ready" },
+    });
+    if (url.endsWith("/revisions")) return json({ items: [], next_cursor: null });
+    if (options?.method === "POST") {
+      operation = new Headers(options.headers).get("Idempotency-Key");
+      status = "pending";
+      return json({ id: "turn", created: true });
+    }
+    const items = status === "idle" ? [] : [{
+      ...binding, id: "turn", operation_id: operation, question, requested_mode: "knowledge",
+      vision_knowledge: true, status: status === "pending" ? "awaiting_receipt" : status,
+      ...(status === "succeeded" ? { executed_mode: "knowledge", answer: { text: "已核对终态", references: [] } } : {}),
+    }];
+    return url.endsWith("/record-followups")
+      ? json({ record_id: "record", next_cursor: null, items: recordHasTurn ? items.map(turn => ({
+        ...turn, status: status === "pending" ? "pending" : turn.status,
+      })) : [] })
+      : json({ ...binding, items });
+  });
+  vi.stubGlobal("fetch", mock);
+  render(<MemoryRouter><Followups {...props} recordId="record" /></MemoryRouter>);
+  await screen.findByText("知识增强可用");
+  fireEvent.click(screen.getByRole("button", { name: "知识增强" }));
+  fireEvent.change(screen.getByLabelText("输入问题"), { target: { value: question } });
+  fireEvent.click(screen.getByRole("button", { name: "发送问题" }));
+  await waitFor(() => expect(listeners).toHaveLength(1));
+  await act(async () => {});
+  act(() => listeners[0].event("pending", "第一段知识正文"));
+  expect((await screen.findByLabelText("正在生成的回答")).textContent).toBe("第一段知识正文");
+  recordHasTurn = true;
+  act(() => window.dispatchEvent(new Event("focus")));
+  await screen.findByText("知识增强正在处理，问题已保存…");
+  expect(within(screen.getByLabelText("影像对话消息")).getAllByText(question)).toHaveLength(1);
+  expect(screen.getByLabelText("正在生成的回答").textContent).toBe("第一段知识正文");
+  act(() => listeners[0].event("pending", "第一段知识正文\n\n第二段知识正文"));
+  expect((await screen.findByLabelText("正在生成的回答")).textContent).toContain("第二段知识正文");
+  status = "succeeded";
+  act(() => listeners[0].event("succeeded"));
+  expect(await screen.findByText("已核对终态")).toBeTruthy();
+  expect(screen.queryByLabelText("正在生成的回答")).toBeNull();
   expect(mock.mock.calls.filter(([, options]) => options?.method === "POST")).toHaveLength(1);
 });
 
@@ -198,23 +260,17 @@ it("suggestion is editable, explicit submission creates one local turn", async (
   );
   const op = "id-fixed";
   vi.stubGlobal("crypto", { randomUUID: () => op });
-  const copy = vi.fn().mockResolvedValue(undefined);
-  vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText: copy } });
   render(<Followups {...props} />);
   await screen.findByText("当前正文还没有追问。");
-  expect(within(screen.getByRole("group", { name: "提问上下文" })).getAllByRole("button")
-    .every(button => button.getAttribute("aria-pressed") === "false")).toBe(true);
-  fireEvent.click(screen.getByRole("button", { name: "E1 肺不张" }));
-  fireEvent.click(screen.getByRole("button", { name: "E1 的分数和来源是什么？" }));
+  fireEvent.click(screen.getByText("快捷提问"));
+  fireEvent.click(screen.getByRole("button", { name: "问 E1 分数" }));
   expect(posts).toBe(0);
   fireEvent.change(screen.getByLabelText("输入问题"), {
     target: { value: "E1 来源？" },
   });
   fireEvent.click(screen.getByRole("button", { name: "发送问题" }));
   await screen.findByText("未经校准");
-  fireEvent.click(screen.getByRole("button", { name: "复制回答" }));
-  await screen.findByText("已复制回答");
-  expect(copy).toHaveBeenCalledWith("未经校准");
+  expect(screen.queryByRole("button", { name: "复制回答" })).toBeNull();
   expect(posts).toBe(1);
   fireEvent.click(screen.getByRole("button", { name: "查看 E1 依据" }));
   expect(props.onEvidence).toHaveBeenCalledWith("E1");
@@ -663,7 +719,7 @@ it("keeps local sending available when the knowledge mode is unconfigured and sh
     return json({ run_id: "run-1", base: "machine", body_key: "machine:key", label: "机器原稿", items: [] });
   }));
   render(<MemoryRouter><Followups {...props} recordId="record" /></MemoryRouter>);
-  const literature = await screen.findByRole("button", { name: "查看知识增强原文" });
+  const literature = await screen.findByRole("button", { name: /研究资料/  });
   expect(screen.getByRole("region", { name: "本次 Evidence" })).toBeTruthy();
   expect(screen.queryByRole("region", { name: "获准文献" })).toBeNull();
   expect(screen.queryByText("原始文献片段。")).toBeNull();
@@ -671,16 +727,15 @@ it("keeps local sending available when the knowledge mode is unconfigured and sh
   const literatureDrawer = await screen.findByRole("dialog", { name: "知识增强原文" });
   expect(within(literatureDrawer).getByText("原始文献片段。")).toBeTruthy();
   fireEvent.click(within(literatureDrawer).getByRole("button", { name: /关闭|Close/ }));
-  fireEvent.click(screen.getByRole("button", { name: "使用生成服务" }));
   expect(await screen.findByText("当前为隔离测试服务。")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "知识增强" }));
   expect(screen.getByText("知识增强未启用")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "依据与检索详情" })).toBeNull();
+  fireEvent.click(screen.getByText("本图资料"));
   fireEvent.click(await screen.findByRole("button", { name: "查看 E4 气胸的依据" }));
   fireEvent.change(screen.getByRole("textbox", { name: "输入问题" }), { target: { value: "核对 E4" } });
-  fireEvent.click(screen.getByRole("button", { name: "使用生成服务" }));
   fireEvent.click(screen.getByRole("button", { name: "发送问题" }));
-  await waitFor(() => expect(calls).toEqual(["local"]));
+  await waitFor(() => expect(calls).toEqual(["qwen"]));
   expect(await screen.findByText("以前的知识问题")).toBeTruthy();
 });
 
@@ -718,40 +773,16 @@ it.each([
     return json({ ...binding, trials_configured: false, items: [] });
   });
   vi.stubGlobal("fetch", fetcher);
-  render(<MemoryRouter><Followups {...props} recordId="record" isE3PilotSample={sample} /></MemoryRouter>);
-  const title = "E3 知识增强（固定问题）";
-  const panelReads = () => fetcher.mock.calls.filter(([url]) => url.includes("/e3-pilot?"));
+  render(<MemoryRouter><Followups {...props} recordId="record" /></MemoryRouter>);
   await screen.findByRole("button", { name: "知识增强" });
-  await waitFor(() => expect(screen.queryByRole("button", { name: "使用生成服务" })).toBeNull());
-  fireEvent.click(screen.getByRole("button", { name: "知识增强" }));
-  if (sample && approved) await waitFor(() => expect(panelReads()).toHaveLength(1));
-  if (!(sample && approved) || denied) {
-    if (denied) {
-      expect(await screen.findByText("当前正文的固定知识服务不可用。")).toBeTruthy();
-      expect(screen.getByRole<HTMLButtonElement>("button", { name: "胸腔积液中的液体积在哪里？" }).disabled).toBe(true);
-    } else expect(screen.queryByText(title)).toBeNull();
-    if (!(sample && approved)) expect(panelReads()).toHaveLength(0);
-    return;
+  expect(screen.queryByText("E3 知识增强（固定问题）")).toBeNull();
+  if (sample && approved && !denied) {
+    expect(await screen.findByText("先前的固定知识回答")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /合成资料\.pdf/ }));
+    expect(await screen.findByText("回读的合成 PDF 片段")).toBeTruthy();
   }
-  expect(await screen.findByText(title)).toBeTruthy();
-  const first = await screen.findByRole("button", { name: "胸腔积液中的液体积在哪里？" });
-  expect(await screen.findByRole("button", { name: "上轮定义出自哪一段？" })).toBeTruthy();
-  const intro = screen.getByText(/两条固定问题用于理解术语和核对出处/);
-  expect(intro.textContent).toContain("胸片和私人复核内容留在 Vision");
-  expect(intro.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(within(screen.getByLabelText("影像对话消息")).getByText("先前的固定知识回答")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: /合成资料\.pdf/ }));
-  expect(await screen.findByText("回读的合成 PDF 片段")).toBeTruthy();
-  const posts = () => fetcher.mock.calls.filter(([, opts]) => opts?.method === "POST");
-  expect(posts()).toHaveLength(0);
-  expect(screen.getByRole("button", { name: "查看 E1 肺不张的依据", pressed: true })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "E1 肺不张", pressed: false })).toBeTruthy();
-  fireEvent.change(screen.getByRole("textbox", { name: "输入问题" }), { target: { value: "核对本图来源" } });
-  fireEvent.click(screen.getByRole("button", { name: "发送问题" }));
-  await waitFor(() => expect(posts()).toHaveLength(1));
-  expect(posts()[0][0]).toBe("/api/research-runs/run-1/followups");
-  expect(JSON.parse(String(posts()[0][1]?.body))).not.toHaveProperty("mode");
-  expect(JSON.parse(String(posts()[0][1]?.body))).not.toHaveProperty("reference");
+  expect(fetcher.mock.calls.filter(([, options]) => options?.method === "POST")).toHaveLength(0);
+
 });
 
 it("keeps basis, suggestions and submission aligned after switching E3 to E4", async () => {
@@ -766,14 +797,13 @@ it("keeps basis, suggestions and submission aligned after switching E3 to E4", a
   }));
   const { rerender } = render(<Followups {...props} questionTarget="E3" />);
   await screen.findByText("当前正文还没有追问。");
-  fireEvent.click(screen.getByRole("button", { name: "E3 的分数和来源是什么？" }));
+  fireEvent.click(screen.getByText("快捷提问"));
+  fireEvent.click(screen.getByRole("button", { name: "问 E3 分数" }));
   rerender(<Followups {...props} questionTarget="E4" />);
-  expect(await screen.findByRole("button", { name: "查看 E4 气胸的依据", pressed: true })).toBeTruthy();
-  expect((screen.getByRole<HTMLTextAreaElement>("textbox", { name: "输入问题" })).value).toBe("");
-  expect(screen.queryByRole("button", { name: /E3 的分数/ })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "E4 的分数和来源是什么？" }));
+  fireEvent.click(screen.getByRole("button", { name: "问 E4 分数" }));
   fireEvent.click(screen.getByRole("button", { name: "发送问题" }));
-  expect(sent).toEqual([{ base: "machine", body_key: "machine:key", reference: "E4", question: "E4 的分数和来源是什么？" }]);
+  expect(sent).toEqual([{ base: "machine", body_key: "machine:key", question: "本图 E4 的分数和模型来源是什么？" }]);
+
 });
 
 it("keeps ordinary Qwen usable and retains a draft when retrieval is unavailable", async () => {
@@ -807,7 +837,6 @@ it("keeps ordinary Qwen usable and retains a draft when retrieval is unavailable
   expect(screen.queryByText(/本次发送使用 Qwen/)).toBeNull();
   expect(screen.queryByRole("button", { name: "先用本机资料与规则" })).toBeNull();
   const input = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "输入问题" });
-  fireEvent.click(screen.getByRole("button", { name: "E2 心影增大" }));
   fireEvent.change(input, { target: { value: question } });
   fireEvent.click(toggle);
   expect(screen.getByText("知识增强未启用")).toBeTruthy();
@@ -819,7 +848,7 @@ it("keeps ordinary Qwen usable and retains a draft when retrieval is unavailable
   await screen.findByText("隔离回答。");
   expect(sent).toHaveLength(1);
   expect(sent[0].operation).toBeTruthy();
-  expect(sent[0].payload).toMatchObject({ question, mode: "qwen", generation_contract: "five-label-v1", reference: "E2" });
+  expect(sent[0].payload).toMatchObject({ question, mode: "qwen", generation_contract: "five-label-v1" });
   fireEvent.click(toggle);
   expect(screen.getByText("来源 · Qwen")).toBeTruthy();
   expect(screen.getByText("隔离回答。")).toBeTruthy();
@@ -851,7 +880,7 @@ it("rechecks knowledge availability and keeps a selected question when authoriza
   fireEvent.click(screen.getByRole("button", { name: "重试核对" }));
   await screen.findByText("知识增强可用");
   fireEvent.click(screen.getByRole("button", { name: "知识增强" }));
-  fireEvent.click(screen.getByRole("button", { name: "重新读取会话" }));
+  fireEvent(window, new Event("focus"));
   await screen.findByText("本次记录未获知识增强许可");
   expect(input.value).toBe("肺不张是什么意思？");
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "发送问题" }).disabled).toBe(true);
@@ -915,7 +944,7 @@ it("shows unavailable modes before input and submits current-image measurement l
   render(<MemoryRouter><Followups {...props} recordId="record" /></MemoryRouter>);
   const toggle = await screen.findByRole("button", { name: "知识增强" });
   expect(await screen.findByText(/本轮|当前模式尚无有效发送许可/, { selector: "p[role=status]" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "改用本机回答" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "改用本机回答" })).toBeNull();
   fireEvent.click(toggle);
   expect(await screen.findByText("知识增强未启用")).toBeTruthy();
   const question = "那这张有多大？";
@@ -953,12 +982,10 @@ it("labels a signed no-hit with a frozen K7 local answer separately from a faile
   await screen.findByRole("button", { name: "知识增强" });
   expect(await screen.findByText(/未命中 · 回答来自 Vision 本机资料/)).toBeTruthy();
   expect(screen.getByRole("button", { name: "查看症状原文" })).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "用本机资料继续" }));
-  expect((screen.getByRole("textbox", { name: "输入问题" }) as HTMLTextAreaElement).value).toBe(question);
-  expect(screen.getByText("当前使用本机资料与规则。")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "用本机资料继续" })).toBeNull();
 });
 
-it("consumes a parent when its child is accepted pending and does not reuse it for the next question", async () => {
+it("sends independent knowledge questions and keeps old and new citations readable", async () => {
   const { MemoryRouter } = await import("react-router");
   const binding = { run_id: "run-1", base: "machine", body_key: "machine:key", label: "机器原稿" };
   const paper = { display_id: "1", title: "合成气胸研究", version: "r1",
@@ -987,7 +1014,7 @@ it("consumes a parent when its child is accepted pending and does not reuse it f
       return json({ created: true });
     }
     const next = sent.map(({ key, body }, index) => ({ ...binding, id: String(index), operation_id: key,
-      question: body.question, status: complete ? "succeeded" : "pending", vision_knowledge: true,
+      question: body.question, status: complete ? "succeeded" : "pending", vision_knowledge: true, previous_source_turn: "original",
       generation_contract: "five-label-v1", requested_mode: "knowledge", executed_mode: "knowledge",
       answer: complete ? { text: provenance, zero_hits: false, literature: [{ ...paper, id: "next-cite" }, revokedPaper] } : null }));
     if (url.endsWith("/record-followups")) return json({ record_id: "record", items: [original, ...next], next_cursor: null });
@@ -997,25 +1024,27 @@ it("consumes a parent when its child is accepted pending and does not reuse it f
   const answer = await screen.findByText(/表现：研究记录了胸痛、气短和咳嗽/);
   expect(answer.textContent).toBe(partial);
   expect(screen.queryByText("本轮没有可引用的文献。")).toBeNull();
-  const continuation = await screen.findByRole("button", { name: "沿此轮续问" });
-  fireEvent.click(continuation);
+  expect(screen.queryByRole("button", { name: "沿此轮续问" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "知识增强" }));
   const question = screen.getByRole("textbox", { name: "输入问题" });
   fireEvent.change(question, { target: { value: "这些症状的出处在哪？" } });
   fireEvent.click(screen.getByRole("button", { name: "发送问题" }));
   await screen.findByText("知识增强正在处理，问题已保存…");
-  expect(sent[0].body.parent_operation_id).toBe("original-op");
+  expect(sent[0].body).not.toHaveProperty("parent_operation_id");
   expect(screen.queryByRole("button", { name: "移除续问轮次" })).toBeNull();
   complete = true;
   const sourcedAnswer = await screen.findByText(provenance, {}, { timeout: 5000 });
-  expect(screen.getAllByRole("button", { name: "查看知识增强原文" })).toHaveLength(2);
+  expect(screen.getByLabelText("上条回答的文献")).toBeTruthy();
   expect(screen.queryByRole("region", { name: "获准文献" })).toBeNull();
   const sourceTurn = sourcedAnswer.closest<HTMLElement>(".followup-turn")!;
-  fireEvent.click(within(sourceTurn).getByRole("button", { name: "查看知识增强原文" }));
+  const paperButtons = within(sourceTurn).getAllByRole("button", { name: /合成气胸研究/ });
+  fireEvent.click(paperButtons.at(-1)!);
   const dialog = await screen.findByRole("dialog", { name: "知识增强原文" });
   await within(dialog).findByText("This study recorded chest pain, dyspnea and cough.");
-  expect(within(dialog).getByRole("heading", { name: "[2] 已撤权资料" })).toBeTruthy();
-  expect(within(dialog).getByRole("alert").textContent).toContain("本轮原文暂不可用或已撤权。");
   expect(within(dialog).getAllByRole("link", { name: "查看出处" })).toHaveLength(1);
+  fireEvent.click(within(dialog).getByRole("button", { name: /关闭|Close/ }));
+  fireEvent.click(within(sourceTurn).getByRole("button", { name: /已撤权资料/ }));
+  expect((await within(dialog).findByRole("alert")).textContent).toContain("本轮原文暂不可用或已撤权。");
   fireEvent.click(within(dialog).getByRole("button", { name: /关闭|Close/ }));
   fireEvent.change(question, { target: { value: "胸腔积液和气胸在胸片上有何区别？" } });
   fireEvent.click(screen.getByRole("button", { name: "发送问题" }));
@@ -1115,12 +1144,9 @@ it("distinguishes an old rejected live Qwen turn and opens both verified local s
     await screen.findByText(`冻结的 ${ref} 原文`);
     fireEvent.click(within(screen.getByRole("dialog", { name: "本次回答的知识原文" })).getByRole("button", { name: /close|关闭/i }));
   }
-  fireEvent.click(turn("failed").getByRole("button", { name: "用本机资料继续" }));
-  expect((screen.getByRole("textbox", { name: "输入问题" }) as HTMLTextAreaElement).value).toBe(question);
+  expect(turn("failed").getByRole("button", { name: "重试" })).toBeTruthy();
+  expect(turn("failed").queryByRole("button", { name: "用本机资料继续" })).toBeNull();
   expect(sent).toEqual([]);
-  fireEvent.click(screen.getByRole("button", { name: "发送问题" }));
-  await waitFor(() => expect(sent).toHaveLength(1));
-  expect(sent[0]).toEqual({ base: "machine", body_key: binding.body_key, question });
 });
 
 it("rechecks the same uncertain receipt once without resubmitting the question", async () => {
@@ -1158,7 +1184,7 @@ it("rechecks the same uncertain receipt once without resubmitting the question",
   }
 });
 
-it("uses required production knowledge without a direct Qwen control", async () => {
+it("defaults to Qwen when both production modes are available", async () => {
   const { MemoryRouter } = await import("react-router");
   const binding = { run_id: "run-1", base: "machine", body_key: "machine:key", label: "机器原稿" };
   const send = vi.fn();
@@ -1168,7 +1194,7 @@ it("uses required production knowledge without a direct Qwen control", async () 
       return json({ ...binding, items: [] });
     }
     if (url.endsWith("/followup-modes")) return json({
-      run_id: "run-1", composer: "five-label-v1", vision_knowledge: true, knowledge_required: true,
+      run_id: "run-1", composer: "five-label-v1", vision_knowledge: true,
       modes: { qwen: "ready", knowledge: "ready" },
     });
     if (url.endsWith("/record-followups")) return json({ record_id: "record", items: [], next_cursor: null });
@@ -1177,10 +1203,10 @@ it("uses required production knowledge without a direct Qwen control", async () 
   }));
   render(<MemoryRouter><Followups {...props} recordId="record" /></MemoryRouter>);
   await screen.findByText("知识增强可用");
-  expect(screen.queryByRole("button", { name: "知识增强" })).toBeNull();
+  expect(screen.getByRole("button", { name: "知识增强" }).getAttribute("aria-pressed")).toBe("false");
   fireEvent.change(screen.getByRole("textbox", { name: "输入问题" }), { target: { value: "E1 肺不张是什么意思？" } });
   fireEvent.click(screen.getByRole("button", { name: "发送问题" }));
-  expect(send).toHaveBeenCalledWith(expect.objectContaining({ mode: "knowledge" }));
+  expect(send).toHaveBeenCalledWith(expect.objectContaining({ mode: "qwen" }));
 });
 
 it("clears a settled knowledge marker and updates the receipt without reloading the conversation", async () => {
@@ -1200,7 +1226,7 @@ it("clears a settled knowledge marker and updates the receipt without reloading 
       operation_id: original.operation_id, status: failed.status, turn: failed,
     });
     if (url.endsWith("/followup-modes")) return json({
-      run_id: "run-1", composer: "five-label-v1", vision_knowledge: true, knowledge_required: true,
+      run_id: "run-1", composer: "five-label-v1", vision_knowledge: true,
       modes: { qwen: "ready", knowledge: "ready" },
     });
     if (url.endsWith("/record-followups")) return json({ record_id: "record", items: [original], next_cursor: null });
@@ -1223,4 +1249,50 @@ it("clears a settled knowledge marker and updates the receipt without reloading 
   expect(input.value).toBe("保留的新草稿");
   expect(conversationReads).toBe(readsBeforeCheck);
   expect(posts).toBe(0);
+});
+
+it("preserves an unknown knowledge operation while a different draft starts a new operation", async () => {
+  const { MemoryRouter } = await import("react-router");
+  const binding = { run_id: "run-1", base: "machine", body_key: "machine:key", label: "机器原稿" };
+  const calls: { method: string; target: string }[] = [];
+  let oldOperation: string | undefined;
+  vi.stubGlobal("fetch", vi.fn((url: string, options?: RequestInit) => {
+    if (url.endsWith("/followup-modes")) return json({
+      run_id: "run-1", composer: "five-label-v1", vision_knowledge: true,
+      modes: { qwen: "ready", knowledge: "ready" },
+    });
+    if (url.endsWith("/record-followups")) return json({ record_id: "record", items: [], next_cursor: null });
+    if (url.endsWith("/revisions")) return json({ items: [], next_cursor: null });
+    if (options?.method === "POST") {
+      const key = new Headers(options.headers).get("Idempotency-Key")!;
+      calls.push({ method: "POST", target: key });
+      if (!oldOperation) {
+        oldOperation = key;
+        return Promise.reject(new TypeError("synthetic disconnect"));
+      }
+      return json({ created: true });
+    }
+    if (url.includes("/followup-receipts/")) {
+      calls.push({ method: "GET", target: url.split("?")[0].split("/").at(-1)! });
+      return new Response(null, { status: 404 });
+    }
+    return json({ ...binding, items: [] });
+  }));
+  render(<MemoryRouter><Followups {...props} recordId="record" /></MemoryRouter>);
+  await screen.findByText("知识增强可用");
+  fireEvent.click(screen.getByRole("button", { name: "知识增强" }));
+  const input = screen.getByRole("textbox", { name: "输入问题" });
+  const send = screen.getByRole("button", { name: "发送问题" });
+  fireEvent.change(input, { target: { value: "积液是什么意思？" } });
+  fireEvent.click(send);
+  const recheck = await screen.findByRole("button", { name: "查看原操作回执" });
+  await waitFor(() => expect((recheck as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(recheck);
+  await waitFor(() => expect(calls.at(-1)).toEqual({ method: "GET", target: oldOperation }));
+  await screen.findByText("暂未查到原操作回执，请稍后再查。");
+  fireEvent.change(input, { target: { value: "气胸是什么意思？" } });
+  fireEvent.click(send);
+  await screen.findByText("回执未确认 · 积液是什么意思？");
+  expect(calls.map(call => call.method)).toEqual(["POST", "GET", "POST"]);
+  expect(calls[2].target).not.toBe(oldOperation);
 });

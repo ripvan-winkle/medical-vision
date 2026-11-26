@@ -1242,7 +1242,6 @@ function RunResultForId({
                     key={`${run.id}:${memory?.owner ?? "anonymous"}`}
                     runId={run.id}
                     recordId={run.record_id}
-                    isE3PilotSample={learning?.sample_id === "sample-2"}
                     incomingQuote={followupQuote}
                     onQuoteReceived={() => setFollowupQuote(null)}
                     ready={!!reviewOriginals}

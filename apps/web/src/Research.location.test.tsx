@@ -422,9 +422,12 @@ it("opens the follow-up tab with the selected evidence", async () => {
   expect(screen.getByRole("tab", { name: "追问", selected: true })).toBeTruthy();
 
   const panel = within(screen.getByRole("tabpanel", { name: "追问" }));
-  fireEvent.click(await panel.findByRole("button", { name: "E3 的分数和来源是什么？" }));
-  expect((panel.getByRole("textbox", { name: "输入问题" }) as HTMLTextAreaElement).value)
-    .toBe("E3 的分数和来源是什么？");
+  fireEvent.click(panel.getByText("快捷提问"));
+  fireEvent.click(await panel.findByRole("button", { name: "问 E3 分数" }));
+  const input = panel.getByRole<HTMLTextAreaElement>("textbox", { name: "输入问题" });
+  expect(input.value).toBe("本图 E3 的分数和模型来源是什么？");
+  fireEvent.change(input, { target: { value: "这张图的 E3 分数是多少？" } });
+  expect(input.value).toBe("这张图的 E3 分数是多少？");
   expect((panel.getByRole("button", { name: "发送问题" }) as HTMLButtonElement).disabled).toBe(false);
   fireEvent.click(panel.getByRole("button", { name: "返回本项结果" }));
   await waitFor(() => expect(document.activeElement).toBe(trigger));

@@ -69,7 +69,6 @@ def create_production_app():
     if knowledge_submission not in {"0", "1"}:
         raise ValueError("Invalid knowledge submission configuration")
     app.state.knowledge_submission_enabled = knowledge_submission == "1"
-    app.state.knowledge_followup_required = True
     if mode == "1":
         base = os.environ.get("VISION_EXPLAINER_BASE_URL", "")
         model = os.environ.get("VISION_EXPLAINER_MODEL", "")

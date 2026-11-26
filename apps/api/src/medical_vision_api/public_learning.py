@@ -51,14 +51,6 @@ def effusion_location_question(question, references):
             and bool(LOCATION_QUERY.search(normalized) or _ANATOMY_RELATION.search(normalized)))
 
 
-def uses_previous_topic(question):
-    normalized = unicodedata.normalize("NFKC", question).strip()
-    return not PRIVATE_OR_CASE.search(normalized) and (
-        source_followup_question(normalized) or
-        GENERAL_IMAGE.search(normalized) and IMAGE_SIGNS.search(normalized)
-    )
-
-
 def canonical_learning(question, references, *, mode, parent_labels=()):
     normalized = unicodedata.normalize("NFKC", question).strip()
     if PRIVATE_OR_CASE.search(normalized) or LATERALITY_QUERY.search(normalized):
@@ -117,7 +109,7 @@ PUBLIC_WORDS = (
     "看到", "看起来", "显得", "投照", "投影", "影像上", "胸部", "就", "也就是",
     "这种", "这类", "这方面", "这两种", "分别是",
     "胸腔积液", "胸膜腔积液", "肺不张", "心影增大", "积液", "气胸", "肺肿块", "肿块", "E1", "E2", "E3", "E4", "E5",
-    "请问", "请", "想知道", "我需要知道", "我想了解", "我想知道", "能不能", "能否", "能", "可以", "帮我", "说说", "讲讲",
+    "请问", "请", "想知道", "想了解", "我需要知道", "我想了解", "我想知道", "能不能", "能否", "能", "可以", "帮我", "说说", "讲讲",
     "解释一下", "解释", "介绍一下", "介绍", "理解", "科普", "了解", "描述", "说明", "逐个", "逐项", "分开", "分别",
     "同时", "一并", "顺序", "什么是", "是什么", "是啥", "什么叫", "怎么回事", "指什么", "什么意思", "意思", "含义", "定义",
     "概念", "术语", "什么", "哪些", "哪种", "有何", "有何不同", "有何区别", "有哪些", "有没有", "有什么", "怎么", "如何",
@@ -199,3 +191,48 @@ def public_question(question, references, *, inherited=(), mode):
             prefix = "影像征象："
     neutral = {"我需要知道": "想了解", "我想了解": "想了解", "我想知道": "想知道", "帮我": ""}
     return prefix + "".join(neutral.get(piece, piece) for piece in pieces), labels
+
+
+_IMAGE_SCORE_REQUEST = re.compile(
+    r"(?:请问)?\s*(?:这张(?:图|片)|本图|本次运行)的?\s*"
+    r"(?P<topic>E[1-5]|肺不张|心影增大|胸腔积液|积液|气胸|肿块)\s*的?\s*"
+    r"(?:模型)?分数(?:是多少|是什么|多少)?(?:[、，,]?\s*(?:和|及|以及)\s*(?:模型)?来源(?:是什么)?)?[？?。]*",
+    re.IGNORECASE,
+)
+_REFERENTIAL_DEFINITION = re.compile(r"(?:那|那么)?(?:它|这项|这个)(?:是)?(?:什么意思|是什么意思|是什么)[？?。]*")
+
+
+def public_image_score_question(question, references):
+    if len(references) != 1 or not _IMAGE_SCORE_REQUEST.fullmatch(unicodedata.normalize("NFKC", question).strip()):
+        return None
+    reference = references[0]
+    return f"本图 {reference} 的模型分数是多少？", [reference]
+
+
+def public_context_required(question):
+    normalized = unicodedata.normalize("NFKC", question).strip()
+    return source_followup_question(normalized) or bool(_REFERENTIAL_DEFINITION.fullmatch(normalized))
+
+
+def complete_public_question(question, references, *, mode, previous_labels=(), previous_question=None):
+    """Complete a public teaching question without sending private history or a parent ID."""
+    normalized = unicodedata.normalize("NFKC", question).strip()
+    if mode == "knowledge" and source_followup_question(normalized):
+        if not previous_question or len(previous_labels) != 1 or (references and list(references) != list(previous_labels)):
+            return None
+        if (SYMPTOM_WORDS.search(normalized) and not SYMPTOM_WORDS.search(previous_question)
+                or re.search(r"位置|解剖", normalized) and not effusion_location_question(previous_question, previous_labels)
+                or MECHANISM.search(normalized) and not MECHANISM.search(previous_question)):
+            return None
+        if previous := public_question(previous_question, list(previous_labels), mode=mode):
+            return previous
+        if public_image_score_question(previous_question, previous_labels):
+            topic = PUBLIC_LABELS[previous_labels[0]]
+            return public_question(f"{topic}是什么意思？", list(previous_labels), mode=mode)
+        return None
+    if not references and _REFERENTIAL_DEFINITION.fullmatch(normalized):
+        if len(previous_labels) != 1 or previous_labels[0] not in PUBLIC_LABELS:
+            return None
+        reference = previous_labels[0]
+        return public_question(f"{PUBLIC_LABELS[reference]}是什么意思？", [reference], mode=mode)
+    return public_question(question, references, mode=mode)

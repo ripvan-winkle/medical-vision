@@ -9,6 +9,7 @@ import { Alert, Button } from "./ui-contract/components";
 export type SourceBundle = {
   run_id: string; base: string; body_key: string; label: string; reference: string;
   evidence: { reference: string; label: string; score: number | null; model_version: string };
+  image_scores?: { reference: string; label: string; score: number | null }[];
   sample: { status: "matched" | "unavailable"; data: SampleLearning | null };
   knowledge: {
     status: "matched" | "no_match" | "read_failed";
@@ -62,8 +63,15 @@ export function FollowupSources({ runId, base, bodyKey, reference, onReferenceCh
       <p>依据正文：{data.label} · 当前项 {data.reference}</p>
       <section className="followup-source-group">
         <h3>本图模型数值（E）</h3>
-        <p>{data.evidence.label} · {data.evidence.reference}</p>
-        <p>原始分数：{data.evidence.score === null ? "缺失" : String(data.evidence.score)}</p>
+        {data.image_scores?.length ? <dl className="followup-image-scores">
+          {data.image_scores.map(item => <div key={item.reference}>
+            <dt>{item.reference} {item.label}</dt>
+            <dd>{item.score === null ? "缺失" : String(item.score)}</dd>
+          </div>)}
+        </dl> : <>
+          <p>{data.evidence.label} · {data.evidence.reference}</p>
+          <p>原始分数：{data.evidence.score === null ? "缺失" : String(data.evidence.score)}</p>
+        </>}
         <p>模型：{data.evidence.model_version}；输出未经校准，不是患病概率。区域与侧别未提供。</p>
       </section>
       {onReferenceChange && <section className="followup-source-group">

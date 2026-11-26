@@ -315,7 +315,7 @@ def test_production_factory_fails_closed_and_does_not_enable_external_by_default
     default = production.create_production_app().state
     assert default.explanation_service is None and default.generation_services is None
     assert default.knowledge_submission_enabled is True
-    assert default.knowledge_followup_required is True
+    assert not getattr(default, "knowledge_followup_required", False)
 
     qwen = tmp_path / "qwen.env"
     qwen.write_text(
