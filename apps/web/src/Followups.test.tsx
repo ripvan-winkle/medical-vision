@@ -41,6 +41,130 @@ const json = (value: unknown) =>
     headers: { "Content-Type": "application/json" },
   });
 
+it.each(["qwen", "knowledge"] as const)("acknowledges a slow %s send before the server returns", async mode => {
+  const { MemoryRouter } = await import("react-router");
+  const binding = { run_id: "run-1", base: "machine", body_key: "machine:key", label: "机器原稿" };
+  const question = "E1 的肺不张是什么意思？";
+  let reply!: (response: Response) => void;
+  const post = new Promise<Response>(resolve => { reply = resolve; });
+  let operation: string | null = null;
+  let postedMode: string | undefined;
+  let status: "pending" | "succeeded" | undefined;
+  const mock = vi.fn(async (url: string, options?: RequestInit) => {
+    if (url.endsWith("/followup-modes")) return json({
+      run_id: "run-1", composer: "five-label-v1", vision_knowledge: true,
+      modes: { qwen: "ready", knowledge: "ready" },
+    });
+    if (url.endsWith("/revisions")) return json({ items: [], next_cursor: null });
+    if (options?.method === "POST") {
+      operation = new Headers(options.headers).get("Idempotency-Key");
+      postedMode = JSON.parse(String(options.body)).mode;
+      return post;
+    }
+    const items = status ? [{
+      ...binding, id: "turn", operation_id: operation, question, status, requested_mode: mode,
+      ...(status === "succeeded" ? { executed_mode: mode, answer: { text: "已完成的示例回答", references: [] } } : {}),
+    }] : [];
+    return url.endsWith("/record-followups") ? json({ record_id: "record", next_cursor: null, items })
+      : json({ ...binding, items });
+  });
+  vi.stubGlobal("fetch", mock);
+  render(<MemoryRouter><Followups {...props} recordId="record" /></MemoryRouter>);
+  await screen.findByText("知识增强可用");
+  if (mode === "knowledge") fireEvent.click(screen.getByRole("button", { name: "知识增强" }));
+  fireEvent.change(screen.getByLabelText("输入问题"), { target: { value: question } });
+  const send = screen.getByRole<HTMLButtonElement>("button", { name: "发送问题" });
+  fireEvent.click(send);
+  expect(await screen.findByText("正在提交问题…")).toBeTruthy();
+  expect(send.disabled).toBe(true);
+  fireEvent.click(send);
+  expect(postedMode).toBe(mode);
+  expect(mock.mock.calls.filter(([, options]) => options?.method === "POST")).toHaveLength(1);
+  status = "pending";
+  await act(async () => reply(json({ id: "turn", created: true })));
+  await screen.findByText(mode === "qwen" ? "Qwen 正在处理，问题已保存…" : "知识增强正在处理，问题已保存…");
+  expect(screen.queryByText("正在提交问题…")).toBeNull();
+  status = "succeeded";
+  fireEvent.click(screen.getByRole("button", { name: "重新读取会话" }));
+  await screen.findByText("已完成的示例回答");
+  expect(screen.queryByText(/正在处理，问题已保存/)).toBeNull();
+  expect(mock.mock.calls.filter(([, options]) => options?.method === "POST")).toHaveLength(1);
+});
+
+it.each(["qwen", "knowledge_503", "knowledge_busy"] as const)("refreshes in-progress %s without posting", async scenario => {
+  const { MemoryRouter } = await import("react-router");
+  const binding = { run_id: "run-1", base: "machine", body_key: "machine:key", label: "机器原稿" };
+  const operation = "8f76349b-bbd4-4ab1-8e70-42a123a51427";
+  const mode = scenario === "qwen" ? "qwen" : "knowledge";
+  let receiptCalls = 0;
+  let complete = false;
+  let finishReceipt!: (response: Response) => void;
+  const outstandingReceipt = new Promise<Response>(resolve => { finishReceipt = resolve; });
+  const listeners: TestEvents[] = [];
+  class TestEvents {
+    onmessage: ((message: { data: string }) => void) | null = null;
+    close = vi.fn();
+    constructor(public url: string) { listeners.push(this); }
+    content(text: string) {
+      this.onmessage?.({ data: JSON.stringify({ operation_id: operation, status: "pending", preview: text }) });
+    }
+  }
+  vi.stubGlobal("EventSource", TestEvents);
+  const mock = vi.fn(async (url: string, options?: RequestInit) => {
+    if (options?.method === "POST") throw Error("Unexpected submission");
+    if (url.endsWith("/followup-modes")) return json({
+      run_id: "run-1", composer: "five-label-v1", followup_events: true,
+      modes: { qwen: "ready", knowledge: "ready" },
+    });
+    if (url.endsWith("/revisions")) return json({ items: [], next_cursor: null });
+    const awaiting = { ...binding, id: "turn", operation_id: operation, question: "术语是什么？",
+      requested_mode: mode, status: mode === "knowledge" ? "awaiting_receipt" : "pending",
+      vision_knowledge: mode === "knowledge" };
+    const finished = { ...awaiting, status: "succeeded", answer: { text: "已核对终态", references: [] } };
+    if (url.includes(`/followup-receipts/${operation}?`)) {
+      receiptCalls++;
+      if (receiptCalls === 1 && scenario === "knowledge_busy") return outstandingReceipt;
+      if (receiptCalls === 1) return new Response(null, { status: 503 });
+      complete = true;
+      return json({ operation_id: operation, status: "succeeded", turn: finished });
+    }
+    const items = [complete ? finished : awaiting];
+    return url.endsWith("/record-followups") ? json({ record_id: "record", next_cursor: null, items })
+      : json({ ...binding, items });
+  });
+  vi.stubGlobal("fetch", mock);
+  const page = () => <MemoryRouter><Followups {...props} recordId="record" /></MemoryRouter>;
+  const first = render(page());
+  await waitFor(() => expect(listeners).toHaveLength(1));
+  act(() => listeners[0].content("第一段"));
+  expect(await screen.findByText("第一段")).toBeTruthy();
+  first.unmount();
+  expect(listeners[0].close).toHaveBeenCalled();
+  render(page());
+  await waitFor(() => expect(listeners).toHaveLength(2));
+  expect(listeners[1].url).toBe(listeners[0].url);
+  expect(listeners[1].url).toContain(`/followup-events/${operation}?`);
+  act(() => listeners[1].content("第一段\n\n第二段"));
+  expect(await screen.findByText("第一段 第二段")).toBeTruthy();
+  if (mode === "knowledge") {
+    if (scenario === "knowledge_busy") {
+      fireEvent.click(screen.getByRole("button", { name: "查看原操作回执" }));
+      await waitFor(() => expect(receiptCalls).toBe(1));
+    }
+    act(() => listeners[1].onmessage?.({ data: JSON.stringify({ operation_id: operation, status: "receipt_ready" }) }));
+    if (scenario === "knowledge_busy") {
+      await act(async () => finishReceipt(json({
+        operation_id: operation, status: "awaiting_receipt",
+        turn: { ...binding, id: "turn", operation_id: operation, status: "awaiting_receipt",
+          question: "术语是什么？", requested_mode: mode, vision_knowledge: true },
+      })));
+    }
+    await screen.findByText("已核对终态");
+    expect(receiptCalls).toBe(2);
+  }
+  expect(mock.mock.calls.some(([, options]) => options?.method === "POST")).toBe(false);
+});
+
 it("suggestion is editable, explicit submission creates one local turn", async () => {
   let posts = 0;
   vi.stubGlobal(
@@ -878,7 +1002,7 @@ it("consumes a parent when its child is accepted pending and does not reuse it f
   const question = screen.getByRole("textbox", { name: "输入问题" });
   fireEvent.change(question, { target: { value: "这些症状的出处在哪？" } });
   fireEvent.click(screen.getByRole("button", { name: "发送问题" }));
-  await screen.findByText("正在处理，问题已保存…");
+  await screen.findByText("知识增强正在处理，问题已保存…");
   expect(sent[0].body.parent_operation_id).toBe("original-op");
   expect(screen.queryByRole("button", { name: "移除续问轮次" })).toBeNull();
   complete = true;

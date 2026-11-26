@@ -8,6 +8,13 @@ if [[ "$(pwd -P)" != "$root" || "$(git branch --show-current)" != dev ]]; then
   exit 1
 fi
 python="$root/storage/envs/api/bin/python"
+followup_streaming=0
+if [[ "${1:-up}" == up && "${2:-}" == --followup-streaming && "$#" == 2 ]]; then
+  followup_streaming=1
+elif [[ "$#" -gt 1 ]]; then
+  echo '用法：bash scripts/local.sh up [--followup-streaming]' >&2
+  exit 2
+fi
 case "${1:-up}" in
   init)
     if [[ ! -x "$python" ]]; then
@@ -36,6 +43,7 @@ if [[ "${1:-up}" != stop ]]; then
   [[ -r "$config" ]] || { echo "请恢复统一库配套配置 $config。" >&2; exit 1; }
   source "$config"
   export VISION_INVITED_LEARNING_FILE="$root/storage/local/invited-learning/config.json"
+  export VISION_FOLLOWUP_STREAMING="$followup_streaming"
   export VISION_INITIAL_ACCOUNTS_FILE="${VISION_INITIAL_ACCOUNTS_FILE:-$HOME/.config/medical-vision/development-accounts.json}"
 fi
 exec "$python" scripts/local_runtime.py "${1:-up}"

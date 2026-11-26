@@ -222,9 +222,12 @@ def effusion_location_source_only(sources):
     return sources == {"K3": effusion_location_answer()["knowledge_refs"][0]}
 
 
-def teaching_prompt(sources):
-    facts = "\n".join(f"{ref}: {source['entry']['concept']['text']} {source['entry']['limitation']}"
-                      for ref, source in sources.items())
+def teaching_prompt(sources, *, streaming=False):
+    facts = "\n".join(
+        f"{ref}: " + (source["entry"]["concept"]["text"] if streaming else
+                      f"{source['entry']['concept']['text']} {source['entry']['limitation']}")
+        for ref, source in sources.items()
+    )
     terms = "、".join(sorted(approved_source_terms(sources)))
     public_terms = f"本轮资料允许的公开术语为：{terms}。\n" if terms else ""
     if effusion_location_source_only(sources):
@@ -241,10 +244,19 @@ def teaching_prompt(sources):
         "复合问题请分别回答每一部分，并各自注明出处。建议用不带数字的中文小标题和换行分段。"
         "用普通用户能读懂的中文短语。仅在有帮助时使用所引资料列出的公开缩写，正文不要附网址、邮箱或其他标识。"
         "保留可能性，只讲一般教学事实。不要推断个人或当前影像，不给治疗、就医建议、诊断、测量值或概率。"
-        '返回 JSON 对象，只包含 kind、text、references。作答时 kind 为 education，text 是正文，'
-        "references 是支撑正文的资料编号数组。正文若标注出处，只用 references 中的编号。资料不足时，说明缺哪一项，不猜测。"
-        '若无事实可答，返回 {"kind":"no_evidence","text":null,"references":[]}。\n'
-        + public_terms + facts
+        + (
+            '只返回 {"segments":[{"kind":"education","text":"独立完整段落","references":["'
+            + next(iter(sources)) + '"]}]}。'
+            '每段的 references 必须是 JSON 字符串数组，只填本段依据的原始大写编号（如示例），不能留空。'
+            '有两条相互独立的事实时分别写两段，每段含出处编号支持的明确教学事实。仅有一条事实时写一段。'
+            '段落只写一般知识事实。省略称呼、安全提示和病例限制说明，'
+            '即使是否定句也不要提到任何个人、诊断、影像个案、当前胸片、这张图或本次检查。'
+            '不要把小标题、引言或结语单列成段。没有事实时返回 {"segments":[]}。\n'
+            if streaming else
+            '返回 JSON 对象，只包含 kind、text、references。作答时 kind 为 education，text 是正文，'
+            'references 是支撑正文的资料编号数组。正文若标注出处，只用 references 中的编号。'
+            '资料不足时，说明缺哪一项，不猜测。若无事实可答，返回 {"kind":"no_evidence","text":null,"references":[]}。\n'
+        ) + public_terms + facts
     )
 
 

@@ -169,6 +169,7 @@ def create_app(
     app.state.v27_batch_id = None
     app.state.explanation_service = explanation_service
     app.state.generation_services = generation_services
+    app.state.followup_streaming = os.environ.get("VISION_FOLLOWUP_STREAMING", "0") == "1"
     app.state.e3_pilot = e3_pilot
     app.state.e3_query_keys = signed_keys
 

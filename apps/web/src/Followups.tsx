@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { Drawer, Empty, Tooltip } from "antd";
-import { ArrowUpOutlined, BookOutlined, CopyOutlined, ThunderboltOutlined } from "@ant-design/icons";
+import { ArrowUpOutlined, BookOutlined, CopyOutlined, LoadingOutlined, ThunderboltOutlined } from "@ant-design/icons";
 import { Link } from "react-router";
 import { useDraftMemory } from "./DraftMemory";
 import { SummaryButton } from "./SummaryButton";
@@ -189,7 +189,7 @@ export function Followups({
   const [mode, setMode] = useState<GenerationMode | null>(null);
   const [parentTurn, setParentTurn] = useState<{ scope: string; operation: string; question: string }>();
   const [knowledgeOpen, setKnowledgeOpen] = useState(false);
-  const [modeProfile, setModeProfile] = useState<{ scope: string; value?: Partial<Record<GenerationMode, ModeStatus>>; failed?: boolean; e3?: boolean; visionKnowledge?: boolean; invited?: boolean; knowledgeRequired?: boolean }>();
+  const [modeProfile, setModeProfile] = useState<{ scope: string; value?: Partial<Record<GenerationMode, ModeStatus>>; failed?: boolean; e3?: boolean; visionKnowledge?: boolean; invited?: boolean; knowledgeRequired?: boolean; events?: boolean }>();
   const [modeRefresh, setModeRefresh] = useState(0);
   const recordScope = JSON.stringify([owner, epoch, recordId, runId]);
   const profile = modeProfile?.scope === recordScope ? modeProfile : undefined;
@@ -302,7 +302,7 @@ export function Followups({
   useEffect(() => {
     if (!active || !ready || !recordId || !conversationOpen) return;
     const controller = new AbortController();
-    void request<{ run_id: string; modes: Record<"qwen" | "knowledge", ModeStatus>; e3_pilot?: boolean; composer?: string; vision_knowledge?: boolean; invited_learning?: boolean; knowledge_required?: boolean }>(
+    void request<{ run_id: string; modes: Record<"qwen" | "knowledge", ModeStatus>; e3_pilot?: boolean; composer?: string; vision_knowledge?: boolean; invited_learning?: boolean; knowledge_required?: boolean; followup_events?: boolean }>(
       `/api/research-runs/${runId}/followup-modes`, { signal: controller.signal },
     ).then(response => {
       if (controller.signal.aborted) return;
@@ -312,7 +312,9 @@ export function Followups({
       if (response.composer === "five-label-v1") setFiveLabelScope(composerCapability);
       setModeProfile({ scope: recordScope, value: response.modes, e3: response.e3_pilot === true,
         visionKnowledge: response.vision_knowledge === true, invited: response.invited_learning === true,
-        knowledgeRequired: response.knowledge_required === true });
+        knowledgeRequired: response.knowledge_required === true,
+
+        events: response.followup_events === true });
     }).catch(error => {
       if (controller.signal.aborted) return;
       if (error instanceof Error && error.message === "401") onIdentityFailure("401");
@@ -407,6 +409,9 @@ export function Followups({
     } | null>(null);
   const [activeReference, setOwnReference] = useState<string | null>(null);
   const [compactSubmission, setCompactSubmission] = useState<string | null>(null);
+  const [sending, setSending] = useState<{
+    scope: string; id: string; question: string; mode?: GenerationMode; acknowledged?: boolean;
+  } | null>(null);
   const compactResponse = useRef<HTMLElement>(null);
   function clearComposer() {
     setQuestion("");
@@ -507,6 +512,7 @@ export function Followups({
         )
           throw Error("invalid");
         setState({ scope, status: "ready", value });
+        setSending(previous => previous?.scope === scope && previous.acknowledged ? null : previous);
         const marker = readMarker(markerKey);
         const accepted = marker && value.items.find(x => x.operation_id === marker.key);
         if (marker && accepted) {
@@ -523,6 +529,7 @@ export function Followups({
       })
       .catch((e) => {
         if (c.signal.aborted) return;
+        setSending(previous => previous?.scope === scope && previous.acknowledged ? null : previous);
         if (e instanceof Error && e.message === "401") onIdentityFailure("401");
         else setState({ scope, status: "failed" });
       });
@@ -544,13 +551,77 @@ export function Followups({
   const composerScope = JSON.stringify([owner, runId, base]);
   const lastComposerScope = useRef<string | null>(null);
   const visibleTurns = recordId ? recordItems : items;
+  const [streamPreview, setStreamPreview] = useState<{ scope: string; operation: string; text: string } | null>(null);
+  const activeStreamTurn = items.find(turn =>
+    (turn.status === "pending" && (turn.requested_mode === "qwen" || turn.requested_mode === "knowledge")) ||
+    (turn.status === "awaiting_receipt" && turn.vision_knowledge));
+  const streamOperation = activeStreamTurn?.operation_id ??
+    (sending?.scope === scope && sending.acknowledged && sending.mode && sending.mode !== "local" ? sending.id : undefined);
+  const streamBody = current?.value?.body_key;
+  const streamEnabled = profile?.events === true;
+  const settleStreamReceipt = useEffectEvent((operation: string, body: string) => {
+    const turn = items.find(item => item.operation_id === operation);
+    const original = turn?.question ?? (sending?.id === operation ? sending.question : "");
+    return checkReceipt(operation, runId, base, body, original);
+  });
+  useEffect(() => {
+    if (!streamEnabled || !active || !conversationOpen || !streamOperation || !streamBody || typeof EventSource === "undefined") return;
+    const operation = streamOperation;
+    const body = streamBody;
+    const params = new URLSearchParams({ base, body_key: streamBody });
+    const stream = new EventSource(`/api/research-runs/${runId}/followup-events/${streamOperation}?${params}`);
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    let disposed = false;
+    let receiptStarted = false;
+    async function readTerminal(attempt: number) {
+      if (disposed) return;
+      const settled = await settleStreamReceipt(operation, body);
+      if (!settled && !disposed && attempt < 3) {
+        retryTimer = setTimeout(() => void readTerminal(attempt + 1), 500 * 2 ** attempt);
+      }
+    }
+    stream.onmessage = message => {
+      let value: { operation_id?: string; status?: string; preview?: unknown };
+      try {
+        value = JSON.parse(message.data);
+      } catch {
+        return;
+      }
+      if (!value || value.operation_id !== streamOperation || value.status === "busy") return;
+      if (value.status === "pending" && typeof value.preview === "string") {
+        setStreamPreview({ scope, operation: streamOperation, text: value.preview });
+      } else if (typeof value.status === "string") {
+        stream.close();
+        setStreamPreview(null);
+        if (value.status === "receipt_ready") {
+          if (!receiptStarted) {
+            receiptStarted = true;
+            void readTerminal(0);
+          }
+        } else refreshConversation();
+      }
+    };
+    stream.onerror = () => {
+      setStreamPreview(previous => previous?.scope === scope && previous.operation === streamOperation ? null : previous);
+    };
+    return () => {
+      disposed = true;
+      clearTimeout(retryTimer);
+      stream.onmessage = null;
+      stream.onerror = null;
+      stream.close();
+      setStreamPreview(previous => previous?.scope === scope && previous.operation === streamOperation ? null : previous);
+    };
+  }, [streamEnabled, active, conversationOpen, streamOperation, streamBody, base, runId, scope, refreshConversation]);
+  const visibleSend = active && sending?.scope === scope &&
+    !visibleTurns.some(turn => turn.operation_id === sending.id) ? sending : null;
   const conversationScroll = useRef<HTMLDivElement>(null);
   const followNewest = useRef(true);
   const newestTurn = visibleTurns.at(-1);
   useEffect(() => {
     const viewport = conversationScroll.current;
     if (conversationOpen && viewport && followNewest.current) viewport.scrollTop = viewport.scrollHeight;
-  }, [conversationOpen, newestTurn?.id, newestTurn?.status]);
+  }, [conversationOpen, newestTurn?.id, newestTurn?.status, visibleSend?.id]);
   const completedCompactTurn = compact && conversationOpen && current?.status === "ready"
     ? visibleTurns.find(turn => turn.operation_id === compactSubmission && turn.status !== "pending")
     : undefined;
@@ -606,6 +677,9 @@ export function Followups({
     action.current = c;
     setBusy(scope);
     setNotice("");
+    const marker = readMarker(markerKey);
+    if (marker?.key === key) setSending({ scope, id: key, question: marker.question, mode: marker.mode });
+    let acknowledged = false;
     try {
       await request(path, {
         method: "POST",
@@ -613,7 +687,12 @@ export function Followups({
         body: JSON.stringify(body),
         signal: c.signal,
       });
-      if (!c.signal.aborted) setReload((x) => x + 1);
+      if (!c.signal.aborted) {
+        acknowledged = true;
+        setSending(previous => previous?.scope === scope && previous.id === key
+          ? { ...previous, acknowledged: true } : previous);
+        setReload((x) => x + 1);
+      }
     } catch (e) {
       if (c.signal.aborted) return;
       if (e instanceof Error && e.message === "401") onIdentityFailure("401");
@@ -626,6 +705,7 @@ export function Followups({
         setReload((x) => x + 1);
       }
     } finally {
+      if (!acknowledged) setSending(previous => previous?.scope === scope && previous.id === key ? null : previous);
       if (action.current === c) {
         action.current = null;
         setBusy(null);
@@ -644,7 +724,8 @@ export function Followups({
   async function checkReceipt(
     operation: string, targetRun: string, targetBase: string, bodyKey: string, originalQuestion: string, recoverFailed = false,
   ) {
-    if (!active || action.current) return;
+    if (!active) return true;
+    if (action.current) return false;
     const controller = new AbortController();
     action.current = controller;
     setBusy(scope);
@@ -654,7 +735,7 @@ export function Followups({
           base: targetBase, body_key: bodyKey, ...(recoverFailed ? { recover_failed: "true" } : {}),
         })}`, { signal: controller.signal, ...(recoverFailed ? { headers: { "X-Vision-Receipt-Action": "recover-failed" } } : {}) },
       );
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted) return true;
       if (result.operation_id !== operation || result.turn.operation_id !== operation) throw Error("binding");
       const mergeTurns = (turns: Turn[]) => turns.map(turn => turn.id === result.turn.id ? {
         ...turn, ...result.turn, receipt_recheck_at: result.turn.receipt_recheck_at,
@@ -683,11 +764,13 @@ export function Followups({
           : "原操作尚未返回终态，可以稍后再次查回执。"
         : recoverFailed && result.status === "failed" ? "原操作回执尚未通过核对，原失败记录已保留。" : "");
       if (!currentTurn && !recordedTurn) refreshConversation();
+      return result.status !== "awaiting_receipt" && result.status !== "pending";
     } catch (error) {
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted) return true;
       if (error instanceof Error && error.message === "401") onIdentityFailure("401");
       else setNotice(error instanceof Error && error.message === "403"
         ? "本轮回执暂不可用或已撤权。" : "暂未查到原操作回执，请稍后再查。");
+      return error instanceof Error && ["401", "403", "404", "409", "binding"].includes(error.message);
     } finally {
       if (action.current === controller) {
         action.current = null;
@@ -740,7 +823,8 @@ export function Followups({
   function send() {
     const q = question.trim();
     const bodyKey = current?.value?.body_key;
-    if (readOnly || (!modeReady && !readMarker(markerKey)) || !bodyKey || !q || q.length > 500 || pending || awaitingKnowledge || busy === scope) return;
+    if (readOnly || (!modeReady && !readMarker(markerKey)) || !bodyKey || !q || q.length > 500 ||
+      visibleSend || pending || awaitingKnowledge || busy === scope) return;
     const saved = readMarker(markerKey);
     if (saved?.visionKnowledge) {
       void checkReceipt(saved.key, runId, base, bodyKey, saved.question);
@@ -935,7 +1019,7 @@ export function Followups({
     {returnToLocal && <Button type="text" size="small" className="followup-mode-button"
       disabled={pending || busy === scope} onClick={() => setMode("local")}>返回本机规则</Button>}
   </>);
-  const sendDisabled = !current?.value?.body_key || readOnly || !question.trim() || pending || awaitingKnowledge ||
+  const sendDisabled = !current?.value?.body_key || readOnly || !question.trim() || Boolean(visibleSend) || pending || awaitingKnowledge ||
     busy === scope || (!modeReady && !readMarker(markerKey));
   const composer = <form className="followups-composer" onSubmit={event => { event.preventDefault(); send(); }}>
     <div className="followup-context-tags" role="group" aria-label="提问上下文">
@@ -1005,6 +1089,7 @@ export function Followups({
       </div>}
       <Tooltip title="发送问题">
         <Button type="primary" htmlType="submit" shape="circle" className="followup-composer-send" icon={<ArrowUpOutlined />}
+          loading={Boolean(visibleSend || pending)}
           aria-label="发送问题" disabled={sendDisabled} />
       </Tooltip>
     </div>
@@ -1157,7 +1242,7 @@ export function Followups({
           {conversationOpen && recordId && !recordTimeline && <p role="status">正在读取影像对话…</p>}
           {conversationOpen && recordId && olderCursor &&
             <Button disabled={loadingOlder} onClick={() => void readOlder()}>查看更早对话</Button>}
-          {conversationOpen && visibleTurns.length === 0 && (!recordId || recordTimeline?.value) && (
+          {conversationOpen && !visibleSend && visibleTurns.length === 0 && (!recordId || recordTimeline?.value) && (
             <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={recordId ? "本张影像还没有追问。" : "当前正文还没有追问。"} />
           )}
           {conversationOpen && <div className="followup-thread" aria-label="影像对话消息">
@@ -1198,12 +1283,19 @@ export function Followups({
                 {turn.source === "legacy" && turn.status !== "approved" && <p>历史试验状态：{{
                   inflight: "等待", pending_review: "待审核", failed: "失败", unknown: "未知", rejected: "已拒绝",
                 }[turn.status] ?? "不可用"}</p>}
+                {(turn.status === "pending" || turn.status === "awaiting_receipt") &&
+                  streamPreview?.scope === scope && streamPreview.operation === turn.operation_id && streamPreview.text &&
+                  <p className="followup-message-answer followup-stream-text" aria-label="正在生成的回答">{streamPreview.text}</p>}
                 {turn.status === "pending" && (
-                  <p role="status">正在处理，问题已保存…</p>
+                  <p role="status" className="followup-progress"><LoadingOutlined aria-hidden="true" />
+                    {turn.requested_mode === "knowledge" ? "知识增强正在处理，问题已保存…"
+                      : turn.requested_mode === "qwen" ? "Qwen 正在处理，问题已保存…" : "正在处理，问题已保存…"}
+                  </p>
                 )}
                 {(turn.status === "awaiting_receipt" || turn.status === "failed" && turn.can_recover_receipt) && turn.body_key && (
                   <p role="status">{turn.status === "awaiting_receipt" && (turn.receipt_unconfirmed
-                    ? "暂时无法确认原操作是否已受理。" : "正在等待原操作回执。")}<Button
+                    ? "暂时无法确认原操作是否已受理。"
+                    : <>{turn.receipt_recheck_at && <LoadingOutlined aria-hidden="true" />} 正在等待原操作回执。</>)}<Button
                     type="link" size="small" disabled={busy === scope}
                     onClick={() => void checkReceipt(turn.operation_id, turnRun, turnBase, turn.body_key!, turn.question,
                       turn.can_recover_receipt)}>
@@ -1305,6 +1397,14 @@ export function Followups({
               </article>
               );
             })}
+            {visibleSend && <article className="followup-turn">
+              <p className="followup-message-question">{visibleSend.question}</p>
+              {streamPreview?.scope === scope && streamPreview.operation === visibleSend.id && streamPreview.text &&
+                <p className="followup-message-answer followup-stream-text" aria-label="正在生成的回答">{streamPreview.text}</p>}
+              <p role="status" className="followup-progress"><LoadingOutlined aria-hidden="true" />
+                {visibleSend.acknowledged ? "问题已提交，正在读取处理状态…" : "正在提交问题…"}
+              </p>
+            </article>}
           </div>}
           {compact && sources && (readOnly ? sources : <Disclosure label="查看追问依据">{sources}</Disclosure>)}
           {!compact && !readOnly && !draftBase && conversationOpen && current?.value?.body_key && (

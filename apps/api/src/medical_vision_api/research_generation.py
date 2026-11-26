@@ -20,6 +20,7 @@ from sqlalchemy import text
 
 from .explainer import ExplainerConfig, ExplainerError, validate_url
 from .followup_intent import mass_size_requested
+from .followup_stream import wake_subscribers, write_preview
 from .mass_size import mass_size_answer
 from .public_learning import effusion_location_question
 from .run_contract import LABELS, evidence_items, prose_sentences
@@ -234,11 +235,11 @@ class QwenAdapter:
         self.config = config
         self.transport = transport
 
-    def __call__(self, purpose, payload, *, concepts=False, term_size=False, sources=None):
+    def __call__(self, purpose, payload, *, concepts=False, term_size=False, sources=None, on_segment=None):
         if purpose == "overview":
             prompt = OVERVIEW_PROMPT
         elif sources is not None:
-            prompt = teaching_prompt(sources)
+            prompt = teaching_prompt(sources, streaming=on_segment is not None)
         elif term_size:
             prompt = TERM_SIZE_PROMPT
         elif concepts:
@@ -253,8 +254,9 @@ class QwenAdapter:
         ) as client, client.stream(
             "POST", self.endpoint, headers={"Authorization": "Bearer " + self.config.api_key},
             json={
-                "model": self.config.model, "stream": False, "max_tokens": 480,
-                "response_format": {"type": "json_object"}, "enable_thinking": False,
+                "model": self.config.model, "stream": on_segment is not None, "max_tokens": 480,
+                **({"response_format": {"type": "json_object"}} if on_segment is None else {}),
+                "enable_thinking": False,
                 "messages": [
                     {"role": "system", "content": prompt},
                     {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
@@ -263,6 +265,8 @@ class QwenAdapter:
         ) as response:
             if response.status_code != 200:
                 raise GenerationError("provider_error")
+            if on_segment is not None:
+                return stream_teaching_reply(response, deadline, on_segment)
             body = bytearray()
             for part in response.iter_bytes():
                 if monotonic() > deadline:
@@ -293,6 +297,82 @@ class QwenAdapter:
             return json.loads(content)
         except (TypeError, ValueError):
             raise GenerationError("invalid_output", detail=RejectionDetail.PROVIDER_CONTENT_JSON) from None
+
+
+def stream_teaching_reply(response, deadline, on_segment):
+    raw = ""
+    wire_size = 0
+    segments = []
+    cursor = None
+    finished = False
+    decoder = json.JSONDecoder()
+    try:
+        for line in response.iter_lines():
+            wire_size += len(line.encode()) + 1
+            if monotonic() > deadline:
+                raise TimeoutError
+            if wire_size > 262144:
+                raise ValueError
+            if not line.startswith("data:"):
+                continue
+            data = line[5:].strip()
+            if data == "[DONE]":
+                break
+            choices = json.loads(data)["choices"]
+            if not choices:
+                continue
+            if len(choices) != 1 or finished:
+                raise ValueError
+            choice = choices[0]
+            reason = choice.get("finish_reason")
+            if reason not in (None, "stop"):
+                raise ValueError
+            finished = reason == "stop"
+            part = choice["delta"].get("content")
+            if part is not None:
+                if not isinstance(part, str):
+                    raise ValueError
+                raw += part
+                if len(raw) > 16384:
+                    raise ValueError
+            if cursor is None:
+                match = re.match(r'^\s*\{\s*"segments"\s*:\s*\[\s*', raw)
+                if not match:
+                    continue
+                cursor = match.end()
+            while len(segments) < 3:
+                start = cursor
+                while start < len(raw) and raw[start].isspace():
+                    start += 1
+                try:
+                    segment, end = decoder.raw_decode(raw, start)
+                except json.JSONDecodeError:
+                    break
+                suffix = raw[end:].lstrip()
+                if not suffix or suffix[0] not in ",]":
+                    break
+                segments.append(segment)
+                on_segment(segments)
+                cursor = end + len(raw[end:]) - len(suffix) + 1
+                if suffix[0] == "]":
+                    cursor = len(raw) + 1
+                    break
+        result = json.loads(raw)
+        if not finished or not isinstance(result, dict) or set(result) != {"segments"} or result["segments"] != segments:
+            raise ValueError
+    except (ValueError, TypeError, KeyError, AttributeError) as exc:
+        raise GenerationError("invalid_output", detail=RejectionDetail.PROVIDER_CONTENT_JSON) from exc
+    if not segments:
+        return {"kind": "no_evidence", "text": None, "references": []}
+    return teaching_segments(segments)
+
+
+def teaching_segments(segments):
+    return {
+        "kind": "education",
+        "text": "\n\n".join(segment["text"].strip() for segment in segments),
+        "references": list(dict.fromkeys(ref for segment in segments for ref in segment["references"])),
+    }
 
 
 @dataclass(frozen=True)
@@ -365,7 +445,7 @@ class GenerationServices:
     def scope(self):
         return self.isolated_scope if self.isolated is not None else self.knowledge.scope
 
-    def invoke(self, owner, run, mode, purpose, payload, on_dispatch=None, *, sources=None):
+    def invoke(self, owner, run, mode, purpose, payload, on_dispatch=None, *, sources=None, on_segment=None):
         if not self.configured(mode):
             raise GenerationError("not_configured")
         if not self.grants.permits(str(owner), str(run), mode, purpose, payload_digest(payload), consume=True):
@@ -377,7 +457,7 @@ class GenerationServices:
         if mode == "qwen":
             learning = self.five_label_for(owner, run) and purpose == "followup"
             if self.private_learning_only and learning and sources is not None:
-                return self.qwen(purpose, payload, sources=sources)
+                return self.qwen(purpose, payload, sources=sources, **({"on_segment": on_segment} if on_segment else {}))
             return self.qwen(purpose, payload, concepts=learning and term_question(payload["question"]),
                              term_size=learning and mass_size_requested(payload["question"]))
         return self.knowledge.connect(self.knowledge.identity, payload)
@@ -739,7 +819,8 @@ def active_generation_session(conn, owner, session_hash):
     """), {"token": session_hash, "owner": owner}).scalar_one()
 
 
-def generated_followup(engine, run, owner, turn, base, body_key, session_hash, mode, generation, services, context, sample_eligible=None):
+def generated_followup(engine, run, owner, turn, base, body_key, session_hash, mode, generation, services, context,
+                       sample_eligible=None, streaming=False, operation=None):
     invited = bool(services and services.private_learning_only)
 
     def bound_scope(conn):
@@ -805,7 +886,23 @@ def generated_followup(engine, run, owner, turn, base, body_key, session_hash, m
             sources = public_sources(payload["question"], labels)
             if not sources or (effusion_location and not effusion_location_source_only(sources)):
                 raise GenerationError("no_evidence")
-        data = services.invoke(owner, run, mode, "followup", payload, on_dispatch=dispatched, sources=sources)
+        def publish(segments):
+            if rejection := teaching_failure(segments[-1], sources):
+                if rejection == "no_evidence":
+                    raise GenerationError("no_evidence")
+                raise GenerationError("invalid_output", detail=RejectionDetail(f"teaching_{rejection}"))
+            combined = teaching_segments(segments)
+            if len(combined["text"]) > 480:
+                raise GenerationError("invalid_output")
+            with engine.begin() as conn:
+                if not bound_scope(conn):
+                    raise GenerationError("source_changed")
+                write_preview(conn, turn, combined["text"])
+            wake_subscribers(operation)
+
+        stream = streaming and sources is not None and not compound and not effusion_location and isinstance(services.qwen, QwenAdapter)
+        data = services.invoke(owner, run, mode, "followup", payload, on_dispatch=dispatched, sources=sources,
+                               on_segment=publish if stream else None)
         if sources is not None:
             if effusion_location:
                 data = bind_effusion_location_reference(data)

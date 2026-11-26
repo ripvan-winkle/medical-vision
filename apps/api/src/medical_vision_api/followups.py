@@ -1,5 +1,6 @@
 """Local, owner-scoped evidence follow-ups with durable operation identities."""
 
+import asyncio
 import hashlib
 import json
 import re
@@ -8,6 +9,8 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Request
+from fastapi.responses import StreamingResponse
+from anyio import to_thread
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -23,6 +26,7 @@ from .followup_knowledge import (
     requests_concept,
 )
 from .followup_quotes import Quote, body_label, freeze_quotes, public_quotes, scope_base
+from .followup_stream import event, read_slot, subscribe
 from .identity import COOKIE, current, require_origin
 from .identity import digest as session_digest
 from .knowledge_retrieval import retrieve_by_label
@@ -936,6 +940,7 @@ def execute(
                 generated_followup, request.app.state.engine, run_id, user["id"], turn_id, base,
                 scope["key"], session_digest(request.cookies[COOKIE]), scope["requested_mode"],
                 scope["generation"], services, context, lambda scope: base == "machine" and sample_for_body(scope) is not None,
+                getattr(request.app.state, "followup_streaming", False), operation_id,
             )
         elif created:
             background.add_task(
@@ -1043,6 +1048,101 @@ def read_followup_receipt(
         return {"operation_id": str(operation_id), "status": turn["status"], "turn": turn}
     except SQLAlchemyError as exc:
         raise HTTPException(503, "回执暂不可用") from exc
+
+
+@router.get("/research-runs/{run_id}/followup-events/{operation_id}")
+async def followup_events(run_id: uuid.UUID, operation_id: uuid.UUID, request: Request, base: str, body_key: str):
+    if not getattr(request.app.state, "followup_streaming", False):
+        raise HTTPException(404, "操作事件暂不可用")
+    if not (token := request.cookies.get(COOKIE)):
+        raise HTTPException(401, "请登录")
+
+    def snapshot(after_seq=None):
+        owner = current(request)["id"]
+        try:
+            client = None
+            with request.app.state.engine.connect() as conn:
+                scope = context(conn, run_id, owner, base)
+                if scope["key"] != body_key:
+                    raise HTTPException(409, "正文身份已变化")
+                row = conn.execute(text("""
+                    SELECT status, generation FROM vision_followup_turns
+                    WHERE operation_id=:op AND owner_id=:owner AND run_id=:run AND body_key=:body
+                      AND NOT deleted AND superseded_by IS NULL
+                """), {"op": operation_id, "owner": owner, "run": run_id, "body": body_key}).mappings().first()
+                if row is None:
+                    raise HTTPException(404, "操作不存在或无权访问")
+                generation = row["generation"] or {}
+                services = request.app.state.generation_services
+                if binding := generation.get(vision_knowledge.MARKER):
+                    still_bound = knowledge_binding(request, owner, run_id, base, body_key)
+                    client = check_knowledge_revisit(conn, services, owner, run_id, binding, still_bound)
+                elif generation.get("stream_preview") and (not services or not services.five_label_for(owner, run_id)):
+                    raise HTTPException(403, "当前账号没有查看生成进度的许可")
+                status = row["status"]
+                preview = generation.get("stream_preview", "") if status == "pending" else ""
+            cursor = None
+            upstream_wait = False
+            if client and status == "pending" and binding.get("dispatched"):
+                progress = vision_knowledge.progress_preview(client, binding, operation_id, after_seq=after_seq)
+                if progress is not None:
+                    with request.app.state.engine.connect() as conn:
+                        check_knowledge_revisit(conn, services, owner, run_id, binding, still_bound)
+                    upstream_state, preview, cursor, upstream_wait = progress
+                    if upstream_state != "pending":
+                        status = "receipt_ready"
+                else:
+                    preview = None
+            return {"operation_id": str(operation_id), "status": status, "preview": preview}, cursor, upstream_wait
+        except SQLAlchemyError as exc:
+            raise HTTPException(503, "处理状态暂不可用") from exc
+
+    async def updates():
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + 30
+        previous = None
+        cursor = None
+        upstream_wait = False
+        keep_alive = loop.time() + 5
+        with read_slot(operation_id, session_digest(token)) as allowed, subscribe(operation_id) as signal:
+            if not allowed:
+                yield event({"operation_id": str(operation_id), "status": "busy", "preview": ""})
+                return
+            while loop.time() < deadline:
+                if previous is not None:
+                    if previous["status"] != "pending":
+                        return
+                    if not upstream_wait:
+                        try:
+                            await asyncio.wait_for(signal.wait(), 0.5)
+                        except TimeoutError:
+                            pass
+                    signal.clear()
+                if await request.is_disconnected():
+                    return
+                started = loop.time()
+                try:
+                    latest, next_cursor, upstream_wait = await to_thread.run_sync(snapshot, cursor)
+                except HTTPException as exc:
+                    if exc.status_code != 503:
+                        yield event({"operation_id": str(operation_id), "status": "unavailable", "preview": ""})
+                    return
+                if upstream_wait and next_cursor == cursor and loop.time() - started < 0.1:
+                    upstream_wait = False
+                if latest["preview"] is None:
+                    latest["preview"] = previous["preview"] if previous else ""
+                if next_cursor is not None:
+                    cursor = next_cursor
+                if latest != previous:
+                    yield event(latest)
+                    previous = latest
+                elif loop.time() >= keep_alive:
+                    yield ": keep-alive\n\n"
+                    keep_alive = loop.time() + 5
+
+    return StreamingResponse(updates(), media_type="text/event-stream", headers={
+        "Cache-Control": "no-store", "X-Accel-Buffering": "no",
+    })
 
 
 @router.post("/research-runs/{run_id}/followups", status_code=202)
@@ -1257,6 +1357,7 @@ def followup_modes(run_id: uuid.UUID, request: Request):
     e3_enabled = owner in keys.owners if keys else pilot and str(owner) in pilot.actors
     return {"run_id": str(run_id), "modes": modes,
             **({"knowledge_required": True} if required else {}),
+            **({"followup_events": True} if getattr(request.app.state, "followup_streaming", False) else {}),
             **({"composer": FIVE_LABEL_CONTRACT} if targeted else {}),
             **({"invited_learning": True} if services and services.private_learning_only else {}),
             **({"vision_knowledge": True} if targeted and services.vision_knowledge else {}),

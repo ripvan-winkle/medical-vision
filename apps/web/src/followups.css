@@ -67,6 +67,13 @@
   gap: var(--space-2);
 }
 .followup-composer-send { margin-inline-start: auto; }
+.followup-progress {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-text-muted);
+}
+.followup-stream-text { white-space: pre-wrap; }
 .followup-local-fallback { justify-self: start; }
 .followup-mode-notice { margin: 0; color: var(--color-text-muted); font-size: 12px; }
 .followups-composer .followup-mode-button.ant-btn[aria-pressed="true"]:not(:disabled) {

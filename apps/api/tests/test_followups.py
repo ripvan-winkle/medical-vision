@@ -30,6 +30,297 @@ SCORES = [0.124857, 0.3, None, 0.7, 0.9]
 NO_EFFUSION_SIDE = "这张片的现有资料没有标明积液在左侧还是右侧，当前无法判断。"
 
 
+def test_qwen_stream_delivers_completed_segments_before_provider_finishes():
+    from time import monotonic
+
+    from medical_vision_api.research_generation import stream_teaching_reply
+
+    parts = [
+        {"kind": "education", "text": "肺不张指肺组织没有充分扩张。", "references": ["K1"]},
+        {"kind": "education", "text": "这是一般教学术语。", "references": ["K1"]},
+    ]
+    observed = []
+
+    def frame(content, reason=None):
+        return "data: " + json.dumps({"choices": [{"delta": {"content": content}, "finish_reason": reason}]})
+
+    class LiveResponse:
+        def iter_lines(self):
+            first = json.dumps(parts[0], ensure_ascii=False)
+            yield frame('{"segments":[' + first[:10])
+            assert observed == []
+            yield frame(first[10:] + ",")
+            assert observed == [[parts[0]]]
+            yield frame(json.dumps(parts[1], ensure_ascii=False) + "]}")
+            assert observed == [[parts[0]], parts]
+            yield frame(None, "stop")
+            yield "data: [DONE]"
+
+    answer = stream_teaching_reply(LiveResponse(), monotonic() + 3, lambda segments: observed.append(segments[:]))
+    assert answer["text"] == "\n\n".join(part["text"] for part in parts)
+    assert answer["references"] == ["K1"]
+
+
+def test_followup_stream_releases_bounded_read_slots():
+    from contextlib import ExitStack
+
+    from medical_vision_api.followup_stream import read_slot
+
+    operation, other = uuid.uuid4(), uuid.uuid4()
+    with read_slot(operation, "session-a") as reader_a, read_slot(operation, "session-a") as reader_b:
+        assert reader_a and reader_b
+        with read_slot(operation, "session-b") as same_operation, read_slot(other, "session-a") as same_session:
+            assert not same_operation and not same_session
+    with read_slot(operation, "session-a") as replacement:
+        assert replacement
+    with ExitStack() as readers:
+        for number in range(12):
+            assert readers.enter_context(read_slot(uuid.uuid4(), str(number)))
+        with read_slot(uuid.uuid4(), "independent") as excess:
+            assert not excess
+
+
+def test_disconnected_stream_keeps_its_slot_until_blocking_read_returns(monkeypatch):
+    from types import SimpleNamespace
+
+    import anyio
+    from fastapi import HTTPException, Request
+
+    from medical_vision_api import followups
+    from medical_vision_api.followup_stream import read_slot
+    from medical_vision_api.identity import COOKIE, digest
+
+    entered, release = Event(), Event()
+    cancellation = []
+    operation = uuid.uuid4()
+
+    def delayed_identity(request):
+        entered.set()
+        assert release.wait(5)
+        raise HTTPException(401, "fixture session ended")
+
+    monkeypatch.setattr(followups, "current", delayed_identity)
+
+    async def receive():
+        return {"type": "http.request"}
+
+    async def read():
+        request = Request({"type": "http", "app": SimpleNamespace(state=SimpleNamespace(followup_streaming=True)),
+                           "headers": [(b"cookie", f"{COOKIE}=reader".encode())]}, receive=receive)
+        stream = await followups.followup_events(uuid.uuid4(), operation, request, "machine", "machine:test")
+        iterator = stream.body_iterator
+        try:
+            with anyio.CancelScope() as cancel:
+                cancellation.append(cancel)
+                await anext(iterator)
+        finally:
+            await iterator.aclose()
+
+    async def observe():
+        async with anyio.create_task_group() as group:
+            group.start_soon(read)
+            try:
+                assert await anyio.to_thread.run_sync(entered.wait, 3)
+                cancellation[0].cancel()
+                await anyio.sleep(0)
+                with read_slot(operation, digest("reader")) as second:
+                    assert second
+                    with read_slot(operation, digest("reader")) as excess:
+                        assert not excess
+            finally:
+                release.set()
+        with read_slot(operation, digest("reader")) as first, read_slot(operation, digest("reader")) as second:
+            assert first and second
+
+    anyio.run(observe)
+
+
+def test_stream_events_reopen_on_the_same_owned_operation(ctx):
+    import asyncio
+
+    from fastapi import Request
+
+    from medical_vision_api.followups import followup_events
+    from medical_vision_api.followup_stream import write_preview
+    from medical_vision_api.identity import COOKIE
+    from medical_vision_api.research_generation import GenerationServices, GrantBook
+
+    run = uuid.UUID(ctx["runs"][0])
+    operation = uuid.uuid4()
+    client = ctx["a"]
+    root = f"/api/research-runs/{run}"
+    response = client.post(root + "/followups", headers={"Idempotency-Key": str(operation)},
+                           json={"base": "machine", "question": "E1 的分数是什么？"})
+    response.raise_for_status()
+    turn = response.json()["id"]
+    body = client.get(root + "/followups").json()["body_key"]
+    app = ctx["app"]
+    app.state.followup_streaming = True
+    app.state.generation_services = GenerationServices(GrantBook(), five_label_followups=True)
+
+    def viewer(browser):
+        return Request({"type": "http", "app": app, "headers": [
+            (b"cookie", f"{COOKIE}={browser.cookies.get(COOKIE)}".encode())
+        ]}, receive=lambda: received())
+
+    async def received():
+        return {"type": "http.request"}
+
+    async def exercise():
+        with ctx["engine"].begin() as conn:
+            conn.execute(text("UPDATE vision_followup_turns SET status='pending', answer=NULL WHERE id=:id"), {"id": turn})
+            write_preview(conn, turn, "第一段")
+        first = await followup_events(run, operation, viewer(client), "machine", body)
+        first_stream = first.body_iterator
+        assert json.loads((await anext(first_stream)).removeprefix("data: "))["preview"] == "第一段"
+        await first_stream.aclose()
+        with ctx["engine"].begin() as conn:
+            write_preview(conn, turn, "第一段\n\n第二段")
+        second = await followup_events(run, operation, viewer(client), "machine", body)
+        replay = json.loads((await anext(second.body_iterator)).removeprefix("data: "))
+        assert replay == {"operation_id": str(operation), "status": "pending", "preview": "第一段\n\n第二段"}
+        await second.body_iterator.aclose()
+        forbidden = await followup_events(run, operation, viewer(ctx["b"]), "machine", body)
+        denied = json.loads((await anext(forbidden.body_iterator)).removeprefix("data: "))
+        assert denied["status"] == "unavailable" and denied["preview"] == ""
+        await forbidden.body_iterator.aclose()
+        with ctx["engine"].begin() as conn:
+            count = conn.execute(text("SELECT count(*) FROM vision_followup_turns WHERE operation_id=:op"),
+                                 {"op": operation}).scalar_one()
+            assert count == 1
+
+    asyncio.run(exercise())
+
+
+def test_rag_progress_accepts_only_bound_ordered_signed_get():
+    from fastapi import HTTPException
+
+    from medical_vision_api.e3_pilot_transport import QueryKeys
+    from medical_vision_api.vision_knowledge import KnowledgeClient, progress_preview
+
+    actor = uuid.uuid4()
+    operation = uuid.uuid4()
+    refs = ["a" * 64]
+    receipt = {
+        "operation_id": str(operation), "parent_operation_id": None, "state": "pending",
+        "segments": [{"seq": 1, "text": "授权片段", "citation_refs": refs}],
+    }
+    status = 200
+    requests = []
+    supports_wait = True
+
+    def provider(request):
+        requests.append((request.method, request.url.path))
+        assert request.url.path in (
+            f"/api/v1/vision-knowledge/operations/{operation}/progress",
+            f"/api/v1/vision-knowledge/operations/{operation}/progress/wait/1",
+        )
+        assert request.headers["X-Vision-Signature"] and not request.content
+        if "/wait/" in request.url.path and not supports_wait:
+            return httpx.Response(404)
+        return httpx.Response(status, json=receipt)
+
+    client = KnowledgeClient(
+        QueryKeys("test-only", b"s" * 32, b"t" * 32, frozenset({actor}), 53761),
+        httpx.MockTransport(provider),
+    )
+    binding = {"scope": client.scope(actor, "record", "run", "body"), "payload": {}}
+    assert progress_preview(client, binding, operation) == ("pending", "授权片段", 1, False)
+    assert progress_preview(client, binding, operation, after_seq=1) == ("pending", "授权片段", 1, True)
+    supports_wait = False
+    assert progress_preview(client, binding, operation, after_seq=1) == ("pending", "授权片段", 1, False)
+    receipt["segments"][0]["seq"] = 2
+    assert progress_preview(client, binding, operation) is None
+    status = 403
+    with pytest.raises(HTTPException, match="知识权限"):
+        progress_preview(client, binding, operation)
+    assert [method for method, _ in requests] == ["GET"] * 6
+
+
+def test_qwen_worker_stream_survives_reader_disconnect(ctx, monkeypatch):
+    import asyncio
+
+    from fastapi import Request
+
+    from medical_vision_api import followups
+    from medical_vision_api.explainer import ExplainerConfig
+    from medical_vision_api.identity import COOKIE
+    from medical_vision_api.invited_learning import InvitedAccess
+    from medical_vision_api.research_generation import GenerationServices, QwenAdapter
+
+    first = "肺不张指肺的部分组织未完全扩张。"
+    second = "发生肺不张时，受影响部分的充气量会减少。"
+    first_ready, second_ready = Event(), Event()
+    release_second, finish = Event(), Event()
+    calls = []
+
+    def sse(value, reason=None):
+        data = {"choices": [{"delta": {"content": value}, "finish_reason": reason}]}
+        return ("data: " + json.dumps(data, ensure_ascii=False) + "\n\n").encode()
+
+    def part(value):
+        return json.dumps({"kind": "education", "text": value, "references": ["K1"]}, ensure_ascii=False)
+
+    class LiveBody(httpx.SyncByteStream):
+        def __iter__(self):
+            yield sse('{"segments":[' + part(first) + ",")
+            first_ready.set()
+            assert release_second.wait(5)
+            yield sse(part(second) + "]}")
+            second_ready.set()
+            assert finish.wait(5)
+            yield sse(None, "stop")
+            yield b"data: [DONE]\n\n"
+
+    def provider(request):
+        calls.append(json.loads(request.content))
+        return httpx.Response(200, stream=LiveBody())
+
+    run, client, app = uuid.UUID(ctx["runs"][0]), ctx["a"], ctx["app"]
+    root = f"/api/research-runs/{run}"
+    body = client.get(root + "/followups").json()["body_key"]
+    operation = uuid.uuid4()
+    monkeypatch.setattr(followups, "sample_for_body", lambda scope: {"sample_id": "fixture"})
+    app.state.followup_streaming = True
+    app.state.generation_services = GenerationServices(
+        InvitedAccess(None), five_label_followups=True, private_learning_only=True,
+        qwen=QwenAdapter(ExplainerConfig("https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen-fixture", "fixture"),
+                         transport=httpx.MockTransport(provider)),
+    )
+    request_body = {"base": "machine", "body_key": body, "question": "E1 的肺不张是什么意思？",
+                    "mode": "qwen", "generation_contract": "five-label-v1"}
+    headers = {"Idempotency-Key": str(operation)}
+
+    async def listen():
+        async def receive():
+            return {"type": "http.request"}
+        request = Request({"type": "http", "app": app, "headers": [
+            (b"cookie", f"{COOKIE}={client.cookies.get(COOKIE)}".encode())
+        ]}, receive=receive)
+        response = await followups.followup_events(run, operation, request, "machine", body)
+        iterator = response.body_iterator
+        snapshot = json.loads((await anext(iterator)).removeprefix("data: "))
+        await iterator.aclose()
+        return snapshot
+
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        posted = worker.submit(client.post, root + "/followups", headers=headers, json=request_body)
+        try:
+            assert first_ready.wait(8), posted.result().text if posted.done() else "provider did not start"
+            assert asyncio.run(listen()) == {"operation_id": str(operation), "status": "pending", "preview": first}
+            release_second.set()
+            assert second_ready.wait(5)
+            assert asyncio.run(listen()) == {"operation_id": str(operation), "status": "pending",
+                                            "preview": first + "\n\n" + second}
+        finally:
+            release_second.set()
+            finish.set()
+        assert posted.result().status_code == 202
+    final = client.get(root + "/followups").json()["items"][0]
+    assert final["status"] == "succeeded" and final["answer"]["text"] == first + "\n\n" + second
+    assert final["answer"]["references"] == ["K1"]
+    assert len(calls) == 1 and calls[0]["stream"] is True
+
 def test_local_boundary_and_focus():
     evidence = evidence_items(SCORES)
     first = answer_question("E1 来源是什么", evidence, None, "synthetic")

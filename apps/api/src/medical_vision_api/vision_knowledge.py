@@ -11,7 +11,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 import httpx
@@ -62,16 +62,24 @@ class KnowledgeClient:
         digest = hmac.digest(self.keys.scope_secret, prepared.encode(), "sha256")
         return uuid.UUID(bytes=digest[:16], version=4)
 
-    def request(self, scope, operation, *, payload=None, citation=None):
+    def request(self, scope, operation, *, payload=None, citation=None, progress=False, after_seq=None):
         operation = str(uuid.UUID(str(operation)))
         if citation is not None and not re.fullmatch(HEX_DIGEST, citation):
             raise ValueError("Invalid citation reference")
+        if progress and (payload is not None or citation is not None):
+            raise ValueError("Progress must be a separate read")
+        if after_seq is not None and (not progress or type(after_seq) is not int or not 0 <= after_seq <= 12):
+            raise ValueError("Invalid progress cursor")
         if payload is not None:
             method, path = "POST", f"{PREFIX}/queries"
         else:
             method, path = "GET", f"{PREFIX}/operations/{operation}"
             if citation is not None:
                 path += f"/citations/{citation}"
+            if progress:
+                path += "/progress"
+                if after_seq is not None:
+                    path += f"/wait/{after_seq}"
         raw = request_bytes(payload)
         stamp = str(int(time.time()))
         fields = "\n".join((PROTOCOL, method, path, *(scope[key] for key in SCOPE_FIELDS), stamp, hashlib.sha256(raw).hexdigest()))
@@ -87,7 +95,7 @@ class KnowledgeClient:
         with httpx.Client(
             transport=self.transport, trust_env=False, follow_redirects=False,
             verify=self.tls_context or True,
-            timeout=httpx.Timeout(25, connect=2),
+            timeout=httpx.Timeout(2 if progress else 25, connect=2),
         ) as client:
             response = client.request(method, f"{base_url}{path}", headers=headers, content=raw)
         return response
@@ -167,6 +175,57 @@ class OperationReceipt(BaseModel):
     citations: list[CitationReceipt] = Field(max_length=12)
     answer_sha256: str | None = Field(default=None, pattern=f"^{HEX_DIGEST}$")
     error_code: str | None = None
+
+
+class ProgressSegment(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    seq: int = Field(strict=True, ge=1, le=12)
+    text: str = Field(strict=True, min_length=1, max_length=2000)
+    citation_refs: list[Annotated[str, Field(pattern=f"^{HEX_DIGEST}$")]] = Field(min_length=1, max_length=12)
+
+
+class OperationProgress(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    operation_id: uuid.UUID
+    parent_operation_id: uuid.UUID | None
+    state: Literal["pending", "complete", "failed"]
+    segments: list[ProgressSegment] = Field(max_length=12)
+
+
+def progress_preview(client, binding, operation, *, after_seq=None):
+    upstream = outbound_operation(binding, operation)
+    waited = after_seq is not None
+    try:
+        response = client.request(binding["scope"], upstream, progress=True, after_seq=after_seq)
+        if waited and response.status_code == 404:
+            waited = False
+            response = client.request(binding["scope"], upstream, progress=True)
+    except httpx.TransportError:
+        return None
+    if response.status_code in (403, 409):
+        raise HTTPException(response.status_code, "本轮知识权限或资料已变化")
+    if response.status_code != 200:
+        return None
+    if (len(response.content) > 65536 or
+            response.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json"):
+        return None
+    try:
+        progress = OperationProgress.model_validate_json(response.content)
+        output = "\n\n".join(part.text for part in progress.segments)
+        if (str(progress.operation_id) != str(upstream)
+                or (str(progress.parent_operation_id) if progress.parent_operation_id else None)
+                != binding["payload"].get("parent_operation_id")
+                or [part.seq for part in progress.segments] != list(range(1, len(progress.segments) + 1))
+                or len(output) > 6000 or (after_seq is not None and progress.state == "pending"
+                                         and len(progress.segments) < after_seq)
+                or any(not part.text.strip() or any(ord(char) < 32 and char not in "\n\t" for char in part.text)
+                       for part in progress.segments)):
+            return None
+        return progress.state, output if progress.state == "pending" else "", len(progress.segments), waited
+    except ValueError:
+        return None
 
 
 class CitationSource(CitationReceipt):
