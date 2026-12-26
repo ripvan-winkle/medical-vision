@@ -1,5 +1,6 @@
 # 文档索引
 
+- [Vision 界面规范与响应式验收](UI-SPEC.md)
 - [MVP 本机发布卡 · 样例 2 演示与回退](acceptance/MVP-RELEASE.md)
 - [产品需求](PRD.md) · [任务与验收记录](TASKS.md) · [本机运行配置](operations/local-development.md) · [部署说明](deployment/production-package-b.md)
 
